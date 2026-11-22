@@ -19,6 +19,7 @@ import {
   numToHexBuffer,
   encodeBlsAddress,
   hex2buf,
+  buf2hex,
   b58DecodeAndCheckPrefix,
   b58Encode,
   b58DecodeBlsAddress,
@@ -26,7 +27,7 @@ import {
   b58DecodePublicKey,
 } from '../src/taquito-utils';
 import BigNumber from 'bignumber.js';
-import { ParameterValidationError, ValidationResult } from '@taquito/core';
+import { InvalidHexStringError, ParameterValidationError, ValidationResult } from '@taquito/core';
 
 describe('b58DecodeAndCheckPrefix', () => {
   describe('Valid cases with different prefixes', () => {
@@ -831,6 +832,20 @@ describe('Hex conversions', () => {
 
   it('Should throw an exception because of invalid character (hex2buf)', () => {
     expect(() => hex2buf('abcq')).toThrow();
+  });
+
+  it('hex2buf rejects characters outside ASCII whose low byte is a hex digit', () => {
+    // U+0130 and U+0161 have low bytes 0x30 ('0') and 0x61 ('a'). A table indexed by the
+    // low byte alone would accept them.
+    expect(() => hex2buf('İš')).toThrow(InvalidHexStringError);
+  });
+
+  it('hex2buf and buf2hex round-trip every byte value in both cases', () => {
+    const all = Uint8Array.from({ length: 256 }, (_, i) => i);
+    const hex = buf2hex(all);
+    expect(hex).toBe(Array.from(all, (b) => b.toString(16).padStart(2, '0')).join(''));
+    expect(hex2buf(hex)).toEqual(all);
+    expect(hex2buf(hex.toUpperCase())).toEqual(all);
   });
 
   it('stringToBytes and bytesToString work without global Buffer (#3542)', () => {

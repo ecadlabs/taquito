@@ -6,6 +6,10 @@ layout: ../layouts/MarkdownLayout.astro
 ---
 # Unreleased
 
+### Faster hex conversion
+
+- `hex2buf`, `buf2hex`, `Uint8ArrayConsumer.fromHexString`, and the michel-codec pack and unpack paths now convert hex with lookup tables instead of per-byte `parseInt` and `toString(16)`. Accepted inputs, outputs, and error messages are unchanged.
+
 ### GET rate-limit retries
 
 - HTTP GET requests can retry HTTP 429 responses within the existing shared retry budget. Valid `Retry-After` delays up to 30 seconds are honored, with the existing backoff used for missing or invalid headers. External aborts cancel rate-limit, gateway-status and transport retry waits.

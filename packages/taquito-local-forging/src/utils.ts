@@ -1,4 +1,4 @@
-const HEX_BYTES = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0'));
+import { buf2hex } from '@taquito/utils';
 
 let utf8Encoder: TextEncoder | undefined;
 let utf8Decoder: TextDecoder | undefined;
@@ -12,13 +12,7 @@ export const concat = (...arr: Uint8Array[]) => {
   }, new Uint8Array());
 };
 
-export const toHexString = (bytes: Uint8Array): string => {
-  const parts = new Array<string>(bytes.length);
-  for (let i = 0; i < bytes.length; i++) {
-    parts[i] = HEX_BYTES[bytes[i]];
-  }
-  return parts.join('');
-};
+export const toHexString = (bytes: Uint8Array): string => buf2hex(bytes);
 
 export const encodeUtf8ToHex = (value: string): string => {
   if (typeof value !== 'string') {
