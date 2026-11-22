@@ -6,6 +6,10 @@ layout: ../layouts/MarkdownLayout.astro
 ---
 # Unreleased
 
+### `@taquito/signer` 64-byte `edsk` keys
+
+- `InMemorySigner` now throws `InvalidKeyError` for a 64-byte `edsk` whose second half is not the public key of its first half. Such a key used to report one account from `publicKey()` and sign as another.
+
 ### GET rate-limit retries
 
 - HTTP GET requests can retry HTTP 429 responses within the existing shared retry budget. Valid `Retry-After` delays up to 30 seconds are honored, with the existing backoff used for missing or invalid headers. External aborts cancel rate-limit, gateway-status and transport retry waits.

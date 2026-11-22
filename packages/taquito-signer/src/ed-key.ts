@@ -8,7 +8,7 @@ import {
   compareArrays,
 } from '@taquito/utils';
 import { SigningKey, PublicKey } from './key-interface';
-import { RawSignResult } from '@taquito/core';
+import { InvalidKeyError, RawSignResult } from '@taquito/core';
 
 interface KeyPair {
   secretKey: Uint8Array;
@@ -46,10 +46,13 @@ export class EdKey implements SigningKey {
     const [, prefix] = tmp;
 
     if (prefix === PrefixV2.Ed25519SecretKey) {
-      this.#keyPair = {
-        secretKey: keyData,
-        publicKey: keyData.slice(32),
-      };
+      // An edsk is the seed followed by its public key. Signing uses only the seed, so a
+      // suffix that is not the seed's key would make publicKey() name a different account.
+      const keyPair = generateKeyPairFromSeed(keyData.subarray(0, 32));
+      if (compareArrays(keyPair.publicKey, keyData.subarray(32)) !== 0) {
+        throw new InvalidKeyError('the public key in the edsk does not match its seed');
+      }
+      this.#keyPair = keyPair;
     } else {
       if (prefix === PrefixV2.Ed25519EncryptedSeed) {
         if (decrypt !== undefined) {

@@ -2,6 +2,7 @@ import { InvalidCurveError, InvalidMnemonicError, ToBeImplemented } from '../src
 import { InMemorySigner } from '../src/taquito-signer';
 import { InvalidDerivationPathError, InvalidKeyError, InvalidPassphraseError } from '@taquito/core';
 import { runInNewContext } from 'node:vm';
+import { b58Encode, PrefixV2 } from '@taquito/utils';
 
 const serialize = (value: unknown): string => {
   try {
@@ -153,6 +154,16 @@ describe('inmemory-signer', () => {
     expect((await signer.sign('1234', new Uint8Array([3]))).sig).toEqual(
       'sigeeho3jK4MZKsyqcTc9mjhtz9w6enG3AFniufgUXCuXFW7VjShxLoNmxqkQSRYUwP1LHRMere5LrvxcqLgU9KmDGN356Yz'
     );
+  });
+
+  it('Tz1 64 bytes whose public half is not the seed public key', () => {
+    // Seed of 32 bytes 0x07 followed by 32 bytes 0x09. publicKey() used to report the 0x09
+    // bytes while sign() used the seed, so the reported account could not verify signatures.
+    const mismatched = b58Encode(
+      Uint8Array.from([...new Array(32).fill(0x07), ...new Array(32).fill(0x09)]),
+      PrefixV2.Ed25519SecretKey
+    );
+    expect(() => new InMemorySigner(mismatched)).toThrow(InvalidKeyError);
   });
 
   it('Tz1 32 bytes', async () => {
