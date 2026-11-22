@@ -86,4 +86,23 @@ describe('Binary', () => {
       expect(unpackData(packData(data))).toEqual(data);
     });
   });
+
+  describe('large and nested values', () => {
+    it('packs a bytes literal longer than the engine argument limit', () => {
+      // 200,000 arguments to Array.prototype.push threw RangeError in the old writer.
+      const length = 200_000;
+      const packed = packData({ bytes: 'ab'.repeat(length) });
+      expect(packed.length).toBe(1 + 1 + 4 + length);
+      expect(packed.slice(0, 6)).toEqual([0x05, 0x0a, 0x00, 0x03, 0x0d, 0x40]);
+      expect(packed[packed.length - 1]).toBe(0xab);
+    });
+
+    it('writes each length prefix of nested sequences and prims with three arguments', () => {
+      let value: MichelsonData = [{ string: 'x'.repeat(300) }];
+      for (let i = 0; i < 4; i++) {
+        value = [{ prim: 'Pair', args: [{ int: String(i) }, value, { bytes: 'ff' }] }];
+      }
+      expect(unpackData(packData(value))).toEqual(value);
+    });
+  });
 });
