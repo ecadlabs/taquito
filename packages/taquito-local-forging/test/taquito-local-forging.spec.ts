@@ -77,6 +77,11 @@ describe('Forge and parse operations default protocol', () => {
       );
     });
 
+    it('Should reject an operation kind inherited from Object.prototype', () => {
+      const encodeOperation = getCodec(CODEC.OPERATION, ProtocolsHash.PtKathman).encoder;
+      expect(() => encodeOperation({ kind: 'toString' })).toThrow(InvalidOperationKindError);
+    });
+
     it('Should throw error when parameters are missing', async () => {
       const operation: any = {
         branch: 'BLzyjjHKEKMULtvkpSHxuZxx6ei6fpntH2BTkYZiLgs8zLVstvX',

@@ -6,6 +6,11 @@ layout: ../layouts/MarkdownLayout.astro
 ---
 # Unreleased
 
+### `@taquito/local-forging` entrypoint names
+
+- Entrypoints named after `Object.prototype` members, such as `toString` or `constructor`, now forge as named entrypoints. They used to produce the JavaScript function source instead of hex.
+- The 31-byte entrypoint limit is now counted in UTF-8 bytes, and also applies to the `transfer_ticket` entrypoint. `OversizedEntryPointError` messages now give the length in bytes.
+
 ### GET rate-limit retries
 
 - HTTP GET requests can retry HTTP 429 responses within the existing shared retry budget. Valid `Retry-After` delays up to 30 seconds are honored, with the existing backoff used for missing or invalid headers. External aborts cancel rate-limit, gateway-status and transport retry waits.

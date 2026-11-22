@@ -27,7 +27,8 @@ export class OversizedEntryPointError extends ParameterValidationError {
   constructor(public readonly entrypoint: string) {
     super();
     this.name = 'OversizedEntryPointError';
-    this.message = `Invalid entrypoint length "${entrypoint.length}", maximum length is "${ENTRYPOINT_MAX_LENGTH}".`;
+    const byteLength = new TextEncoder().encode(entrypoint).length;
+    this.message = `Invalid entrypoint length "${byteLength}" bytes, maximum length is "${ENTRYPOINT_MAX_LENGTH}".`;
   }
 }
 

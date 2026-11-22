@@ -32,7 +32,7 @@ import {
   stripLengthPrefixFromBytes,
 } from './michelson/codec';
 import { Uint8ArrayConsumer } from './uint8array-consumer';
-import { decodeUtf8, pad, toHexString } from './utils';
+import { decodeUtf8, encodeUtf8ToHex, pad, toHexString } from './utils';
 import {
   InvalidAddressError,
   InvalidContractAddressError,
@@ -390,7 +390,7 @@ export const entrypointDecoder = (value: Uint8ArrayConsumer) => {
 
     const entrypoint = decodeUtf8(entry);
 
-    if (entrypoint.length > ENTRYPOINT_MAX_LENGTH) {
+    if (entry.length > ENTRYPOINT_MAX_LENGTH) {
       throw new OversizedEntryPointError(entrypoint);
     }
     return entrypoint;
@@ -411,17 +411,20 @@ export const parametersDecoder = (val: Uint8ArrayConsumer) => {
     };
   }
 };
+/**
+ * Encodes an entrypoint name. The ten reserved names get a one-byte tag. Any other name,
+ * including `toString` or `constructor`, is `ff`, a one-byte length, and its UTF-8 bytes.
+ * The protocol limit of 31 is counted in UTF-8 bytes.
+ */
 export const entrypointEncoder = (entrypoint: string) => {
-  if (entrypoint in entrypointMappingReverse) {
-    return `${entrypointMappingReverse[entrypoint]}`;
-  } else {
-    if (entrypoint.length > ENTRYPOINT_MAX_LENGTH) {
-      throw new OversizedEntryPointError(entrypoint);
-    }
-
-    const value = { string: entrypoint };
-    return `ff${valueEncoder(value).slice(8)}`;
+  if (Object.prototype.hasOwnProperty.call(entrypointMappingReverse, entrypoint)) {
+    return entrypointMappingReverse[entrypoint];
   }
+  const utf8 = encodeUtf8ToHex(entrypoint);
+  if (utf8.length / 2 > ENTRYPOINT_MAX_LENGTH) {
+    throw new OversizedEntryPointError(entrypoint);
+  }
+  return `ff${pad(utf8.length / 2, 2)}${utf8}`;
 };
 
 export const parametersEncoder = (val: { entrypoint: string; value: MichelsonValue }) => {
@@ -448,9 +451,13 @@ export const valueParameterDecoder = (val: Uint8ArrayConsumer) => {
 export const blockPayloadHashEncoder = prefixEncoder(PrefixV2.ValueHash);
 export const blockPayloadHashDecoder = prefixDecoder(PrefixV2.ValueHash);
 
+/** Encodes the `transfer_ticket` entrypoint: a 4-byte length and the UTF-8 bytes, at most 31. */
 export const entrypointNameEncoder = (entrypoint: string) => {
-  const value = { string: entrypoint };
-  return `${valueEncoder(value).slice(2)}`;
+  const utf8 = encodeUtf8ToHex(entrypoint);
+  if (utf8.length / 2 > ENTRYPOINT_MAX_LENGTH) {
+    throw new OversizedEntryPointError(entrypoint);
+  }
+  return `${pad(utf8.length / 2)}${utf8}`;
 };
 
 export const entrypointNameDecoder = (val: Uint8ArrayConsumer) => {
@@ -487,7 +494,9 @@ const signatureV1Encoder = (val: string) => {
     if (pre === PrefixV2.BLS12_381Signature) {
       return paddedBytesEncoder(buf2hex(data));
     } else {
-      throw new ProhibitedActionError('we only support encoding of BLSIG signatures from protocol Seoul');
+      throw new ProhibitedActionError(
+        'we only support encoding of BLSIG signatures from protocol Seoul'
+      );
     }
   } catch (err: unknown) {
     if (err instanceof ParameterValidationError) {
