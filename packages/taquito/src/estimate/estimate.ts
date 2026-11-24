@@ -39,20 +39,18 @@ export const feeParamsFromMempoolFilter = (
   const minimalFeeMutez = Number(response?.minimal_fees);
   const feePerGasNanotez = parseRatio(response?.minimal_nanotez_per_gas_unit);
   const feePerByteNanotez = parseRatio(response?.minimal_nanotez_per_byte);
+  // A negative price is never a valid mempool setting, so treat it like a missing value.
+  const usable = (value: number | undefined): value is number =>
+    typeof value === 'number' && Number.isFinite(value) && value >= 0;
 
   return {
-    minimalFeeMutez: Number.isFinite(minimalFeeMutez)
-      ? minimalFeeMutez
-      : DEFAULT_FEE_PARAMS.minimalFeeMutez,
+    minimalFeeMutez: usable(minimalFeeMutez) ? minimalFeeMutez : DEFAULT_FEE_PARAMS.minimalFeeMutez,
     feePerGasMutez:
       // `mempool/filter` returns nanotez ratios, while `Estimate` works in mutez.
-      typeof feePerGasNanotez === 'number'
-        ? feePerGasNanotez / 1000
-        : DEFAULT_FEE_PARAMS.feePerGasMutez,
-    feePerByteMutez:
-      typeof feePerByteNanotez === 'number'
-        ? feePerByteNanotez / 1000
-        : DEFAULT_FEE_PARAMS.feePerByteMutez,
+      usable(feePerGasNanotez) ? feePerGasNanotez / 1000 : DEFAULT_FEE_PARAMS.feePerGasMutez,
+    feePerByteMutez: usable(feePerByteNanotez)
+      ? feePerByteNanotez / 1000
+      : DEFAULT_FEE_PARAMS.feePerByteMutez,
   };
 };
 

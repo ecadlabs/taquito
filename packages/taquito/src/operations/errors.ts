@@ -195,3 +195,18 @@ export class InvalidEstimateValueError extends ParameterValidationError {
     this.name = 'InvalidEstimateValueError';
   }
 }
+
+/**
+ *  @category Error
+ *  Error that indicates an operation fee above the configured `maxFeeMutez`
+ */
+export class FeeLimitExceededError extends ParameterValidationError {
+  constructor(
+    public readonly fee: string,
+    public readonly maxFeeMutez: number
+  ) {
+    super();
+    this.name = 'FeeLimitExceededError';
+    this.message = `Operation fee ${fee} mutez is above the configured maxFeeMutez of ${maxFeeMutez}. Nothing was signed.`;
+  }
+}

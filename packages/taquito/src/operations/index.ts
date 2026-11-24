@@ -4,6 +4,7 @@ export {
   TezosOperationErrorWithMessage,
   TezosPreapplyFailureError,
   InvalidEstimateValueError,
+  FeeLimitExceededError,
   OperationReorgError,
 } from './errors';
 export { BatchOperation } from './batch-operation';

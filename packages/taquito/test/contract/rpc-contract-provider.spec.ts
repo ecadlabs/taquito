@@ -21,6 +21,7 @@ import {
   InvalidInitParameter,
 } from '../../src/contract/errors';
 import { preapplyResultFrom } from './helper';
+import { FeeLimitExceededError } from '../../src/operations/errors';
 import { OpKind, ParamsWithKind, TransferTicketParams } from '../../src/operations/types';
 import { NoopParser } from '../../src/taquito';
 import { OperationBatch } from '../../src/batch/rpc-batch-provider';
@@ -32,6 +33,7 @@ import { HttpResponseError, STATUS_CODE } from '@taquito/http-utils';
  */
 describe('RpcContractProvider test', () => {
   let rpcContractProvider: RpcContractProvider;
+  let context: Context;
   let mockRpcClient: {
     getScript: ReturnType<typeof vi.fn>;
     getStorage: ReturnType<typeof vi.fn>;
@@ -234,7 +236,7 @@ describe('RpcContractProvider test', () => {
     const estimateReveal = new Estimate(1000000, 0, 64, 250);
     mockEstimate.reveal.mockResolvedValue(estimateReveal);
 
-    const context = new Context(mockRpcClient as any, mockSigner as any);
+    context = new Context(mockRpcClient as any, mockSigner as any);
     context.forger = mockForger;
     context.readProvider = mockReadProvider as any;
     rpcContractProvider = new RpcContractProvider(
@@ -840,6 +842,37 @@ describe('RpcContractProvider test', () => {
       expect(firstCallContents[0].counter).toEqual('1');
       expect(secondCallContents[0].counter).toEqual('5');
       expect(mockRpcClient.injectOperation).toHaveBeenCalledWith('test-signed-2');
+    });
+
+    it('should refuse to sign a fee above maxFeeMutez and sign one at the limit', async () => {
+      mockRpcClient.getContract.mockResolvedValue({ counter: 0 });
+      mockRpcClient.getBlockHeader.mockResolvedValue({ hash: 'test' });
+      mockRpcClient.preapplyOperations.mockResolvedValue([]);
+      mockRpcClient.getManagerKey.mockResolvedValue('test');
+      mockRpcClient.getBlockMetadata.mockResolvedValue({ next_protocol: 'test_proto' });
+      mockSigner.sign.mockResolvedValue({ sbytes: 'test-signed', prefixSig: 'test_sig' });
+      mockSigner.publicKey.mockResolvedValue('test_pub_key');
+      mockSigner.publicKeyHash.mockResolvedValue('tz1gvF4cD2dDtqitL3ZTraggSR1Mju2BKFEM');
+      mockReadProvider.isAccountRevealed.mockResolvedValue(true);
+      const params = {
+        to: 'tz1QZ6KY7d3BuZDT1d19dUxoQrtFPN2QJ3hn',
+        amount: 2,
+        fee: 10000,
+        gasLimit: 10600,
+        storageLimit: 300,
+      };
+
+      context.setPartialConfig({ maxFeeMutez: 9999 });
+      await expect(rpcContractProvider.transfer(params)).rejects.toBeInstanceOf(
+        FeeLimitExceededError
+      );
+      expect(mockSigner.sign).not.toHaveBeenCalled();
+      expect(mockRpcClient.preapplyOperations).not.toHaveBeenCalled();
+
+      context.setPartialConfig({ maxFeeMutez: 10000 });
+      await rpcContractProvider.transfer(params);
+      expect(mockSigner.sign).toHaveBeenCalledTimes(1);
+      expect(mockRpcClient.injectOperation).toHaveBeenCalledWith('test-signed');
     });
 
     it('should clear cached head reads after a successful injection', async () => {

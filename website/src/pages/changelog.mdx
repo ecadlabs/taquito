@@ -6,6 +6,11 @@ layout: ../layouts/MarkdownLayout.astro
 ---
 # Unreleased
 
+### Fee bounds from `mempool/filter`
+
+- Negative `minimal_fees`, `minimal_nanotez_per_gas_unit` and `minimal_nanotez_per_byte` values from `mempool/filter` are now ignored, and estimation uses the default fee parameters for that field. Zero is still accepted.
+- New `config.maxFeeMutez` option. When set, Taquito throws `FeeLimitExceededError` instead of signing an operation whose fee is above the limit. It applies to estimated and explicit fees, per operation, in the Contract API, batches, and the Wallet API with the default wallet provider. It does not cover separately prepared and injected operations, external wallets, or storage burn. It is unset by default.
+
 ### GET rate-limit retries
 
 - HTTP GET requests can retry HTTP 429 responses within the existing shared retry budget. Valid `Retry-After` delays up to 30 seconds are honored, with the existing backoff used for missing or invalid headers. External aborts cancel rate-limit, gateway-status and transport retry waits.
