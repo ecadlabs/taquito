@@ -43,12 +43,20 @@ export const resolveProtocol = (protocols: ProtocolsResponse): Protocols => {
  * jitters run-to-run (and across protocol point-releases that keep the same hash),
  * so list every observed value and the band widens to cover it.
  */
+// Ushuaia2 (026) is an emergency security UAU on top of Ushuaia (025) with
+// unchanged gas costs for standard operations; fall back to 025 baselines
+// unless explicit 026 snapshots are recorded.
+const PROTOCOL_BASELINE_FALLBACK: Partial<Record<Protocols, Protocols>> = {
+  [Protocols.PtUSHuaiA]: Protocols.PsUshuai9,
+};
+
 export const expectEstimate = (
   estimate: EstimateLike,
   protocol: Protocols,
   baselines: Partial<Record<Protocols, EstimateSnapshot[]>>
 ) => {
-  const snapshots = baselines[protocol];
+  const fallback = PROTOCOL_BASELINE_FALLBACK[protocol];
+  const snapshots = baselines[protocol] ?? (fallback ? baselines[fallback] : undefined);
   if (!snapshots || snapshots.length === 0) {
     throw new Error(
       `No estimate baseline recorded for protocol ${protocol}. Run against the live network and record the observed values.`

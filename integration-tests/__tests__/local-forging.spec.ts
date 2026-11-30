@@ -9,9 +9,13 @@ import { rethrowInfrastructureRpcError } from '../test-helpers/rpc-error-asserti
 CONFIGS().forEach(({ rpc, protocol }) => {
   const Tezos = new TezosToolkit(rpc);
   // INDEX_ADDRESS / GET_ADDRESS_INDEX ops (tallinnCases) exist from Tallinn onward.
-  // Tallinnnet is gone; run against live Ushuaia (shadownet) and alpha (weeklynet).
+  // Tallinnnet is gone; run against live Ushuaia / Ushuaia2 (shadownet) and alpha (weeklynet).
   const indexAddressProtocols =
-    protocol === Protocols.PsUshuai9 || protocol === Protocols.ProtoALpha ? test : test.skip;
+    protocol === Protocols.PsUshuai9 ||
+    protocol === Protocols.PtUSHuaiA ||
+    protocol === Protocols.ProtoALpha
+      ? test
+      : test.skip;
 
   describe(`Test local forger: ${rpc}`, () => {
     // all protocols
