@@ -23,9 +23,11 @@ CONFIGS().forEach(
     const Tezos = lib;
     const isUnrestricted = rpc.includes("teztnets.com") || rpc.includes("net-rolling-1.i.ecadinfra.com") ? true : false;
     // Destination-index / attestation-rights shapes introduced around Tallinn;
-    // tallinnnet is gone, so gate on live Ushuaia + alpha.
+    // tallinnnet is gone, so gate on live Ushuaia / Ushuaia2 + alpha.
     const isCurrentOrAlpha =
-      protocol === Protocols.PsUshuai9 || protocol === Protocols.ProtoALpha;
+      protocol === Protocols.PsUshuai9 ||
+      protocol === Protocols.PtUSHuaiA ||
+      protocol === Protocols.ProtoALpha;
     const unrestrictedNode = isUnrestricted ? test : test.skip;
     const unrestrictedCurrentOrAlpha = isCurrentOrAlpha && isUnrestricted ? test : test.skip;
     const currentOrAlpha = isCurrentOrAlpha ? test : test.skip;

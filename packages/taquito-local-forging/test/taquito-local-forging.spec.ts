@@ -289,6 +289,15 @@ describe('Forge and parse operations default protocol', () => {
         const falseProtoInferiorTo = ProtoInferiorTo(b, a);
         expect(falseProtoInferiorTo).toEqual(false);
       });
+
+      it('Orders Ushuaia2 (026) after Ushuaia (025) and before ProtoALpha and sets it as default', () => {
+        expect(ProtocolsHash.PtUSHuaiA).toEqual(
+          'PtUSHuaiA2pg9vB3Lruk6qkuvu55J41qxECxUuNRXj3HDFmykQy'
+        );
+        expect(localForger.protocolHash).toEqual(ProtocolsHash.PtUSHuaiA);
+        expect(ProtoInferiorTo(ProtocolsHash.PsUshuai9, ProtocolsHash.PtUSHuaiA)).toEqual(true);
+        expect(ProtoInferiorTo(ProtocolsHash.PtUSHuaiA, ProtocolsHash.ProtoALpha)).toEqual(true);
+      });
     });
 
     describe('Verify forged bytes of Smart Rollup operations', () => {
