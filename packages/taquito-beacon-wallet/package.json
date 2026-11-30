@@ -1,6 +1,6 @@
 {
   "name": "@taquito/beacon-wallet",
-  "version": "25.1.3",
+  "version": "25.2.0",
   "description": "TZIP-10 Beacon wallet integration for Taquito dapps built on the Beacon SDK DAppClient.",
   "keywords": [
     "taquito",
@@ -76,9 +76,9 @@
     "@ecadlabs/beacon-types": "4.9.0-ecad",
     "@types/chrome": "0.1.40",
     "@types/react": "^19.3.0",
-    "@taquito/core": "^25.1.3",
-    "@taquito/taquito": "^25.1.3",
-    "@taquito/utils": "^25.1.3"
+    "@taquito/core": "^25.2.0",
+    "@taquito/taquito": "^25.2.0",
+    "@taquito/utils": "^25.2.0"
   },
   "devDependencies": {
     "@ecadlabs/beacon-transport-postmessage": "4.9.0-ecad",

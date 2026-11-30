@@ -1,6 +1,6 @@
 
 // IMPORTANT: THIS FILE IS AUTO GENERATED! DO NOT MANUALLY EDIT!
 export const VERSION = {
-    "commitHash": "95cd3f2f78fd9d3e897fbe7bd2d05c12babc2391",
-    "version": "25.1.3"
+    "commitHash": "e965b3c280d7cba0ab4556b64026719882514956",
+    "version": "25.2.0"
 };
