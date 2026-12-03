@@ -6,6 +6,10 @@ layout: ../layouts/MarkdownLayout.astro
 ---
 # Unreleased
 
+### `@taquito/beacon-wallet` Micheline signing
+
+- `BeaconWallet.sign` now signs Micheline data (watermark `05`) through Beacon's Micheline sign request instead of throwing `UnsupportedActionError`. Raw payloads are still rejected.
+
 ### GET rate-limit retries
 
 - HTTP GET requests can retry HTTP 429 responses within the existing shared retry budget. Valid `Retry-After` delays up to 30 seconds are honored, with the existing backoff used for missing or invalid headers. External aborts cancel rate-limit, gateway-status and transport retry waits.
