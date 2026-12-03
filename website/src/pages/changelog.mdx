@@ -14,6 +14,10 @@ layout: ../layouts/MarkdownLayout.astro
 
 - `unpackData` and `unpackDataBytes` now decode each nested sequence and prim once instead of twice per level. Decoded values are unchanged, and nested values decode faster.
 
+### `@taquito/rpc` ZK rollup flag type
+
+- `ConstantsResponse.zk_rollup_enable`, returned by `RpcClient.getConstants()`, is now typed `boolean` to match the node's response. The value at runtime is unchanged. Code or mocks that typed the flag as a number, or compared it with `1`, must use `true` or `false`.
+
 ### `@taquito/wallet-connect` removed
 
 - `@taquito/wallet-connect` is no longer part of Taquito and will not receive new releases. It remained in beta since its first release. Already published versions remain installable but are unmaintained. Use `@taquito/beacon-wallet` to connect to wallets, including over WalletConnect through Beacon's WalletConnect transport.
