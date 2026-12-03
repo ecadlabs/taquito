@@ -78,6 +78,7 @@ export const sidebarConfig = [
       "timelock",
       "taquito_utils",
       "tezosx_cross_runtime",
+      "wallet_requests",
       {
         title: "Sapling",
         items: [

@@ -1,0 +1,59 @@
+{
+  "name": "@taquito/wallet-requests",
+  "version": "25.2.0",
+  "description": "Wallet-side checks and previews for dApp operation and signing requests.",
+  "keywords": [
+    "taquito",
+    "tezos",
+    "typescript",
+    "wallet",
+    "tzip-10",
+    "michelson"
+  ],
+  "author": "ECAD Labs Inc <info@ecadlabs.com>",
+  "contributors": [
+    "David Kaminski (https://github.com/dvkam)"
+  ],
+  "homepage": "https://taquito.io/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ecadlabs/taquito.git"
+  },
+  "bugs": {
+    "url": "https://github.com/ecadlabs/taquito/issues"
+  },
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "main": "./dist/lib/taquito-wallet-requests.js",
+  "module": "./dist/taquito-wallet-requests.mjs",
+  "types": "./dist/types/taquito-wallet-requests.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/types/taquito-wallet-requests.d.ts",
+      "import": "./dist/taquito-wallet-requests.mjs",
+      "require": "./dist/lib/taquito-wallet-requests.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "prebuild": "rimraf dist",
+    "build": "tsc -p tsconfig.prod.json --module commonjs && rollup -c rollup.config.mjs",
+    "test": "vitest run --config vitest.config.ts",
+    "lint": "eslint --ext .ts src test",
+    "version-stamp": "node ../taquito/version-stamping.js"
+  },
+  "dependencies": {
+    "@taquito/michel-codec": "^25.2.0",
+    "@taquito/rpc": "^25.2.0"
+  },
+  "devDependencies": {
+    "@ecadlabs/beacon-utils": "4.9.0-ecad"
+  }
+}

@@ -40,6 +40,7 @@
     "packages/taquito-michel-codec/test/micheline-parser.spec.ts",
     "packages/taquito-michel-codec/test/michelson-types.spec.ts",
     "packages/taquito-michel-codec/test/tz4-validation.spec.ts",
+    "packages/taquito-wallet-requests/test/**/*.ts",
     "test-fixtures/consumers/sapling-output-order.types.ts"
   ]
 }
