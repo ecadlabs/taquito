@@ -217,46 +217,72 @@ enum Tag {
   Prim = 9,
   Bytes = 10,
 }
+const MAX_UINT32 = 0xffffffff;
+const utf8Encoder = new TextEncoder();
+
+// Spreading more arguments than this into `push` risks the engine's argument limit
+// (about 130,000 on V8). Below it, a native spread is faster than a per-byte loop.
+const MAX_SPREAD = 8192;
+
+/**
+ * Append-only byte list. Length-prefixed blocks are written in place: reserve the 4-byte
+ * prefix, write the payload, then patch the prefix. Nothing is copied into a parent writer.
+ */
 class Writer {
-  public buffer: number[] = [];
+  public readonly buffer: number[] = [];
 
   get length(): number {
     return this.buffer.length;
   }
 
-  writeBytes(val: number[]) {
-    this.buffer.push(...val.map((v) => v & 0xff));
+  /**
+   * Appends the low 8 bits of each value. Values are bytes except for a `bytes` literal that
+   * `parseHex` reads leniently (`'-f'` is -15), which packs as before (`0xf1`).
+   */
+  writeBytes(val: ArrayLike<number>) {
+    if (Array.isArray(val) && val.length <= MAX_SPREAD) {
+      const start = this.buffer.length;
+      this.buffer.push(...val);
+      for (let i = start; i < this.buffer.length; i++) {
+        this.buffer[i] &= 0xff;
+      }
+      return;
+    }
+    for (let i = 0; i < val.length; i++) {
+      this.buffer.push(val[i] & 0xff);
+    }
   }
 
   writeUint8(val: number) {
-    const v = val | 0;
-    this.buffer.push(v & 0xff);
-  }
-
-  writeUint16(val: number) {
-    const v = val | 0;
-    this.buffer.push((v >> 8) & 0xff);
-    this.buffer.push(v & 0xff);
+    this.buffer.push(val & 0xff);
   }
 
   writeUint32(val: number) {
-    const v = val | 0;
-    this.buffer.push((v >> 24) & 0xff);
-    this.buffer.push((v >> 16) & 0xff);
-    this.buffer.push((v >> 8) & 0xff);
-    this.buffer.push(v & 0xff);
+    const at = this.buffer.length;
+    this.buffer.push(0, 0, 0, 0);
+    this.setUint32(at, val);
   }
 
-  writeInt8(val: number) {
-    this.writeUint8(val);
+  /** Reserves a 4-byte length prefix and returns its offset for {@link endLengthPrefix}. */
+  beginLengthPrefix(): number {
+    const at = this.buffer.length;
+    this.buffer.push(0, 0, 0, 0);
+    return at;
   }
 
-  writeInt16(val: number) {
-    this.writeUint16(val);
+  /** Writes the number of bytes written since {@link beginLengthPrefix} returned `at`. */
+  endLengthPrefix(at: number) {
+    this.setUint32(at, this.buffer.length - at - 4);
   }
 
-  writeInt32(val: number) {
-    this.writeUint32(val);
+  private setUint32(at: number, val: number) {
+    if (!Number.isInteger(val) || val < 0 || val > MAX_UINT32) {
+      throw new RangeError(`length does not fit in an unsigned 32-bit integer: ${val}`);
+    }
+    this.buffer[at] = val >>> 24;
+    this.buffer[at + 1] = (val >>> 16) & 0xff;
+    this.buffer[at + 2] = (val >>> 8) & 0xff;
+    this.buffer[at + 3] = val & 0xff;
   }
 }
 
@@ -471,7 +497,7 @@ function writePublicKeyHash(a: Address, w: Writer): void {
       throw new Error(`unexpected address type: ${a.type}`);
   }
   w.writeUint8(tag);
-  w.writeBytes(Array.from(a.hash));
+  w.writeBytes(a.hash);
 }
 
 function writeAddress(a: Address, w: Writer): void {
@@ -490,7 +516,7 @@ function writeAddress(a: Address, w: Writer): void {
             ? ContractID.SmartRollup
             : ContractID.ZkRollup;
     w.writeUint8(tag);
-    w.writeBytes(Array.from(a.hash));
+    w.writeBytes(a.hash);
     w.writeUint8(0);
   } else {
     w.writeUint8(ContractID.Implicit);
@@ -498,12 +524,11 @@ function writeAddress(a: Address, w: Writer): void {
   }
 
   if (a.entryPoint !== undefined && a.entryPoint !== '' && a.entryPoint !== 'default') {
-    const enc = new TextEncoder();
-    const bytes = enc.encode(a.entryPoint);
+    const bytes = utf8Encoder.encode(a.entryPoint);
     if (bytes.length > 31) {
       throw new Error(`entrypoint name too long: ${a.entryPoint}`);
     }
-    w.writeBytes(Array.from(bytes));
+    w.writeBytes(bytes);
   }
 }
 
@@ -579,7 +604,7 @@ function writePublicKey(pk: PublicKey, w: Writer): void {
       throw new Error(`unexpected public key type: ${pk.type}`);
   }
   w.writeUint8(tag);
-  w.writeBytes(Array.from(pk.publicKey));
+  w.writeBytes(pk.publicKey);
 }
 
 type WriteTransformFunc = (e: Expr) => [Expr, IterableIterator<WriteTransformFunc>];
@@ -588,26 +613,24 @@ function writeExpr(expr: Expr, wr: Writer, tf: WriteTransformFunc): void {
   const [e, args] = tf(expr);
 
   if (Array.isArray(e)) {
-    const w = new Writer();
+    wr.writeUint8(Tag.Sequence);
+    const prefix = wr.beginLengthPrefix();
     for (const v of e) {
       const a = args.next();
       if (a.done) {
         throw new Error('REPORT ME: iterator is done');
       }
-      writeExpr(v, w, a.value);
+      writeExpr(v, wr, a.value);
     }
-    wr.writeUint8(Tag.Sequence);
-    wr.writeUint32(w.length);
-    wr.writeBytes(w.buffer);
+    wr.endLengthPrefix(prefix);
     return;
   }
 
   if ('string' in e) {
-    const enc = new TextEncoder();
-    const bytes = enc.encode(e.string);
+    const bytes = utf8Encoder.encode(e.string);
     wr.writeUint8(Tag.String);
     wr.writeUint32(bytes.length);
-    wr.writeBytes(Array.from(bytes));
+    wr.writeBytes(bytes);
     return;
   }
 
@@ -668,24 +691,22 @@ function writeExpr(expr: Expr, wr: Writer, tf: WriteTransformFunc): void {
         writeExpr(v, wr, a.value);
       }
     } else {
-      const w = new Writer();
+      const prefix = wr.beginLengthPrefix();
       for (const v of e.args) {
         const a = args.next();
         if (a.done) {
           throw new Error('REPORT ME: iterator is done');
         }
-        writeExpr(v, w, a.value);
+        writeExpr(v, wr, a.value);
       }
-      wr.writeUint32(w.length);
-      wr.writeBytes(w.buffer);
+      wr.endLengthPrefix(prefix);
     }
   }
 
   if (e.annots !== undefined && e.annots.length !== 0) {
-    const enc = new TextEncoder();
-    const bytes = enc.encode(e.annots.join(' '));
+    const bytes = utf8Encoder.encode(e.annots.join(' '));
     wr.writeUint32(bytes.length);
-    wr.writeBytes(Array.from(bytes));
+    wr.writeBytes(bytes);
   } else if (e.args !== undefined && e.args.length >= 3) {
     wr.writeUint32(0);
   }
