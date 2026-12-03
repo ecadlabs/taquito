@@ -58,6 +58,14 @@ export class InMemorySigner implements Signer {
     return new InMemorySigner(key);
   }
 
+  /**
+   *
+   * Instantiation of an InMemorySigner instance from an encoded private key
+   * @param key Encoded private key
+   * @param passphrase Passphrase to decrypt the private key if it is encrypted
+   * @returns InMemorySigner
+   * @throws InvalidKeyError if the key cannot be decoded, for example a 64-byte `edsk` whose second half is not the public key of its seed
+   */
   static async fromSecretKey(key: string, passphrase?: string) {
     return new InMemorySigner(key, passphrase);
   }
@@ -77,7 +85,7 @@ export class InMemorySigner implements Signer {
    *
    * @param key Encoded private key
    * @param passphrase Passphrase to decrypt the private key if it is encrypted
-   * @throws InvalidKeyError
+   * @throws InvalidKeyError if the key cannot be decoded, for example a 64-byte `edsk` whose second half is not the public key of its seed
    *
    */
   constructor(key: string, passphrase?: string) {
