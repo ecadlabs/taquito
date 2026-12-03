@@ -12,11 +12,14 @@ they receive the ESM bundle even for CommonJS input. Node selects the `.cjs` bun
 for `require` and the native `.mjs` bridge for `import`. Both Node routes share the
 same exported instances.
 
-Removing these UMD files is breaking for script-tag consumers. The remaining
-per-package Sapling, signer, utils and TZIP-12 UMD files depend on a core global
-whose UMD build is removed by this pilot. Use package imports through a bundler
-or the standalone Webpack bundles. The bundle guide describes those standalone
-outputs, which are separate from the per-package UMD files.
+Removing these UMD files is breaking for script-tag consumers. The core UMD
+defined the global `taquitoCore`, and the beacon-wallet, michelson-encoder,
+TZIP-12 and TZIP-16 UMD files read it. No per-package UMD reads the HTTP-utils
+global `taquitoHttpUtils`. The other per-package UMD files read `core` and
+`httpUtils`, which no Taquito UMD defines. Use package imports through a bundler
+or the standalone Webpack bundles. The
+[bundle guide](../../website/src/content/docs/next/package_bundle.mdx) describes
+those standalone outputs, which are separate from the per-package UMD files.
 
 Run on Linux, WSL or macOS. From the repository root:
 
