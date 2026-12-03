@@ -6,6 +6,12 @@ layout: ../layouts/MarkdownLayout.astro
 ---
 # Unreleased
 
+### `@taquito/rpc` Sapling diff offsets
+
+- `getSaplingDiffById` and `getSaplingDiffByContract` take an optional third argument, `{ offsetCommitment, offsetNullifier }`. A client that already holds N commitments and M nullifiers passes them to fetch only the newer entries. The response `root` is still the root of the whole state.
+- Each offset must be an integer from 0 to 4294967295. Other values throw `ParameterValidationError` before any request is sent. `RpcClientCache` caches offset requests under their own key, and calls without offsets send the same request as before.
+- The parameter is optional on `RpcClientInterface`, so existing implementations still compile. An implementation that receives offsets must send them to the node.
+
 ### GET rate-limit retries
 
 - HTTP GET requests can retry HTTP 429 responses within the existing shared retry budget. Valid `Retry-After` delays up to 30 seconds are honored, with the existing backoff used for missing or invalid headers. External aborts cancel rate-limit, gateway-status and transport retry waits.
