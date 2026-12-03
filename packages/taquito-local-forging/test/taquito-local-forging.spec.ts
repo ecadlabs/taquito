@@ -10,6 +10,7 @@ import { commonCases, tallinnCases } from '../../../integration-tests/data/allTe
 import { InvalidOperationSchemaError, UnsupportedOperationError } from '../src/errors';
 import {
   InvalidBlockHashError,
+  InvalidHexStringError,
   InvalidOperationKindError,
   ProhibitedActionError,
 } from '@taquito/core';
@@ -381,5 +382,18 @@ describe('Forge and parse operations default protocol', () => {
         );
       });
     });
+  });
+});
+
+describe('Uint8ArrayConsumer.fromHexString', () => {
+  it('accepts hex digits in either case', () => {
+    const consumer = Uint8ArrayConsumer.fromHexString('00aBfF');
+    expect(Array.from(consumer.consume(3))).toEqual([0x00, 0xab, 0xff]);
+  });
+
+  it('rejects a 0x prefix, odd length, and non-hex characters', () => {
+    for (const hex of ['0x00', 'abc', 'zz', 'İš']) {
+      expect(() => Uint8ArrayConsumer.fromHexString(hex)).toThrow(InvalidHexStringError);
+    }
   });
 });
