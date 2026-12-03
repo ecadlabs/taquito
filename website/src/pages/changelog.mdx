@@ -10,6 +10,11 @@ layout: ../layouts/MarkdownLayout.astro
 
 - HTTP GET requests can retry HTTP 429 responses within the existing shared retry budget. Valid `Retry-After` delays up to 30 seconds are honored, with the existing backoff used for missing or invalid headers. External aborts cancel rate-limit, gateway-status and transport retry waits.
 
+### `@taquito/rpc` script tracing
+
+- Added `RpcClient.traceCode` for the node's `helpers/scripts/trace_code` RPC. It takes the same parameters as `runCode` and returns the new storage, the emitted operations, any `lazy_storage_diff` and the stack after each instruction. A failing script rejects with `HttpResponseError`, and the `script_rejected` error in its `body` holds the trace up to the failing instruction. Like `run_code`, the read-only `trace_code` POST retries transport failures and HTTP 502, 503 and 504.
+- `traceCode` is optional on `RpcClientInterface`, so custom clients still compile. `RpcClientCache` forwards it without caching.
+
 ### `@taquito/michel-codec` unpacking of nested values
 
 - `unpackData` and `unpackDataBytes` now decode each nested sequence and prim once instead of twice per level. Decoded values are unchanged, and nested values decode faster.
