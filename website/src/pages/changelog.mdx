@@ -6,6 +6,11 @@ layout: ../layouts/MarkdownLayout.astro
 ---
 # Unreleased
 
+### `@taquito/sapling` note positions in transaction history
+
+- Incoming and outgoing entries from `SaplingTransactionViewer.getIncomingAndOutgoingTransactions` and `getIncomingAndOutgoingTransactionsRaw` include `position`, the index of the note in the pool's commitment list. A note the viewing key both sent and received, such as change, appears in both lists with the same position. A payment to one of your own addresses also appears in both lists, so a matching position does not tell you whether a note is change.
+- `position` is a required field on `SaplingIncomingTransaction` and `SaplingOutgoingTransaction`. Code that builds these objects, such as test fixtures, or compares results with `toEqual`, must include it.
+
 ### GET rate-limit retries
 
 - HTTP GET requests can retry HTTP 429 responses within the existing shared retry budget. Valid `Retry-After` delays up to 30 seconds are honored, with the existing backoff used for missing or invalid headers. External aborts cancel rate-limit, gateway-status and transport retry waits.

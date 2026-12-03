@@ -67,6 +67,8 @@ export class SaplingTransactionViewer {
    * Retrieve all the incoming and outgoing transactions associated with the configured viewing key.
    * The response properties are in Uint8Array format; use the getIncomingAndOutgoingTransactions method for readable properties
    *
+   * Each incoming and outgoing entry has a `position`, the index of its note in the pool's commitment list.
+   * A note the viewing key both sent and received appears in both lists with the same position.
    */
   async getIncomingAndOutgoingTransactionsRaw() {
     const incoming = [];
