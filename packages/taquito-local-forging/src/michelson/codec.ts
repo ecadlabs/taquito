@@ -143,6 +143,8 @@ export const stringDecoder = (value: Uint8ArrayConsumer): StringValue => {
  * Encodes a Michelson `int` literal: tag `00`, then the magnitude in groups of 6 bits (first
  * byte, with the sign in bit 6) and 7 bits (following bytes), least significant group first.
  * Bit 7 marks that another byte follows.
+ *
+ * @throws {@link UnexpectedMichelsonValueError} if `int` is not a string matching `-?[0-9]+`
  */
 export const intEncoder: Encoder<IntValue> = ({ int }) => {
   if (typeof int !== 'string' || !/^-?\d+$/.test(int)) {
