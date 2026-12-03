@@ -22,7 +22,6 @@ import {
   InvalidDalCommitmentError,
   OperationDecodingError,
 } from './errors';
-import BigNumber from 'bignumber.js';
 import { entrypointMapping, entrypointMappingReverse, ENTRYPOINT_MAX_LENGTH } from './constants';
 import {
   extractRequiredLen,
@@ -341,28 +340,30 @@ export const smartRollupCommitmentHashDecoder = (val: Uint8ArrayConsumer) => {
   return prefixDecoder(PrefixV2.SmartRollupCommitmentHash)(val);
 };
 
+/**
+ * Reads a natural number written as decimal digits, as the Octez RPC schema requires.
+ * Returns `undefined` for anything else, including `''`, `'-1'`, `'1.5'` and `' 1'`, which
+ * the previous BigNumber parser turned into `00`, `0-1` or non-hex output.
+ */
+const parseNatural = (n: unknown): bigint | undefined =>
+  typeof n === 'string' && /^\d+$/.test(n) ? BigInt(n) : undefined;
+
+/** Encodes a natural number as Zarith: 7 bits per byte, least significant group first. */
 export const zarithEncoder = (n: string): string => {
-  const fn: Array<string> = [];
-  let nn = new BigNumber(n, 10);
-  if (nn.isNaN()) {
+  let value = parseNatural(n);
+  if (value === undefined) {
     throw new TypeError(`Invalid zarith number ${n}`);
   }
-  while (true) {
-    if (nn.lt(128)) {
-      if (nn.lt(16)) fn.push('0');
-      fn.push(nn.toString(16));
-      break;
-    } else {
-      let b = nn.mod(128);
-      nn = nn.minus(b);
-      nn = nn.dividedBy(128);
-      b = b.plus(128);
-      fn.push(b.toString(16));
-    }
-  }
-  return fn.join('');
+  const bytes: number[] = [];
+  do {
+    const low = Number(value & 0x7fn);
+    value >>= 7n;
+    bytes.push(value === 0n ? low : low | 0x80);
+  } while (value !== 0n);
+  return buf2hex(bytes);
 };
 
+/** Decodes a Zarith natural number. The result is the exact decimal, with no exponent. */
 export const zarithDecoder = (n: Uint8ArrayConsumer): string => {
   let mostSignificantByte = 0;
   while (mostSignificantByte < n.length() && (n.get(mostSignificantByte) & 128) !== 0) {
@@ -370,14 +371,12 @@ export const zarithDecoder = (n: Uint8ArrayConsumer): string => {
   }
 
   const bytes = n.consume(mostSignificantByte + 1);
-  let num = new BigNumber(0);
+  let num = 0n;
   for (let i = mostSignificantByte; i >= 0; i -= 1) {
-    const tmp = bytes[i] & 0x7f;
-    num = num.multipliedBy(128);
-    num = num.plus(tmp);
+    num = (num << 7n) | BigInt(bytes[i] & 0x7f);
   }
 
-  return new BigNumber(num).toString();
+  return num.toString();
 };
 
 export const entrypointDecoder = (value: Uint8ArrayConsumer) => {
@@ -487,7 +486,9 @@ const signatureV1Encoder = (val: string) => {
     if (pre === PrefixV2.BLS12_381Signature) {
       return paddedBytesEncoder(buf2hex(data));
     } else {
-      throw new ProhibitedActionError('we only support encoding of BLSIG signatures from protocol Seoul');
+      throw new ProhibitedActionError(
+        'we only support encoding of BLSIG signatures from protocol Seoul'
+      );
     }
   } catch (err: unknown) {
     if (err instanceof ParameterValidationError) {

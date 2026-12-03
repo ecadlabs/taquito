@@ -6,6 +6,12 @@ layout: ../layouts/MarkdownLayout.astro
 ---
 # Unreleased
 
+### `@taquito/local-forging` integer validation
+
+- Fee, counter, gas, storage, amount and other Zarith fields must now be strings of decimal digits. `''`, `'-1'`, `'1.5'`, `' 1'` and `'+5'` used to forge as `00`, non-hex text, or a trimmed value, and now throw `TypeError`. Michelson `int` literals must match `-?[0-9]+` and otherwise throw `UnexpectedMichelsonValueError`. Valid values forge to the same bytes, about twice as fast for a transfer.
+- Decoded Zarith values of 10^21 and above are now exact decimals instead of `1e+21`.
+- `@taquito/local-forging` no longer depends on `bignumber.js`.
+
 ### GET rate-limit retries
 
 - HTTP GET requests can retry HTTP 429 responses within the existing shared retry budget. Valid `Retry-After` delays up to 30 seconds are honored, with the existing backoff used for missing or invalid headers. External aborts cancel rate-limit, gateway-status and transport retry waits.

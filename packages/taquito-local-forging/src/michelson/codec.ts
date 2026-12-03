@@ -1,4 +1,3 @@
-import BigNumber from 'bignumber.js';
 import { Uint8ArrayConsumer } from '../uint8array-consumer';
 import { Encoder } from '../encoder';
 import { opMappingReverse, opMapping } from '../constants';
@@ -10,12 +9,7 @@ export type PrimValue = { prim: string; args?: MichelsonValue[]; annots?: string
 export type BytesValue = { bytes: string };
 export type StringValue = { string: string };
 export type IntValue = { int: string };
-export type MichelsonValue =
-  | PrimValue
-  | BytesValue
-  | StringValue
-  | IntValue
-  | MichelsonValue[];
+export type MichelsonValue = PrimValue | BytesValue | StringValue | IntValue | MichelsonValue[];
 
 export const isPrim = (value: MichelsonValue): value is PrimValue => {
   return 'prim' in value;
@@ -145,64 +139,44 @@ export const stringDecoder = (value: Uint8ArrayConsumer): StringValue => {
   };
 };
 
+/**
+ * Encodes a Michelson `int` literal: tag `00`, then the magnitude in groups of 6 bits (first
+ * byte, with the sign in bit 6) and 7 bits (following bytes), least significant group first.
+ * Bit 7 marks that another byte follows.
+ */
 export const intEncoder: Encoder<IntValue> = ({ int }) => {
-  const num = new BigNumber(int, 10);
-  const positiveMark = num.toString(2)[0] === '-' ? '1' : '0';
-  const binary = num.toString(2).replace(/-/g, '');
-
-  const pad =
-    binary.length <= 6
-      ? 6
-      : (binary.length - 6) % 7
-        ? binary.length + 7 - ((binary.length - 6) % 7)
-        : binary.length;
-
-  const splitted = binary.padStart(pad, '0').match(/\d{6,7}/g);
-
-  const reversed = splitted!.reverse();
-
-  reversed[0] = positiveMark + reversed[0];
-
-  const numHex = reversed.map((x: string, i: number) =>
-    // Add one to the last chunk
-    parseInt((i === reversed.length - 1 ? '0' : '1') + x, 2)
-      .toString(16)
-      .padStart(2, '0')
-  );
-
-  return `00${numHex.join('')}`;
+  if (typeof int !== 'string' || !/^-?\d+$/.test(int)) {
+    throw new UnexpectedMichelsonValueError(`int: ${JSON.stringify(int)}`);
+  }
+  let magnitude = BigInt(int);
+  const negative = magnitude < 0n;
+  if (negative) {
+    magnitude = -magnitude;
+  }
+  const bytes: number[] = [];
+  let byte = Number(magnitude & 0x3fn) | (negative ? 0x40 : 0);
+  magnitude >>= 6n;
+  while (magnitude !== 0n) {
+    bytes.push(byte | 0x80);
+    byte = Number(magnitude & 0x7fn);
+    magnitude >>= 7n;
+  }
+  bytes.push(byte);
+  return `00${toHexString(Uint8Array.from(bytes))}`;
 };
 
 export const intDecoder = (value: Uint8ArrayConsumer): IntValue => {
-  let c = value.consume(1)[0];
-  const hexNumber: number[] = [];
-  const isNotLastChunkMask = 1 << 7;
-  while (c & isNotLastChunkMask) {
-    hexNumber.push(c);
+  const first = value.consume(1)[0];
+  const negative = (first & 0x40) !== 0;
+  let magnitude = BigInt(first & 0x3f);
+  let shift = 6n;
+  let c = first;
+  while (c & 0x80) {
     c = value.consume(1)[0];
+    magnitude |= BigInt(c & 0x7f) << shift;
+    shift += 7n;
   }
-
-  hexNumber.push(c);
-  const isNegative = !!((1 << 6) & hexNumber[0]);
-
-  hexNumber[0] = hexNumber[0] & 0b1111111;
-
-  const numBin = hexNumber
-    .map((x, i) =>
-      x
-        .toString(2)
-        .slice(i === 0 ? -6 : -7)
-        .padStart(i === 0 ? 6 : 7, '0')
-    )
-    .reverse();
-  let num = new BigNumber(numBin.join(''), 2);
-  if (isNegative) {
-    num = num.times(-1);
-  }
-
-  return {
-    int: num.toFixed(),
-  };
+  return { int: (negative ? -magnitude : magnitude).toString() };
 };
 
 export const primEncoder: Encoder<PrimValue> = (value) => {
