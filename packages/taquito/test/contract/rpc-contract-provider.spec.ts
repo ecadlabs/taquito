@@ -27,6 +27,7 @@ import { NoopParser } from '../../src/taquito';
 import { OperationBatch } from '../../src/batch/rpc-batch-provider';
 import { PvmKind } from '@taquito/rpc';
 import { HttpResponseError, STATUS_CODE } from '@taquito/http-utils';
+import { TezosToolkitConfigError } from '@taquito/core';
 
 /**
  * RPCContractProvider test
@@ -874,6 +875,33 @@ describe('RpcContractProvider test', () => {
       expect(mockSigner.sign).toHaveBeenCalledTimes(1);
       expect(mockRpcClient.injectOperation).toHaveBeenCalledWith('test-signed');
     });
+
+    it.each([NaN, -1, Infinity])(
+      'should refuse to sign when maxFeeMutez is %s',
+      async (maxFeeMutez) => {
+        mockRpcClient.getContract.mockResolvedValue({ counter: 0 });
+        mockRpcClient.getBlockHeader.mockResolvedValue({ hash: 'test' });
+        mockRpcClient.preapplyOperations.mockResolvedValue([]);
+        mockRpcClient.getManagerKey.mockResolvedValue('test');
+        mockRpcClient.getBlockMetadata.mockResolvedValue({ next_protocol: 'test_proto' });
+        mockSigner.sign.mockResolvedValue({ sbytes: 'test-signed', prefixSig: 'test_sig' });
+        mockSigner.publicKey.mockResolvedValue('test_pub_key');
+        mockSigner.publicKeyHash.mockResolvedValue('tz1gvF4cD2dDtqitL3ZTraggSR1Mju2BKFEM');
+        mockReadProvider.isAccountRevealed.mockResolvedValue(true);
+
+        context.setPartialConfig({ maxFeeMutez });
+        await expect(
+          rpcContractProvider.transfer({
+            to: 'tz1QZ6KY7d3BuZDT1d19dUxoQrtFPN2QJ3hn',
+            amount: 2,
+            fee: 10000,
+            gasLimit: 10600,
+            storageLimit: 300,
+          })
+        ).rejects.toThrow(TezosToolkitConfigError);
+        expect(mockSigner.sign).not.toHaveBeenCalled();
+      }
+    );
 
     it('should clear cached head reads after a successful injection', async () => {
       const params = {

@@ -9,6 +9,7 @@ import { ForgedBytes, ParamsWithKind, RPCOperation, isOpRequireReveal } from './
 import {
   FeeLimitExceededError,
   InvalidEstimateValueError,
+  InvalidFeeLimitError,
   TezosOperationError,
   TezosPreapplyFailureError,
   flattenErrors,
@@ -522,6 +523,10 @@ export abstract class Provider {
     const maxFeeMutez = this.context.config.maxFeeMutez;
     if (maxFeeMutez === undefined) {
       return;
+    }
+    // NaN would disable the check and a negative value would block every operation.
+    if (typeof maxFeeMutez !== 'number' || !Number.isFinite(maxFeeMutez) || maxFeeMutez < 0) {
+      throw new InvalidFeeLimitError(maxFeeMutez);
     }
     for (const content of forgedBytes.opOb.contents ?? []) {
       const fee = (content as { fee?: string | number }).fee;

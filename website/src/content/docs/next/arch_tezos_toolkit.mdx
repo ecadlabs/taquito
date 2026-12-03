@@ -165,6 +165,7 @@ Fee limit:
   - It applies whenever Taquito signs with the configured signer: the Contract API, batches, and the Wallet API with the default wallet provider.
   - It does not apply to operations you prepare and inject yourself (for example with `Tezos.prepareFor(...)` and its `inject` method), or to operations signed by an external wallet such as Beacon. Check the fee before signing in those flows.
   - It bounds the fee only. Storage burn, which depends on the estimated `storage_limit`, is not covered.
+  - The value must be a finite number, 0 or more. Otherwise Taquito throws `InvalidFeeLimitError` instead of signing.
 
 Configuration for the SubscribeProvider (streamer):
 - **streamerPollingIntervalMilliseconds:** default is 20000 milliseconds

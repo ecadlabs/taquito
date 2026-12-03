@@ -40,7 +40,8 @@ export interface ConfigConfirmation {
    * not apply to operations prepared and injected separately, or signed by an external
    * wallet. Estimated fees come from the RPC's `mempool/filter` response, so this limits
    * what an RPC can make you pay in fees. It does not limit storage burn. Exceeding it throws
-   * `FeeLimitExceededError` before anything is signed.
+   * `FeeLimitExceededError` before anything is signed. A value that is not a finite number of
+   * 0 or more throws `InvalidFeeLimitError`.
    */
   maxFeeMutez?: number;
 }
