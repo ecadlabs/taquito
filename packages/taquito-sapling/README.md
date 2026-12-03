@@ -194,3 +194,8 @@ and forger. `createShieldedTx` also accepts bound data as its third argument.
 `SaplingToolkit.prepareUnshieldedTransaction` retains its existing recipient-key-hash
 encoding. The low-level builder leaves recipient validation and input selection to
 the application.
+
+`keys.saplingSigner` is needed only to spend notes. A builder created with `{}` as
+`keys` can still call `createShieldedTx`, so an application can deposit to any
+payment address without holding a Sapling key. `createSaplingTx` on such a builder
+throws `SpendingKeyRequiredError`.
