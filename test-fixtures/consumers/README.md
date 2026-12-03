@@ -2,8 +2,24 @@
 
 These checks install built Taquito tarballs outside the workspace. They cover
 public big-map methods, core and HTTP-utils compatibility, and Beacon wallet
-imports and declarations before the module migration in
-[#3345](https://github.com/ecadlabs/taquito/issues/3345). They do not remove UMD builds.
+imports and declarations during the module migration in
+[#3345](https://github.com/ecadlabs/taquito/issues/3345). The core and HTTP-utils
+pilot emits a CommonJS bundle, a native ESM bridge, declarations and a browser ESM
+bundle for each package. These two packages no longer emit UMD.
+
+Browser bundlers resolve the `browser` condition before `require` or `import`, so
+they receive the ESM bundle even for CommonJS input. Node selects the `.cjs` bundle
+for `require` and the native `.mjs` bridge for `import`. Both Node routes share the
+same exported instances.
+
+Removing these UMD files is breaking for script-tag consumers. The core UMD
+defined the global `taquitoCore`, and the beacon-wallet, michelson-encoder,
+TZIP-12 and TZIP-16 UMD files read it. No per-package UMD reads the HTTP-utils
+global `taquitoHttpUtils`. The other per-package UMD files read `core` and
+`httpUtils`, which no Taquito UMD defines. Use package imports through a bundler
+or the standalone Webpack bundles. The
+[bundle guide](../../website/src/content/docs/next/package_bundle.mdx) describes
+those standalone outputs, which are separate from the per-package UMD files.
 
 Run on Linux, WSL or macOS. From the repository root:
 
@@ -68,19 +84,26 @@ temporary tarball paths and is an audit record, not a standalone install recipe.
 
 ## Later migration steps
 
-The native ESM default-export identity and exact browser `module` routes record
-current packaging. Agree default-export behavior and supported subpaths before
-changing exports maps. These tests do not define every namespace export or bundle
-filename as a permanent API, and they do not test direct `dist` or `package.json`
-imports.
+The native ESM default-export identity and browser `module` routes are checked
+through the pilot. Apply the same compatibility checks when defining the exports
+of other packages. The runtime fixtures exercise package roots; the pilot also
+retains package metadata and existing compatible `dist` subpaths.
 
 The Beacon wallet Node conditions currently use its existing UMD/CJS files. When
 those outputs are removed, update the Node targets together with the require
 targets. Browser imports retain the existing ESM routes.
 
-Next, pilot dedicated CJS, Node-valid ESM and explicit exports for core and
-HTTP-utils, then remove their UMD output. Extend the agreed pattern to other
-packages and remove obsolete CDN and Webpack tooling separately.
+Core and HTTP-utils point `main` and `require` at their `.cjs` bundles, route
+native ESM imports through a generated `.mjs` bridge, and keep browser imports
+on their ESM bundles. The bridge preserves CommonJS default and named export
+identity. The existing `dist/lib` modules and package metadata remain accessible.
+The installed fixtures cover extensionless CommonJS modules, the legacy `.es6`
+shorthand, explicit JavaScript/source-map paths and extensionless declaration
+imports under `dist/types`.
+
+Their `start` commands use Rollup watch to update CommonJS, native ESM, browser
+ESM and declarations in the same build. Extend the pattern to other packages
+and remove obsolete CDN and Webpack tooling separately.
 
 Browser globals, other browser engines, older TypeScript versions and the minimum
 Node 22.0.0 runtime are outside this increment. No funded network operation is

@@ -33,3 +33,9 @@ Example of how to use the `BeaconWallet` class in a simple HTML script tag:
     let wallet = new taquito_beacon_wallet.BeaconWallet();
 </script>
 ```
+
+## Per-package UMD files
+
+These standalone bundles include their dependencies. They are separate from the UMD files that some packages publish in their npm `dist` folder.
+
+`@taquito/core` and `@taquito/http-utils` no longer publish UMD files. The UMD files of `@taquito/beacon-wallet`, `@taquito/michelson-encoder`, `@taquito/tzip12` and `@taquito/tzip16` read `@taquito/core` from the `taquitoCore` global that the core UMD file defined, so they can no longer load it in a script tag. Use the `taquito_beacon_wallet` bundle above, or import the packages through a bundler.
