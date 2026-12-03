@@ -151,6 +151,7 @@ export class SaplingTransactionBuilder {
    * total covers the amount; this low-level method does not perform the toolkit balance check.
    * @returns Transaction descriptions, signature and balance for the forger.
    * The caller supplies a consistent Sapling root when forging the transaction.
+   * @throws {@link SpendingKeyRequiredError} when the builder was created without `saplingSigner`
    */
   async createSaplingTx(
     saplingTransactionParams: SaplingTransactionParams[],
@@ -303,6 +304,12 @@ export class SaplingTransactionBuilder {
     };
   }
 
+  /**
+   * Build and sign a spend description for each input, with a Merkle witness read from the pool.
+   * @param saplingContext Sapling proving context that `createSaplingTx` opens
+   * @param inputsToSpend Notes to spend
+   * @throws {@link SpendingKeyRequiredError} when the builder was created without `saplingSigner`
+   */
   async prepareSaplingSpendDescription(saplingContext: number, inputsToSpend: Input[]) {
     const spendingKey = this.#requireSpendingKey();
     let stateDiff: SaplingDiffResponse;

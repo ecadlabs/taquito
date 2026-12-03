@@ -6,6 +6,11 @@ layout: ../layouts/MarkdownLayout.astro
 ---
 # Unreleased
 
+### `@taquito/sapling` shielding without a spending key
+
+- `saplingSigner` is optional in the `SaplingTransactionBuilder` constructor. `createShieldedTx` never reads a spending key, so an application can deposit to any payment address without holding a Sapling key. `SaplingToolkit` still requires a signer.
+- Spending with `createSaplingTx` or `prepareSaplingSpendDescription` on a builder without a spending key throws the new `SpendingKeyRequiredError` before any proof is generated or the pool is read. Before, it failed with a `TypeError`.
+
 ### GET rate-limit retries
 
 - HTTP GET requests can retry HTTP 429 responses within the existing shared retry budget. Valid `Retry-After` delays up to 30 seconds are honored, with the existing backoff used for missing or invalid headers. External aborts cancel rate-limit, gateway-status and transport retry waits.
