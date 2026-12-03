@@ -71,4 +71,21 @@ describe('Estimate', () => {
       })
     ).toEqual(DEFAULT_FEE_PARAMS);
   });
+
+  it('Falls back to L1 defaults for negative mempool/filter values and keeps zero', () => {
+    expect(
+      feeParamsFromMempoolFilter({
+        minimal_fees: '-50',
+        minimal_nanotez_per_gas_unit: ['-100', '1'],
+        minimal_nanotez_per_byte: ['1000', '-1'],
+      })
+    ).toEqual(DEFAULT_FEE_PARAMS);
+    expect(
+      feeParamsFromMempoolFilter({
+        minimal_fees: '0',
+        minimal_nanotez_per_gas_unit: ['0', '1'],
+        minimal_nanotez_per_byte: ['0', '1'],
+      })
+    ).toEqual({ minimalFeeMutez: 0, feePerGasMutez: 0, feePerByteMutez: 0 });
+  });
 });

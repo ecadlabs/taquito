@@ -160,6 +160,30 @@ Configurations for the confirmation method for both the contract and wallet API:
 - **confirmationPollingTimeoutSecond:** default is 180 seconds. If no operation is found in a block after 180 seconds, a timeout error is thrown.
 - **defaultConfirmationCount:** default is 1. Number of blocks after the operation has been seen in a block.
 
+Fee limit:
+- **maxFeeMutez:** unset by default. When set, Taquito refuses to sign an operation whose fee, estimated or passed by you, is above this many mutez, and throws `FeeLimitExceededError`. The limit applies to each operation in a batch. Estimated fees use the `mempool/filter` values of the RPC you configured, so this bounds what that RPC can make you pay in fees. Negative `mempool/filter` values are ignored and the default fee parameters are used instead.
+  - It applies whenever Taquito signs with the configured signer: the Contract API, batches, and the Wallet API with the default wallet provider.
+  - It does not apply to operations you prepare and inject yourself (for example with `Tezos.prepareFor(...)` and its `inject` method), or to operations signed by an external wallet such as Beacon. Check the fee before signing in those flows.
+  - It bounds the fee only. Storage burn, which depends on the estimated `storage_limit`, is not covered.
+  - The value must be a finite number, 0 or more. Otherwise Taquito throws `InvalidFeeLimitError` instead of signing.
+
+```typescript
+import { FeeLimitExceededError } from '@taquito/taquito';
+
+Tezos.setProvider({ config: { maxFeeMutez: 100000 } });
+
+try {
+  const op = await Tezos.contract.transfer({ to: 'tz1...', amount: 1 });
+  await op.confirmation();
+} catch (e) {
+  if (e instanceof FeeLimitExceededError) {
+    // Nothing was signed or sent. e.fee is the fee in mutez and e.maxFeeMutez is the limit.
+  } else {
+    throw e;
+  }
+}
+```
+
 Configuration for the SubscribeProvider (streamer):
 - **streamerPollingIntervalMilliseconds:** default is 20000 milliseconds
 - **shouldObservableSubscriptionRetry:** default is false. Indicate if we want to retry on error.

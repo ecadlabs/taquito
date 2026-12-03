@@ -7,7 +7,9 @@ import { HttpResponseError } from '@taquito/http-utils';
 import { Context } from './context';
 import { ForgedBytes, ParamsWithKind, RPCOperation, isOpRequireReveal } from './operations/types';
 import {
+  FeeLimitExceededError,
   InvalidEstimateValueError,
+  InvalidFeeLimitError,
   TezosOperationError,
   TezosPreapplyFailureError,
   flattenErrors,
@@ -517,7 +519,25 @@ export abstract class Provider {
     return opRequireReveal;
   }
 
+  private assertFeesWithinLimit(forgedBytes: ForgedBytes) {
+    const maxFeeMutez = this.context.config.maxFeeMutez;
+    if (maxFeeMutez === undefined) {
+      return;
+    }
+    // NaN would disable the check and a negative value would block every operation.
+    if (typeof maxFeeMutez !== 'number' || !Number.isFinite(maxFeeMutez) || maxFeeMutez < 0) {
+      throw new InvalidFeeLimitError(maxFeeMutez);
+    }
+    for (const content of forgedBytes.opOb.contents ?? []) {
+      const fee = (content as { fee?: string | number }).fee;
+      if (fee !== undefined && Number(fee) > maxFeeMutez) {
+        throw new FeeLimitExceededError(String(fee), maxFeeMutez);
+      }
+    }
+  }
+
   protected async signAndInject(forgedBytes: ForgedBytes) {
+    this.assertFeesWithinLimit(forgedBytes);
     let signedForgedBytes = await this.signForgedBytes(forgedBytes);
     const opResponse: OperationContentsAndResult[] = [];
     let results;
