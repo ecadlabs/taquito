@@ -3,8 +3,12 @@ import { ParserProvider } from './interface';
 import { Expr, GlobalConstantHashAndValue, Parser, Prim, ProtocolID } from '@taquito/michel-codec';
 import { OriginateParams } from '../operations/types';
 import { InvalidInitParameter, InvalidCodeParameter } from '../contract/errors';
+import {
+  getOriginationStorageType,
+  requireStorageType,
+} from '../contract/origination-storage-type';
 import { Schema } from '@taquito/michelson-encoder';
-import { MichelsonV1Expression, MichelsonV1ExpressionBase } from '@taquito/rpc';
+import { MichelsonV1ExpressionBase } from '@taquito/rpc';
 import { Protocols } from '../constants';
 
 export class MichelCodecParser implements ParserProvider {
@@ -33,30 +37,42 @@ export class MichelCodecParser implements ParserProvider {
     return parser.parseJSON(src);
   }
 
+  /**
+   * Converts origination parameters to JSON Michelson.
+   *
+   * Parses `code` and `init` when they are Michelson strings. When `storage` is set instead of
+   * `init`, encodes it into `init` with the script's storage type. Global constants in that type
+   * are first expanded through the context's global constants provider. A `null` storage for an
+   * `option` type encodes as `None` without resolving the option's inner type.
+   *
+   * @param params Origination parameters with `code` and either `init` or `storage`
+   * @returns The same parameters object, with `code` and `init` in JSON Michelson and `storage` removed
+   * @throws {@link InvalidCodeParameter} if the code cannot be parsed, or if `storage` is set and
+   * the storage section is missing or does not hold exactly one valid Michelson type, also after
+   * global constant expansion
+   */
   async prepareCodeOrigination(params: OriginateParams): Promise<OriginateParams> {
     const parsedParams = params;
-    parsedParams.code = await this.formatCodeParam(params.code);
+    const code = await this.formatCodeParam(params.code);
+    parsedParams.code = code;
     if (params.init) {
       parsedParams.init = await this.formatInitParam(params.init);
-    } else if (params.storage) {
-      const storageType = (parsedParams.code as Expr[]).find(
-        (p): p is Prim => 'prim' in p && p.prim === 'storage'
-      );
-      if (!storageType?.args) {
-        throw new InvalidCodeParameter(
-          'The storage section is missing from the script',
-          params.code
-        );
-      }
-      const schema = new Schema(storageType.args[0] as MichelsonV1Expression);
-      const globalconstantsHashAndValue = await this.findGlobalConstantsHashAndValue(schema);
+    } else if (params.init === undefined && params.storage !== undefined) {
+      const storageType = getOriginationStorageType(code);
+      const schema = new Schema(storageType);
+      // None does not use the option's inner type, which can contain an unresolved constant.
+      const isNone =
+        params.storage === null && 'prim' in storageType && storageType.prim === 'option';
+      const globalconstantsHashAndValue = isNone
+        ? {}
+        : await this.findGlobalConstantsHashAndValue(schema);
 
       if (Object.keys(globalconstantsHashAndValue).length !== 0) {
         // If there are global constants in the storage part of the contract code,
         // they need to be locally expanded in order to encode the storage arguments
         const p = new Parser({ expandGlobalConstant: globalconstantsHashAndValue });
-        const storageTypeNoGlobalConst = p.parseJSON(storageType.args[0]);
-        const schemaNoGlobalConst = new Schema(storageTypeNoGlobalConst);
+        const storageTypeNoGlobalConst = p.parseJSON(storageType);
+        const schemaNoGlobalConst = new Schema(requireStorageType(storageTypeNoGlobalConst, code));
         parsedParams.init = schemaNoGlobalConst.Encode(params.storage);
       } else {
         parsedParams.init = schema.Encode(params.storage);
