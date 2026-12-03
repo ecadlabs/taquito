@@ -30,3 +30,4 @@ apps/**/node_modules
 .claude
 test-results/
 local-tarballs/
+integration-tests/known-contracts-*.ts.tmp-*/

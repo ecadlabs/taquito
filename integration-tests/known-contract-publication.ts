@@ -20,6 +20,7 @@ export async function publishKnownContractFixtures(
     }
   }
   if (failures.length) {
+    // AggregateError needs the ES2021 lib. The configured TypeScript libs end at ES2020.
     throw Object.assign(new Error('Known-contract origination failed'), { errors: failures });
   }
 
