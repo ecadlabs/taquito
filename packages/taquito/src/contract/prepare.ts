@@ -1,4 +1,3 @@
-import { getOriginationStorageType } from './origination-storage-type';
 import { Schema } from '@taquito/michelson-encoder';
 import { OpKind } from '@taquito/rpc';
 import { Expr } from '@taquito/michel-codec';
@@ -45,6 +44,7 @@ import {
   OriginationParameterError,
   InvalidBalanceError,
 } from './errors';
+import { getOriginationStorageType } from './origination-storage-type';
 
 export const createActivationOperation = async ({ pkh, secret }: ActivationParams) => {
   return {

@@ -1,7 +1,7 @@
 import { Expr, isMichelsonType } from '@taquito/michel-codec';
 import { InvalidCodeParameter } from './errors';
 
-function isPairType(args: unknown[]): boolean {
+function isPairArgs(args: unknown[]): boolean {
   if (args.length < 2) return false;
   for (const arg of args) {
     if (!isStorageType(arg)) return false;
@@ -40,7 +40,7 @@ function isMemoSize(node: unknown): boolean {
 // Constants and legacy types can occur before the encoder has a fully expanded type.
 function isStorageType(node: unknown): node is Expr {
   if (!node || typeof node !== 'object') return false;
-  if (Array.isArray(node)) return isPairType(node);
+  if (Array.isArray(node)) return isPairArgs(node);
   if (!('prim' in node) || typeof node.prim !== 'string') return false;
   // Raw scripts can reach the forger directly. A type node must have a single Micheline kind.
   if ('bytes' in node || 'string' in node || 'int' in node) return false;
@@ -61,7 +61,7 @@ function isStorageType(node: unknown): node is Expr {
     case 'sapling_transaction_deprecated':
       return count === 1 && isMemoSize(args[0]);
     case 'pair':
-      return isPairType(args);
+      return isPairArgs(args);
     case 'map':
     case 'big_map':
     case 'or':
