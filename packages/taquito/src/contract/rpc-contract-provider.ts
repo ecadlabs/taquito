@@ -361,6 +361,7 @@ export class RpcContractProvider extends Provider implements ContractProvider, S
    * @warn You cannot specify storage and init at the same time (use init to pass the raw michelson representation of storage)
    *
    * @param params Originate operation parameter
+   * @throws {@link InvalidCodeParameter} if `params.storage` is set and the script's storage section is missing or does not hold exactly one valid Michelson type
    */
   async originate<TContract extends DefaultContractType = DefaultContractType>(
     params: OriginateParams<ContractStorageType<TContract>>

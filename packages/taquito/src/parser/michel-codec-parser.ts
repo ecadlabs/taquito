@@ -37,6 +37,20 @@ export class MichelCodecParser implements ParserProvider {
     return parser.parseJSON(src);
   }
 
+  /**
+   * Converts origination parameters to JSON Michelson.
+   *
+   * Parses `code` and `init` when they are Michelson strings. When `storage` is set instead of
+   * `init`, encodes it into `init` with the script's storage type. Global constants in that type
+   * are first expanded through the context's global constants provider. A `null` storage for an
+   * `option` type encodes as `None` without resolving the option's inner type.
+   *
+   * @param params Origination parameters with `code` and either `init` or `storage`
+   * @returns The same parameters object, with `code` and `init` in JSON Michelson and `storage` removed
+   * @throws {@link InvalidCodeParameter} if the code cannot be parsed, or if `storage` is set and
+   * the storage section is missing or does not hold exactly one valid Michelson type, also after
+   * global constant expansion
+   */
   async prepareCodeOrigination(params: OriginateParams): Promise<OriginateParams> {
     const parsedParams = params;
     const code = await this.formatCodeParam(params.code);

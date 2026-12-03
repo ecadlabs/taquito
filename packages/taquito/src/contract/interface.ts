@@ -160,6 +160,7 @@ export interface ContractProvider extends StorageProvider {
    * @returns An operation handle with the result from the rpc node
    *
    * @param contract Originate operation parameter
+   * @throws {@link InvalidCodeParameter} if `contract.storage` is set and the script's storage section is missing or does not hold exactly one valid Michelson type
    */
   originate<TContract extends DefaultContractType = DefaultContractType>(
     contract: OriginateParams<ContractStorageType<TContract>>

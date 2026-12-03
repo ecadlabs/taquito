@@ -342,6 +342,7 @@ export class Wallet {
    * Originate a new contract according to the script in parameters.
    * @returns a OriginationWalletOperation promise object when followed by .send()
    * @param params Originate operation parameter
+   * @throws {@link InvalidCodeParameter} from `send()` if `params.storage` is set and the script's storage section is missing or does not hold exactly one valid Michelson type
    */
   originate<TWallet extends DefaultWalletType = DefaultWalletType>(
     params: WalletOriginateParams<ContractStorageType<TWallet>>

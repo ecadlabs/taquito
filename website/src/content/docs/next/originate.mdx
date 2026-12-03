@@ -31,6 +31,8 @@ Is equivalent to this Michelson expression:
 
 As you can see, the property names are discarded. The order of your properties is crucial!
 
+Taquito reads the storage type from the script's `storage` section. If the section is missing, or does not hold exactly one valid Michelson type, `originate` rejects with `InvalidCodeParameter`. With the Wallet API, the promise from `send()` rejects.
+
 <Tabs
 defaultValue="contractAPI"
 values={[
