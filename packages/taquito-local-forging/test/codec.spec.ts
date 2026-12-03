@@ -65,6 +65,20 @@ describe('Tests for Entrypoint functions and for encode and decoder error messag
     );
   });
 
+  test('Entrypoint encoder treats names inherited from Object.prototype as named entrypoints', () => {
+    // `in` matched these against the reserved-name table and returned the function source.
+    expect(entrypointEncoder('toString')).toEqual('ff08746f537472696e67');
+    expect(entrypointEncoder('constructor')).toEqual('ff0b636f6e7374727563746f72');
+    expect(entrypointEncoder('deposit')).toEqual('05');
+  });
+
+  test('Entrypoint length limit counts UTF-8 bytes', () => {
+    // 16 characters, 32 bytes.
+    expect(() => entrypointEncoder('é'.repeat(16))).toThrow(OversizedEntryPointError);
+    expect(() => entrypointNameEncoder('é'.repeat(16))).toThrow(OversizedEntryPointError);
+    expect(entrypointNameEncoder('deposit')).toEqual('000000076465706f736974');
+  });
+
   test('Entrypoint encoder should throw if entrypoint is oversized', () => {
     expect(() => entrypointEncoder('this_entrypoint_is_way_too_long_for_the_spec')).toThrow(
       expect.objectContaining({
@@ -114,7 +128,9 @@ describe('Tests for Entrypoint functions and for encode and decoder error messag
     } catch (e: unknown) {
       expect(e).toBeInstanceOf(InvalidKeyHashError);
       if (e instanceof InvalidKeyHashError) {
-        expect(e.message).toContain(`Invalid public key hash "tz5WXYtyDUNL91qfiCJtVUX746QpNv5i5ve5"`);
+        expect(e.message).toContain(
+          `Invalid public key hash "tz5WXYtyDUNL91qfiCJtVUX746QpNv5i5ve5"`
+        );
       }
     }
   });
@@ -142,7 +158,9 @@ describe('Tests for Entrypoint functions and for encode and decoder error messag
     } catch (e: unknown) {
       expect(e).toBeInstanceOf(InvalidKeyHashError);
       if (e instanceof InvalidKeyHashError) {
-        expect(e.message).toContain(`Invalid public key hash "tz5WXYtyDUNL91qfiCJtVUX746QpNv5i5ve5"`);
+        expect(e.message).toContain(
+          `Invalid public key hash "tz5WXYtyDUNL91qfiCJtVUX746QpNv5i5ve5"`
+        );
       }
     }
   });
@@ -719,8 +737,10 @@ describe('length-prefixed operation fields', () => {
           counter: '7',
           gas_limit: '3250',
           storage_limit: '0',
-          public_key: 'BLpk1xqBc7HwrFwF7vSs8jaBy1cvx8AaL3DU1CLZiPhbimf6u8Si65LQvJu37b4J4mKTgrDf5qbc',
-          proof: 'BLsig9m7E7NBVMa29m3pKqcXZ1yq8usLr7PiaQeMvQnxxj4uCQ3u1ZXLoubmAvD9CPc7iXutSPPXG43nyfua8NxvqQSk8z3kRLq7QX14ZApkvk8Vp3TNtJPbYh4F1nxPVk1ra7XGNr6ZTB',
+          public_key:
+            'BLpk1xqBc7HwrFwF7vSs8jaBy1cvx8AaL3DU1CLZiPhbimf6u8Si65LQvJu37b4J4mKTgrDf5qbc',
+          proof:
+            'BLsig9m7E7NBVMa29m3pKqcXZ1yq8usLr7PiaQeMvQnxxj4uCQ3u1ZXLoubmAvD9CPc7iXutSPPXG43nyfua8NxvqQSk8z3kRLq7QX14ZApkvk8Vp3TNtJPbYh4F1nxPVk1ra7XGNr6ZTB',
         },
         {
           kind: OpKind.DELEGATION,

@@ -207,7 +207,11 @@ export const FailingNoopSchema = {
 
 export const operationEncoder =
   (encoders: { [key: string]: (val: object) => string }) => (operation: { kind: string }) => {
-    if (!(operation.kind in encoders) || !(operation.kind in kindMappingReverse)) {
+    // Own properties only: `in` is also true for inherited names such as `toString`.
+    if (
+      !Object.prototype.hasOwnProperty.call(encoders, operation.kind) ||
+      !Object.prototype.hasOwnProperty.call(kindMappingReverse, operation.kind)
+    ) {
       throw new InvalidOperationKindError(operation.kind);
     }
 

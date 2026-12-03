@@ -20,14 +20,19 @@ import { ENTRYPOINT_MAX_LENGTH } from './constants';
 }
 
 /**
+ * The limit counts UTF-8 bytes, so a name with non-ASCII characters can exceed it with fewer
+ * than 31 characters. It applies to transaction entrypoints and to the `transfer_ticket`
+ * entrypoint.
+ *
  *  @category Error
- *  Error that indicates an entrypoint name exceeding maximum length
+ *  Error that indicates an entrypoint name longer than 31 UTF-8 bytes
  */
 export class OversizedEntryPointError extends ParameterValidationError {
   constructor(public readonly entrypoint: string) {
     super();
     this.name = 'OversizedEntryPointError';
-    this.message = `Invalid entrypoint length "${entrypoint.length}", maximum length is "${ENTRYPOINT_MAX_LENGTH}".`;
+    const byteLength = new TextEncoder().encode(entrypoint).length;
+    this.message = `Invalid entrypoint length "${byteLength}" bytes, maximum length is "${ENTRYPOINT_MAX_LENGTH}".`;
   }
 }
 
