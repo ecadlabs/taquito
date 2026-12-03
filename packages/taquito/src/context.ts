@@ -42,6 +42,12 @@ export interface ConfigConfirmation {
    * what an RPC can make you pay in fees. It does not limit storage burn. Exceeding it throws
    * `FeeLimitExceededError` before anything is signed. A value that is not a finite number of
    * 0 or more throws `InvalidFeeLimitError`.
+   *
+   * @example
+   * ```typescript
+   * // Refuse to sign any operation whose fee is above 0.1 tez.
+   * Tezos.setProvider({ config: { maxFeeMutez: 100000 } });
+   * ```
    */
   maxFeeMutez?: number;
 }

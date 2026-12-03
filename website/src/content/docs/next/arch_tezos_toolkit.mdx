@@ -167,6 +167,23 @@ Fee limit:
   - It bounds the fee only. Storage burn, which depends on the estimated `storage_limit`, is not covered.
   - The value must be a finite number, 0 or more. Otherwise Taquito throws `InvalidFeeLimitError` instead of signing.
 
+```typescript
+import { FeeLimitExceededError } from '@taquito/taquito';
+
+Tezos.setProvider({ config: { maxFeeMutez: 100000 } });
+
+try {
+  const op = await Tezos.contract.transfer({ to: 'tz1...', amount: 1 });
+  await op.confirmation();
+} catch (e) {
+  if (e instanceof FeeLimitExceededError) {
+    // Nothing was signed or sent. e.fee is the fee in mutez and e.maxFeeMutez is the limit.
+  } else {
+    throw e;
+  }
+}
+```
+
 Configuration for the SubscribeProvider (streamer):
 - **streamerPollingIntervalMilliseconds:** default is 20000 milliseconds
 - **shouldObservableSubscriptionRetry:** default is false. Indicate if we want to retry on error.
