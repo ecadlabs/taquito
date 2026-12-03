@@ -32,7 +32,6 @@ describe('WalletOperation', () => {
     return op;
   };
 
-
   describe('confirmationObservable', () => {
     it('should emit confirmation after seeing operation in block', () => {
       testScheduler.run((helpers) => {
