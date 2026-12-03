@@ -135,4 +135,4 @@ The Keygen service (`go-tezos-keygen`) derives HD keys from a master seed, maint
 
 ### Refresh known-contract fixtures
 
-Run `npm -w integration-tests run originate-known-contracts` with the intended network configuration and a funded test account. The command waits for origination on every configured network before replacing any fixture. Origination or staging failure preserves the previous files. Each file replacement is atomic. If a later replacement fails, an earlier file can already contain a complete new fixture. The command exits nonzero and emits no workflow outputs in that case. A failed balance report after successful publication is a warning.
+Run `npm -w integration-tests run originate-known-contracts` with the intended network configuration and a funded test account. The command waits for origination on every configured network before replacing any fixture. Origination or staging failure preserves the previous files. Each file replacement is atomic. If a later replacement fails, an earlier file can already contain a complete new fixture. The command exits nonzero in that case. A failed final balance read is a warning.

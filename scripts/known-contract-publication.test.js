@@ -19,8 +19,8 @@ async function workspace(t) {
   return directory;
 }
 
-function fixture(outputPath, output, reportPublished = async () => {}) {
-  return { outputPath, output, reportPublished };
+function fixture(outputPath, output) {
+  return { outputPath, output };
 }
 
 test('keeps every fixture when any network fails', async (t) => {
@@ -32,7 +32,7 @@ test('keeps every fixture when any network fails', async (t) => {
   const failed = new Error('confirmation timed out');
   await assert.rejects(
     publishKnownContractFixtures([
-      Promise.resolve(fixture(first, 'replacement', async () => assert.fail('unexpected report'))),
+      Promise.resolve(fixture(first, 'replacement')),
       Promise.reject(failed),
     ]),
     (error) => error instanceof Error && error.errors[0] === failed
@@ -47,7 +47,7 @@ test('stages every file before replacing an existing fixture', async (t) => {
   await writeFile(first, 'previous first');
   await assert.rejects(
     publishKnownContractFixtures([
-      Promise.resolve(fixture(first, 'replacement', async () => assert.fail('unexpected report'))),
+      Promise.resolve(fixture(first, 'replacement')),
       Promise.resolve(fixture(join(directory, 'missing', 'second.ts'), 'second')),
     ]),
     { code: 'ENOENT' }
@@ -56,37 +56,21 @@ test('stages every file before replacing an existing fixture', async (t) => {
   assert.deepEqual(await readdir(directory), ['first.ts']);
 });
 
-test(
-  'reports concurrently after all fixture replacements succeed',
-  { timeout: 5000 },
-  async (t) => {
-    const directory = await workspace(t);
-    const first = join(directory, 'first.ts');
-    const second = join(directory, 'second.ts');
-    await writeFile(first, 'previous first');
-    const secondReport = Promise.withResolvers();
-    let reports = 0;
-    await publishKnownContractFixtures([
-      Promise.resolve(
-        fixture(first, 'new first', async () => {
-          assert.equal(await readFile(second, 'utf8'), 'new second');
-          await secondReport.promise;
-          reports++;
-        })
-      ),
-      Promise.resolve(
-        fixture(second, 'new second', async () => {
-          secondReport.resolve();
-          reports++;
-        })
-      ),
-    ]);
-    assert.equal(await readFile(first, 'utf8'), 'new first');
-    assert.equal(reports, 2);
-  }
-);
+test('replaces every fixture and removes staging directories when all networks succeed', async (t) => {
+  const directory = await workspace(t);
+  const first = join(directory, 'first.ts');
+  const second = join(directory, 'second.ts');
+  await writeFile(first, 'previous first');
+  await publishKnownContractFixtures([
+    Promise.resolve(fixture(first, 'new first')),
+    Promise.resolve(fixture(second, 'new second')),
+  ]);
+  assert.equal(await readFile(first, 'utf8'), 'new first');
+  assert.equal(await readFile(second, 'utf8'), 'new second');
+  assert.deepEqual((await readdir(directory)).sort(), ['first.ts', 'second.ts']);
+});
 
-test('keeps completed files valid if a later rename fails and emits no reports', async (t) => {
+test('keeps completed files valid if a later rename fails', async (t) => {
   const directory = await workspace(t);
   const first = join(directory, 'first.ts');
   const second = join(directory, 'second.ts');
@@ -94,8 +78,8 @@ test('keeps completed files valid if a later rename fails and emits no reports',
   await mkdir(second);
   await assert.rejects(
     publishKnownContractFixtures([
-      Promise.resolve(fixture(first, 'new first', async () => assert.fail('unexpected report'))),
-      Promise.resolve(fixture(second, 'new second', async () => assert.fail('unexpected report'))),
+      Promise.resolve(fixture(first, 'new first')),
+      Promise.resolve(fixture(second, 'new second')),
     ])
   );
   assert.equal(await readFile(first, 'utf8'), 'new first');

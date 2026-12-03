@@ -182,18 +182,9 @@ const deployments = CONFIGS().map(async ({ lib: tezos, setup, networkName }) => 
     '',
   ].join('\n');
 
-  return {
-    outputPath,
-    output,
-    async reportPublished() {
-      for (const { name, address } of addresses) {
-        const capitalized = name.charAt(0).toUpperCase() + name.slice(1);
-        console.log(`::set-output name=known${capitalized}Address::${address}\n`);
-      }
-
-      try {
-        const keyFinalBalance = await tezos.tz.getBalance(keyPkh);
-        console.log(`
+  try {
+    const keyFinalBalance = await tezos.tz.getBalance(keyPkh);
+    console.log(`
 ################################################################################
 Public Key Hash : ${keyPkh}
 Initial Balance : ${keyInitialBalance.dividedBy(MUTEZ_UNIT)} XTZ
@@ -201,11 +192,11 @@ Final Balance   : ${keyFinalBalance.dividedBy(MUTEZ_UNIT)} XTZ
 
 Total XTZ Spent : ${keyInitialBalance.minus(keyFinalBalance).dividedBy(MUTEZ_UNIT)} XTZ
 `);
-      } catch (error) {
-        console.warn(`Could not read the final balance on ${networkName}`, error);
-      }
-    },
-  };
+  } catch (error) {
+    console.warn(`Could not read the final balance on ${networkName}`, error);
+  }
+
+  return { outputPath, output };
 });
 
 void publishKnownContractFixtures(deployments).catch((error: unknown) => {

@@ -4,7 +4,6 @@ import { join } from 'node:path';
 interface KnownContractFixture {
   outputPath: string;
   output: string;
-  reportPublished(): Promise<void>;
 }
 
 export async function publishKnownContractFixtures(
@@ -49,6 +48,4 @@ export async function publishKnownContractFixtures(
       }
     }
   }
-
-  await Promise.all(fixtures.map((fixture) => fixture.reportPublished()));
 }
