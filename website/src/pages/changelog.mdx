@@ -8,7 +8,8 @@ layout: ../layouts/MarkdownLayout.astro
 
 ### `@taquito/local-forging` integer validation
 
-- Fee, counter, gas, storage, amount and other Zarith fields must now be strings of decimal digits. `''`, `'-1'`, `'1.5'`, `' 1'` and `'+5'` used to forge as `00`, non-hex text, or a trimmed value, and now throw `TypeError`. Michelson `int` literals must match `-?[0-9]+` and otherwise throw `UnexpectedMichelsonValueError`. Valid values forge to the same bytes, about twice as fast for a transfer.
+- Fee, counter, gas, storage, amount and other Zarith fields must now be strings of decimal digits. `''`, `'-1'`, `'1.5'`, `' 1'` and `'+5'` used to forge as `00`, non-hex text, or a trimmed value, and now throw `TypeError`. Michelson `int` literals must match `-?[0-9]+` and otherwise throw `UnexpectedMichelsonValueError`. Valid values forge to the same bytes, and faster.
+- `slot` values that do not fit in 16 bits, and `level`, `round` or `period` values that do not fit in 32 bits, now throw `TypeError`. They used to be cut to their low bits, so `slot: 65536` forged as `0`. Non-numeric values, which forged as `0`, throw as well.
 - Decoded Zarith values of 10^21 and above are now exact decimals instead of `1e+21`.
 - `@taquito/local-forging` no longer depends on `bignumber.js`.
 

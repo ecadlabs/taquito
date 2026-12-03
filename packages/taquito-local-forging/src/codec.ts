@@ -172,8 +172,20 @@ export const delegateEncoder = (val: string) => {
   }
 };
 
-export const int32Encoder = (val: number | string): string => {
+/**
+ * Parses `val` for a fixed-width integer field and checks that it fits in `bits` bits, read
+ * as signed or unsigned. Values outside that range used to be cut to their low bits.
+ */
+const parseFixedWidthInt = (val: number | string, bits: 16 | 32): number => {
   const num = parseInt(String(val), 10);
+  if (!Number.isInteger(num) || num < -(2 ** (bits - 1)) || num >= 2 ** bits) {
+    throw new TypeError(`Invalid int${bits} value ${val}`);
+  }
+  return num;
+};
+
+export const int32Encoder = (val: number | string): string => {
+  const num = parseFixedWidthInt(val, 32);
   const byte = [];
   for (let i = 0; i < 4; i++) {
     const shiftBy = (4 - (i + 1)) * 8;
@@ -193,7 +205,7 @@ export const int32Decoder = (val: Uint8ArrayConsumer) => {
 };
 
 export const int16Encoder = (val: number | string): string => {
-  const num = parseInt(String(val), 10);
+  const num = parseFixedWidthInt(val, 16);
   const byte = [];
   for (let i = 0; i < 2; i++) {
     const shiftBy = (2 - (i + 1)) * 8;
