@@ -11,6 +11,13 @@ Forging can be done either remotely using the RPC node or locally. Note that for
 
 `LocalForger` is set by default on the `TezosToolkit`. The `LocalForger` is implemented in the `@taquito/local-forging` package, which provides developers with local forging and parsing functionalities.
 
+The `LocalForger` accepts amounts, fees, counters and limits only as strings of decimal digits, as the Octez RPC does. A value such as `''`, `'-1'`, `'1.5'` or `' 1'` throws a `TypeError` instead of being forged.
+
+Other integer fields are checked as well:
+
+- A Michelson `int` literal in contract parameters or storage must match `-?[0-9]+`. Otherwise the `LocalForger` throws `UnexpectedMichelsonValueError`.
+- `slot` must fit in 16 bits, and `level`, `round` and `period` must fit in 32 bits. A value out of range, or one that is not a number, throws a `TypeError`.
+
 ## Changing the underlying forger
 
 ### Composite forger

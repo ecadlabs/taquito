@@ -41,6 +41,21 @@ export class LocalForger implements Forger {
 
   private codec = getCodec(CODEC.MANAGER, this.protocolHash);
 
+  /**
+   * Encodes an operation into its binary representation, as a hex string.
+   *
+   * Zarith fields such as `fee`, `counter`, `gas_limit`, `storage_limit` and `amount` must be
+   * strings of decimal digits, as in the Octez RPC. Michelson `int` literals must match
+   * `-?[0-9]+`. `slot` must fit in 16 bits, and `level`, `round` and `period` in 32 bits.
+   *
+   * @param params The branch and the operation contents to forge
+   * @returns The forged operation as a hex string
+   * @throws {@link @taquito/core!InvalidBlockHashError | InvalidBlockHashError} if the branch is not a valid block hash
+   * @throws {@link @taquito/core!InvalidOperationKindError | InvalidOperationKindError} if an operation kind is not supported
+   * @throws {@link InvalidOperationSchemaError} if a required property is missing
+   * @throws `TypeError` if a Zarith field is not a string of decimal digits, or a fixed-width field is out of range
+   * @throws {@link UnexpectedMichelsonValueError} if a Michelson `int` literal is not a decimal integer
+   */
   forge(params: ForgeParams): Promise<string> {
     const branchValidation = validateBlock(params.branch);
     if (branchValidation !== ValidationResult.VALID) {
