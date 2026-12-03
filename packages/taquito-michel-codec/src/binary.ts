@@ -235,14 +235,21 @@ class Writer {
     return this.buffer.length;
   }
 
-  /** `val` holds byte values (0 to 255). Every caller passes decoded bytes. */
+  /**
+   * Appends the low 8 bits of each value. Values are bytes except for a `bytes` literal that
+   * `parseHex` reads leniently (`'-f'` is -15), which packs as before (`0xf1`).
+   */
   writeBytes(val: ArrayLike<number>) {
     if (Array.isArray(val) && val.length <= MAX_SPREAD) {
+      const start = this.buffer.length;
       this.buffer.push(...val);
+      for (let i = start; i < this.buffer.length; i++) {
+        this.buffer[i] &= 0xff;
+      }
       return;
     }
     for (let i = 0; i < val.length; i++) {
-      this.buffer.push(val[i]);
+      this.buffer.push(val[i] & 0xff);
     }
   }
 

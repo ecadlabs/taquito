@@ -104,5 +104,16 @@ describe('Binary', () => {
       }
       expect(unpackData(packData(value))).toEqual(value);
     });
+
+    // `parseHex` reads '-f' as -15. The writer keeps the low 8 bits, as it always did.
+    it('packs each value of a leniently parsed bytes literal as one byte', () => {
+      expect(packData({ bytes: '-f' })).toEqual([0x05, 0x0a, 0x00, 0x00, 0x00, 0x01, 0xf1]);
+    });
+
+    it('packs each value of a long leniently parsed bytes literal as one byte', () => {
+      const packed = packData({ bytes: '-f'.repeat(10_000) });
+      expect(packed.length).toBe(1 + 1 + 4 + 10_000);
+      expect(packed.slice(6).every((b) => b === 0xf1)).toBe(true);
+    });
   });
 });
