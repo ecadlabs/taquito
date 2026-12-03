@@ -6,6 +6,10 @@ layout: ../layouts/MarkdownLayout.astro
 ---
 # Unreleased
 
+### `@taquito/wallet-requests`
+
+- New package for wallets that receive requests from dApps. `sanitizePartialTezosOperations` copies the supported fields of requested manager operations and drops a dApp-supplied `source`, `fee` or `counter`. `isPartialTezosOperation` returns `false` for an operation that has them. `inspectSignPayload` describes the bytes of a TZIP-10 sign request and applies the same signing-type rules as Beacon's `WalletClient`. `packMessageText` packs text as a Michelson string.
+
 ### GET rate-limit retries
 
 - HTTP GET requests can retry HTTP 429 responses within the existing shared retry budget. Valid `Retry-After` delays up to 30 seconds are honored, with the existing backoff used for missing or invalid headers. External aborts cancel rate-limit, gateway-status and transport retry waits.

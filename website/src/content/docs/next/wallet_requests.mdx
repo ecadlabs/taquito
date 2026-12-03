@@ -1,0 +1,84 @@
+---
+title: Wallet request checks
+---
+
+`@taquito/wallet-requests` is for wallets. A wallet receives operation and signing requests from dApps it does not trust, for example over Beacon or WalletConnect. The package checks the operations in a request and describes the bytes of a sign request so the wallet can show them to the user.
+
+It depends on `@taquito/michel-codec` and uses types from `@taquito/rpc`. It does not depend on Beacon, `@taquito/taquito` or `@taquito/beacon-wallet`.
+
+```sh
+npm install @taquito/wallet-requests
+```
+
+## Operation requests
+
+A dApp sends operations without `source`, `fee` and `counter`, because the wallet fills those in. `WalletPartialTezosOperation` describes such an operation. It is the `@taquito/rpc` operation contents type without those three fields and with optional `gas_limit` and `storage_limit`.
+
+`sanitizePartialTezosOperations` copies a request's operations and keeps only the supported fields:
+
+```typescript
+import { sanitizePartialTezosOperations } from '@taquito/wallet-requests';
+
+const operations = sanitizePartialTezosOperations(request.operationDetails);
+// Add source, fee and counter, estimate, and show the operations for approval.
+```
+
+The copy drops `source`, `fee`, `counter`, unknown properties and optional fields set to `undefined`. It keeps `gas_limit` and `storage_limit` only as nonnegative integer strings without leading zeros, such as `"0"` or `"100"`. It never drops a whole operation. An unsupported kind, or a required field that is missing or malformed, throws a `TypeError` that names the index of the operation, so the wallet can reject the request. The input stays unchanged.
+
+`isPartialTezosOperation` checks a value without copying it. It returns `false` if the value has anything that sanitizing would remove, including a dApp-supplied `fee`:
+
+```typescript
+import { isPartialTezosOperation } from '@taquito/wallet-requests';
+
+if (!request.operationDetails.every(isPartialTezosOperation)) {
+  // Reject the request
+}
+```
+
+A value that passes has the TypeScript type `ValidatedWalletPartialTezosOperation`. The mark exists only in TypeScript and describes the value at the time of the check. Check again after changing or copying the operation.
+
+The supported kinds are `transaction`, `origination` (with a script), `delegation`, `reveal`, `set_deposits_limit`, `register_global_constant`, `transfer_ticket`, `increase_paid_storage`, `update_consensus_key`, `update_companion_key`, `dal_publish_commitment` and the smart rollup operations. Both functions reject consensus, governance and other operations.
+
+The checks are structural. They do not check address checksums, keys, proofs, fees, permissions or what the user intends to do. Micheline primitive names must be known to `@taquito/michel-codec`; their arity and meaning are not checked. Integers in Micheline keep their spelling, so `"01"` passes. Amounts and limits must be canonical.
+
+The check expects plain JSON data. It rejects accessors, symbol keys, non-enumerable fields, class instances, sparse arrays and objects nested more than 1000 levels deep. Micheline built with the michel-codec `Parser` carries symbol-keyed source locations, so it fails `isPartialTezosOperation`. Run it through `sanitizePartialTezosOperations` first.
+
+## Sign requests
+
+A TZIP-10 sign request has a payload and a signing type: `raw`, `operation` or `micheline`. `inspectSignPayload` describes the payload bytes. It does not change the request.
+
+```typescript
+import { inspectSignPayload } from '@taquito/wallet-requests';
+
+const preview = inspectSignPayload(request.payload, request.signingType);
+if (!preview.valid) {
+  // Reject the request, or warn the user with preview.reason
+} else if (preview.kind === 'signed_message_text') {
+  // Show preview.decodedText
+}
+```
+
+Beacon's `SigningType` values can be passed as the signing type. With a signing type, the payload must first pass the rules that Beacon's `WalletClient` applies to every incoming sign request (`assertSignPayloadConsistent` in `@ecadlabs/beacon-utils`). A request that `WalletClient` rejects is never valid here, and `reason` is Beacon's error message. For example, a `raw` payload that starts with the `03` operation watermark is invalid. Without a signing type, the bytes are described by their prefix.
+
+The preview then requires nonempty, even-length hex with an optional `0x` prefix, at most 1 MiB. It returns the hex in lowercase as `normalizedHex`. It does not guess whether `raw` text such as `Hello Tezos` should be encoded as UTF-8; such a payload is invalid here.
+
+| `kind`                | `validation`          | When                                                                                                    |
+| --------------------- | --------------------- | ------------------------------------------------------------------------------------------------------- |
+| `signed_message_text` | `canonical_micheline` | A packed string that starts with `Tezos Signed Message: `. `decodedText` holds the string.              |
+| `micheline`           | `canonical_micheline` | Other packed Micheline that decodes and packs back to the same bytes. A string also gets `decodedText`. |
+| `operation`           | `watermark_only`      | `03` followed by at least one byte. The preview does not decode the operation.                          |
+| `raw_bytes`           | `hex`                 | Any other `raw` payload, including a `05` payload that is not valid packed Micheline.                   |
+
+The `signed_message_text` label is a display convention. It does not prove a domain, a timestamp or freshness.
+
+A top-level string or bytes value is read directly and can use the full 1 MiB. A string must be valid UTF-8, and a leading byte order mark is kept. Other packed values go through the `@taquito/michel-codec` decoder and encoder and are limited to 8 KiB. The codec drops a leading byte order mark from a nested string, so such a value is reported as noncanonical. Above that, a `micheline` request is reported as unsupported and a `raw` request falls back to `raw_bytes`. `valid: false` means invalid or unsupported. It does not prove that the bytes are malformed.
+
+`packMessageText` builds a `micheline` payload from text. It packs the text exactly as given, as `05`, `01`, the four-byte UTF-8 length and the UTF-8 bytes. Add the `Tezos Signed Message: ` prefix, the dApp URL and a timestamp yourself.
+
+```typescript
+import { packMessageText } from '@taquito/wallet-requests';
+
+const payload = packMessageText(
+  `Tezos Signed Message: example.org ${new Date().toISOString()} Log in`
+);
+```
