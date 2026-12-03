@@ -8,7 +8,7 @@ layout: ../layouts/MarkdownLayout.astro
 
 ### `@taquito/michel-codec` packing of large values
 
-- `packData` and `packDataBytes` now write length prefixes in place instead of packing each nested sequence into a temporary buffer and copying it into its parent. A `bytes` literal of 130,000 bytes or more no longer throws `RangeError`, and deeply nested values pack up to four times faster. Packed bytes are unchanged. A length that does not fit in 32 bits now throws `RangeError` instead of wrapping.
+- `packData` and `packDataBytes` now write length prefixes in place instead of packing each nested sequence into a temporary buffer and copying it into its parent. A `bytes` literal of 130,000 bytes or more no longer throws `RangeError`, and deeply nested values pack up to five times faster. Packed bytes are unchanged. A length that does not fit in 32 bits now throws `RangeError` instead of wrapping.
 
 ### GET rate-limit retries
 
