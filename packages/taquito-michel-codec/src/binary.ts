@@ -1166,6 +1166,7 @@ const writePassThrough: WriteTransformFunc = (e: Expr) => {
  * @param d Data object
  * @param t Optional type definition
  * @returns Binary representation as numeric array
+ * @throws {@link MichelsonTypeError} if `t` is given and `d` has the wrong shape for it, such as `Some`, `None`, `Left` or `Right` with the wrong number of arguments
  */
 export function packData(d: MichelsonData, t?: MichelsonType): number[] {
   const w = new Writer();
@@ -1195,6 +1196,7 @@ export function packData(d: MichelsonData, t?: MichelsonType): number[] {
  * @param d Data object
  * @param t Optional type definition
  * @returns Binary representation as a bytes literal
+ * @throws {@link MichelsonTypeError} if `t` is given and `d` has the wrong shape for it, such as `Some`, `None`, `Left` or `Right` with the wrong number of arguments
  */
 export function packDataBytes(d: MichelsonData, t?: MichelsonType): BytesLiteral {
   return { bytes: hexBytes(packData(d, t)) };
@@ -1496,6 +1498,7 @@ const readPassThrough: ReadTransformFuncs = [
  * @param src Byte array
  * @param t Optional type definition
  * @returns Deserialized data
+ * @throws {@link MichelsonTypeError} if `t` is given and the decoded value has the wrong shape for it, such as `Some`, `None`, `Left` or `Right` with the wrong number of arguments
  */
 export function unpackData(src: number[] | Uint8Array, t?: MichelsonType): MichelsonData {
   const r = new Reader(src);
@@ -1530,6 +1533,7 @@ export function unpackData(src: number[] | Uint8Array, t?: MichelsonType): Miche
  * @param src Bytes object
  * @param t Optional type definition
  * @returns Deserialized data
+ * @throws {@link MichelsonTypeError} if `t` is given and the decoded value has the wrong shape for it, such as `Some`, `None`, `Left` or `Right` with the wrong number of arguments
  */
 export function unpackDataBytes(src: BytesLiteral, t?: MichelsonType): MichelsonData {
   const bytes = parseBytes(src.bytes);
