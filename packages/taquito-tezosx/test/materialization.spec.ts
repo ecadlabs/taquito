@@ -108,16 +108,31 @@ describe('alias materialization', () => {
     ).toThrow(expect.objectContaining({ name: 'InvalidAddressError' }));
   });
 
-  it('accepts raw, uncompressed, and 0x-prefixed EVM keys', () => {
+  it('sends one lowercase 0x04-prefixed EVM key for every accepted spelling', () => {
+    const upperRawPublicKey = evmRawPublicKey.toUpperCase();
     for (const publicKey of [
       evmRawPublicKey,
       `0x${evmRawPublicKey}`,
       `04${evmRawPublicKey}`,
       `0x04${evmRawPublicKey}`,
+      upperRawPublicKey,
+      `0x04${upperRawPublicKey}`,
     ]) {
-      expect(() =>
-        buildTezosAliasMaterialization({ address: evmAddress, publicKey })
-      ).not.toThrow();
+      expect(
+        buildTezosAliasMaterialization({ address: evmAddress, publicKey }).parameter.value
+      ).toEqual({
+        prim: 'Pair',
+        args: [
+          { string: 'ethereum' },
+          {
+            prim: 'Pair',
+            args: [
+              { string: evmAddress },
+              { prim: 'Some', args: [{ string: `0x04${evmRawPublicKey}` }] },
+            ],
+          },
+        ],
+      });
     }
   });
 

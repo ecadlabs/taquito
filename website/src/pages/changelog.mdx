@@ -6,6 +6,10 @@ layout: ../layouts/MarkdownLayout.astro
 ---
 # Unreleased
 
+### `@taquito/tezosx` EVM public keys in alias materialization
+
+- `buildTezosAliasMaterialization` now sends an EVM public key as lowercase hex with a `0x04` prefix, whichever accepted form the caller passes. It previously sent the caller's string unchanged, so the same key gave different transfer parameters depending on its prefixes and letter case. The Horus kernel accepts all of these forms, so requests built with earlier versions still work.
+
 ### GET rate-limit retries
 
 - HTTP GET requests can retry HTTP 429 responses within the existing shared retry budget. Valid `Retry-After` delays up to 30 seconds are honored, with the existing backoff used for missing or invalid headers. External aborts cancel rate-limit, gateway-status and transport retry waits.
