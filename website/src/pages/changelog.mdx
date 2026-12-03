@@ -18,6 +18,11 @@ layout: ../layouts/MarkdownLayout.astro
 
 - `@taquito/wallet-connect` is no longer part of Taquito and will not receive new releases. It remained in beta since its first release. Already published versions remain installable but are unmaintained. Use `@taquito/beacon-wallet` to connect to wallets, including over WalletConnect through Beacon's WalletConnect transport.
 
+### Origination storage types
+
+- Originating with a JavaScript `storage` value now checks the script's storage type before encoding it, in both `MichelCodecParser` and the operation builder. A missing storage section, a section without exactly one type, or a malformed type rejects with `InvalidCodeParameter`. Malformed types include wrong argument counts, literals in place of types, unknown primitives and nodes that mix Micheline kinds. Sequence-form pairs, global constants, and `None` for an option over an unresolved constant still encode.
+- Falsy storage values such as `0` now get global constant expansion like other values. Before, `MichelCodecParser` skipped the expansion for them.
+
 ### Node.js 26 LTS support
 
 - Added Node.js 26 LTS support and CI coverage alongside Node.js 22 and 24. The minimum version remains Node.js 22.
