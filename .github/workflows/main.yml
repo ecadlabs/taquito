@@ -32,6 +32,18 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: echo "run_expensive=$(node scripts/should-run-expensive-integration.js)" >> "$GITHUB_OUTPUT"
 
+  commit-messages:
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/check-commit-messages.js
+
   http-utils-test:
     runs-on: ubuntu-latest
     strategy:
