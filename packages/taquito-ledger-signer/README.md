@@ -1,6 +1,6 @@
 # Taquito Ledger Signer package
 *Documentation can be found [here](https://taquito.io/docs/ledger_signer)*  
-*TypeDoc style documentation is available [here](https://taquito.io/typedoc/modules/_taquito_ledger_signer.html)*
+*TypeDoc style documentation is available [here](https://taquito.io/typedoc/modules/_taquito_ledger-signer.html)*
 
 ## General Information
 `@taquito/ledger-signer` is an npm package that provides developers with ledger signing functionality for Taquito. It implements the Signer interface of Taquito, allowing you to sign operations from a Ledger Nano device.

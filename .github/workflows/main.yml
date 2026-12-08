@@ -144,6 +144,7 @@ jobs:
       - run: npm run test:dist:esm-imports
       - run: npm run lint
       - run: npm run build-docs
+      - run: node scripts/check-typedoc-links.js
       - run: npm run test
       - name: Codecov
         uses: codecov/codecov-action@v6
