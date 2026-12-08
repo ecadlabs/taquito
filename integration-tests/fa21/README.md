@@ -12,8 +12,7 @@ OCTEZ_CLIENT=/absolute/path/to/octez-client npm run test:fa21:local
 ```
 
 The binary defaults to octez-client on PATH. Explicit runs fail if the client is
-missing. Each run removes only its own temporary directory in the afterAll hook.
-No Octez binary or private account is stored in this contribution.
+missing. No Octez binary or private account is stored in this contribution.
 
 Cases cover owner transfer, allowance consumption and rejected overspend, operator
 permission and revocation, allowance decrease to zero, unknown-token views, and a
