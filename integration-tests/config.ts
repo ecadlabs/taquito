@@ -30,7 +30,10 @@ const parsedFreshKeyRetryMs = Number(process.env['TAQUITO_FRESH_KEY_RETRY_MS'] ?
 const parsedKeygenRequestTimeoutMs = Number(
   process.env['TAQUITO_KEYGEN_REQUEST_TIMEOUT_MS'] ?? '30000'
 );
-const parsedFreshKeyPrefetch = Number(process.env['TAQUITO_FRESH_KEY_PREFETCH'] ?? '2');
+const defaultFreshKeyPrefetch = process.env['GITHUB_ACTIONS'] === 'true' ? 0 : 2;
+const parsedFreshKeyPrefetch = Number(
+  process.env['TAQUITO_FRESH_KEY_PREFETCH'] ?? defaultFreshKeyPrefetch
+);
 const lowBalanceWarnMutez =
   Number.isFinite(parsedLowBalanceWarnMutez) && parsedLowBalanceWarnMutez > 0
     ? parsedLowBalanceWarnMutez
@@ -50,7 +53,7 @@ const keygenRequestTimeoutMs =
 const freshKeyPrefetch =
   Number.isFinite(parsedFreshKeyPrefetch) && parsedFreshKeyPrefetch >= 0
     ? Math.floor(parsedFreshKeyPrefetch)
-    : 2;
+    : defaultFreshKeyPrefetch;
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -442,9 +445,6 @@ const getFreshKeyPool = (
 
   const bufferSize = getPrefetchBufferSize(options);
 
-  // Octez is not the bottleneck here, CI is. Keep a tiny per-constraint buffer
-  // so each "fresh" account is still consumed exactly once, but the next keygen
-  // request overlaps with the previous test instead of blocking the next setup.
   const created = new AsyncPrefetchBuffer(
     () => requestFreshKeyCandidate(signerConfig, options),
     bufferSize
