@@ -40,6 +40,10 @@ layout: ../layouts/MarkdownLayout.astro
 - Decoded Zarith values of 10^21 and above are now exact decimals instead of `1e+21`.
 - `@taquito/local-forging` no longer depends on `bignumber.js`.
 
+### Registered contract storage
+
+- The TypeScript declaration of `Tezos.contract` now exposes `atExactBlock`. For a contract registered in `ContractsLibrary` with its full script, both the contract and wallet implementations now read the script at the requested block. Previously they could return storage saved when the contract was registered. Contracts registered as type-only ABIs keep their registered types and read storage at that block, as before. With a supplied schema, `getStorage` reads only storage instead of downloading the script.
+
 ### GET rate-limit retries
 
 - HTTP GET requests can retry HTTP 429 responses within the existing shared retry budget. Valid `Retry-After` delays up to 30 seconds are honored, with the existing backoff used for missing or invalid headers. External aborts cancel rate-limit, gateway-status and transport retry waits.
