@@ -219,9 +219,6 @@ const readSignerState = async (
       if (!required || !isTransientSignerStateError(error)) {
         throw error;
       }
-      // RpcClientCache also caches rejected promises. Refresh this read for the
-      // same candidate instead of allocating another key during an RPC outage.
-      clearRpcCache(Tezos);
       return retrySignerStateRead(request, error);
     }
   };
@@ -369,6 +366,17 @@ const getKeygenEndpoints = ({ keygenBaseUrl, networkPath }: EphemeralConfig) => 
   v2EphemeralLeaseUrl: `${keygenBaseUrl}/v2/${networkPath}/ephemeral`,
   v1EphemeralSignerBaseUrl: `${keygenBaseUrl}/${networkPath}/ephemeral`,
 });
+
+const setupHttpDiagnostics = (error: unknown, signerConfig: Config['signerConfig']) => {
+  if (!(error instanceof HttpResponseError)) {
+    return;
+  }
+  const endpoints =
+    signerConfig.type === SignerType.EPHEMERAL_KEY ? getKeygenEndpoints(signerConfig) : undefined;
+  const isKeygen =
+    error.url === endpoints?.v2FreshKeyUrl || error.url === endpoints?.v2EphemeralLeaseUrl;
+  return { service: isKeygen ? 'keygen' : 'rpc', status: error.status };
+};
 
 const getFreshKeyPoolId = (
   signerConfig: EphemeralConfig,
@@ -888,6 +896,7 @@ export const CONFIGS = () => {
             } catch (error) {
               diagnosticsLog({
                 stage: 'setup-failed',
+                ...setupHttpDiagnostics(error, signerConfig),
                 networkName,
                 rpc,
                 preferFreshKey: setupOptions.preferFreshKey,
