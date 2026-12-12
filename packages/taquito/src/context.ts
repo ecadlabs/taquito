@@ -34,14 +34,14 @@ export interface ConfigConfirmation {
   confirmationPollingTimeoutSecond: number;
   defaultConfirmationCount: number;
   /**
-   * Largest fee, in mutez, that Taquito signs for one operation, checked for every operation
-   * in a batch. Unset by default. It applies when Taquito signs with the configured signer:
-   * the Contract API, batches, and the Wallet API with the default wallet provider. It does
-   * not apply to operations prepared and injected separately, or signed by an external
-   * wallet. Estimated fees come from the RPC's `mempool/filter` response, so this limits
-   * what an RPC can make you pay in fees. It does not limit storage burn. Exceeding it throws
-   * `FeeLimitExceededError` before anything is signed. A value that is not a finite number of
-   * 0 or more throws `InvalidFeeLimitError`.
+   * Maximum fee per operation in mutez. Leave unset to disable the check.
+   * Use a nonnegative safe integer or Taquito throws `InvalidFeeLimitError`.
+   *
+   * Before the configured signer signs an operation, Taquito decodes the unsigned
+   * bytes locally and checks each fee, including on counter retries. A fee above
+   * the limit throws `FeeLimitExceededError`. If decoding fails, Taquito refuses
+   * to sign. This includes `prepare.toPreapply` and the default wallet provider.
+   * The limit excludes storage burn, detached signatures and external wallets.
    *
    * @example
    * ```typescript

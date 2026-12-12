@@ -212,18 +212,18 @@ export class FeeLimitExceededError extends ParameterValidationError {
   ) {
     super();
     this.name = 'FeeLimitExceededError';
-    this.message = `Operation fee ${fee} mutez is above the configured maxFeeMutez of ${maxFeeMutez}. Nothing was signed.`;
+    this.message = `Operation fee ${fee} mutez exceeds maxFeeMutez of ${maxFeeMutez}.`;
   }
 }
 
 /**
  *  @category Error
- *  Error that indicates a configured `maxFeeMutez` that is not a finite number of 0 or more
+ *  The configured `maxFeeMutez` must be a nonnegative safe integer.
  */
 export class InvalidFeeLimitError extends TezosToolkitConfigError {
   constructor(public readonly maxFeeMutez: unknown) {
     super();
     this.name = 'InvalidFeeLimitError';
-    this.message = `Invalid maxFeeMutez ${String(maxFeeMutez)}: expected a finite number of mutez, 0 or more. Nothing was signed.`;
+    this.message = `Invalid maxFeeMutez ${String(maxFeeMutez)}. Use a nonnegative safe integer.`;
   }
 }

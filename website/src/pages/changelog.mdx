@@ -6,10 +6,10 @@ layout: ../layouts/MarkdownLayout.astro
 ---
 # Unreleased
 
-### Fee bounds from `mempool/filter`
+### Fee estimates and signing limits
 
-- Negative `minimal_fees`, `minimal_nanotez_per_gas_unit` and `minimal_nanotez_per_byte` values from `mempool/filter` are now ignored, and estimation uses the default fee parameters for that field. Zero is still accepted.
-- New `config.maxFeeMutez` option. When set, Taquito throws `FeeLimitExceededError` instead of signing an operation whose fee is above the limit. It applies to estimated and explicit fees, per operation, in the Contract API, batches, and the Wallet API with the default wallet provider. It does not cover separately prepared and injected operations, external wallets, or storage burn. It is unset by default. A value that is not a finite number of 0 or more throws `InvalidFeeLimitError` instead of signing.
+- Fee estimates use the default for each invalid `mempool/filter` field. Ratio numerators must be nonnegative and denominators must be positive.
+- Set `config.maxFeeMutez` to a nonnegative safe integer to cap each operation fee. Taquito decodes unsigned bytes locally before each signature, including counter retries. It refuses to sign undecodable bytes and throws `FeeLimitExceededError` for fees above the limit. The limit excludes storage burn, detached signatures and external wallets. It is off by default.
 
 ### GET rate-limit retries
 

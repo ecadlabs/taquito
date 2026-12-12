@@ -967,6 +967,20 @@ describe('RpcContractProvider test', () => {
         }
       );
 
+      it('checks bytes returned for a fee-free request and allows a genuine failing noop', async () => {
+        context.setPartialConfig({ maxFeeMutez: 0 });
+        const request = { arbitrary: '00', basedOnBlock: 'head' } as const;
+        context.forger = mockForger;
+        mockForger.forge.mockResolvedValue(vector.unsignedBytes);
+        await expect(rpcContractProvider.failingNoop(request)).rejects.toBeInstanceOf(
+          FeeLimitExceededError
+        );
+        expect(mockSigner.sign).not.toHaveBeenCalled();
+        context.forger = localForger;
+        await rpcContractProvider.failingNoop(request);
+        expect(mockSigner.sign).toHaveBeenCalledTimes(1);
+      });
+
       it('checks operation bytes before the default wallet or preparation provider signs', async () => {
         context.setPartialConfig({ maxFeeMutez: 0 });
         await expect(
