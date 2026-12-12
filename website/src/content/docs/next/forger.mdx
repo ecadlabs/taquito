@@ -13,10 +13,16 @@ Forging can be done either remotely using the RPC node or locally. Note that for
 
 The `LocalForger` accepts amounts, fees, counters and limits only as strings of decimal digits, as the Octez RPC does. A value such as `''`, `'-1'`, `'1.5'` or `' 1'` throws a `TypeError` instead of being forged.
 
-Other integer fields are checked as well:
+A Michelson `int` literal in contract parameters or storage must match `-?[0-9]+`. Otherwise `LocalForger` throws `UnexpectedMichelsonValueError`.
 
-- A Michelson `int` literal in contract parameters or storage must match `-?[0-9]+`. Otherwise the `LocalForger` throws `UnexpectedMichelsonValueError`.
-- `slot` must fit in 16 bits, and `level`, `round` and `period` must fit in 32 bits. A value out of range, or one that is not a number, throws a `TypeError`.
+For fixed-width fields, use an integer or a decimal integer string. The codec rejects fractions, whitespace, and strings such as `'123abc'` with `TypeError`. The same error applies to values outside these inclusive ranges.
+
+| Field | Minimum | Maximum |
+| --- | ---: | ---: |
+| `slot` | 0 | 65535 |
+| DAL `slot_header.slot_index` | 0 | 255 |
+| `level`, `round` | 0 | 2147483647 |
+| `period` | -2147483648 | 2147483647 |
 
 ## Changing the underlying forger
 

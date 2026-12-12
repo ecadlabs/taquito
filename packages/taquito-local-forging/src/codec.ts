@@ -172,27 +172,21 @@ export const delegateEncoder = (val: string) => {
   }
 };
 
-/**
- * Parses `val` for a fixed-width integer field and checks that it fits in `bits` bits, read
- * as signed or unsigned. Values outside that range used to be cut to their low bits.
- */
-const parseFixedWidthInt = (val: number | string, bits: 16 | 32): number => {
-  const num = parseInt(String(val), 10);
-  if (!Number.isInteger(num) || num < -(2 ** (bits - 1)) || num >= 2 ** bits) {
-    throw new TypeError(`Invalid int${bits} value ${val}`);
-  }
-  return num;
+const fixedWidthEncoder = (min: number, max: number, hexLength: number) => {
+  const decimal = min < 0 ? /^-?\d+$/ : /^\d+$/;
+  return (value: number | string): string => {
+    const num = typeof value === 'string' && decimal.test(value) ? Number(value) : value;
+    if (typeof num !== 'number' || !Number.isInteger(num) || num < min || num > max) {
+      throw new TypeError(`Expected an integer between ${min} and ${max}, got ${value}`);
+    }
+    return pad(num >>> 0, hexLength);
+  };
 };
 
-export const int32Encoder = (val: number | string): string => {
-  const num = parseFixedWidthInt(val, 32);
-  const byte = [];
-  for (let i = 0; i < 4; i++) {
-    const shiftBy = (4 - (i + 1)) * 8;
-    byte.push((num & (0xff << shiftBy)) >> shiftBy);
-  }
-  return buf2hex(byte);
-};
+export const int32Encoder = fixedWidthEncoder(-2147483648, 2147483647, 8);
+export const nonNegativeInt32Encoder = fixedWidthEncoder(0, 2147483647, 8);
+export const int16Encoder = fixedWidthEncoder(0, 65535, 4);
+const dalSlotIndexEncoder = fixedWidthEncoder(0, 255, 2);
 
 export const int32Decoder = (val: Uint8ArrayConsumer) => {
   const num = val.consume(4);
@@ -204,14 +198,12 @@ export const int32Decoder = (val: Uint8ArrayConsumer) => {
   return finalNum;
 };
 
-export const int16Encoder = (val: number | string): string => {
-  const num = parseFixedWidthInt(val, 16);
-  const byte = [];
-  for (let i = 0; i < 2; i++) {
-    const shiftBy = (2 - (i + 1)) * 8;
-    byte.push((num & (0xff << shiftBy)) >> shiftBy);
+export const nonNegativeInt32Decoder = (val: Uint8ArrayConsumer) => {
+  const num = int32Decoder(val);
+  if (num < 0) {
+    throw new TypeError(`Expected a nonnegative int32, got ${num}`);
   }
-  return buf2hex(byte);
+  return num;
 };
 
 export const int16Decoder = (val: Uint8ArrayConsumer) => {
@@ -573,11 +565,15 @@ export const dalCommitmentDecoder = (val: Uint8ArrayConsumer) => {
 };
 
 export const slotHeaderEncoder = (val: {
-  slot_index: number;
+  slot_index: number | string;
   commitment: string;
   commitment_proof: string;
 }) => {
-  return pad(val.slot_index, 2) + dalCommitmentEncoder(val.commitment) + val.commitment_proof;
+  return (
+    dalSlotIndexEncoder(val.slot_index) +
+    dalCommitmentEncoder(val.commitment) +
+    val.commitment_proof
+  );
 };
 
 export const slotHeaderDecoder = (val: Uint8ArrayConsumer) => {
