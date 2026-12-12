@@ -278,7 +278,7 @@ const refutation = byKind('refutation_kind', {
     choice: integer,
     step: (step, strict, depth) =>
       Array.isArray(step)
-        ? array(shape({ state: optional(text), tick: natural }))(step, strict, depth)
+        ? array(shape({ state: optional(text), tick: integer }))(step, strict, depth)
         : shape({ pvm_step: hex, input_proof: optional(inputProof) })(step, strict, depth),
   },
 });
@@ -330,7 +330,7 @@ const operationFields: Record<`${WalletPartialTezosOperation['kind']}`, Record<s
       number_of_ticks: integer,
     }),
   },
-  smart_rollup_cement: { rollup: text, commitment: text },
+  smart_rollup_cement: { rollup: text },
   smart_rollup_recover_bond: { rollup: text, staker: text },
   smart_rollup_refute: { rollup: text, opponent: text, refutation },
   smart_rollup_timeout: { rollup: text, stakers: shape({ alice: text, bob: text }) },

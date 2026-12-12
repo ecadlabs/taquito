@@ -39,6 +39,10 @@ A value that passes has the TypeScript type `ValidatedWalletPartialTezosOperatio
 
 The supported kinds are `transaction`, `origination` (with a script), `delegation`, `reveal`, `set_deposits_limit`, `register_global_constant`, `transfer_ticket`, `increase_paid_storage`, `update_consensus_key`, `update_companion_key`, `dal_publish_commitment` and the smart rollup operations. Both functions reject consensus, governance and other operations.
 
+For `smart_rollup_cement`, supply `rollup` and omit `commitment`. The strict check rejects a `commitment` field. The sanitizer drops it. For a `smart_rollup_refute` dissection, send each `tick` as a nonnegative decimal string without leading zeros. JavaScript numbers can lose precision for large ticks.
+
+`@taquito/local-forging` cannot forge cement or refutation operations. A successful wallet check only confirms the request shape.
+
 The checks are structural. They do not check address checksums, keys, proofs, fees, permissions or what the user intends to do. Micheline primitive names must be known to `@taquito/michel-codec`; their arity and meaning are not checked. Integers in Micheline keep their spelling, so `"01"` passes. Amounts and limits must be canonical.
 
 The check expects plain JSON data. It rejects accessors, symbol keys, non-enumerable fields, class instances, sparse arrays and objects nested more than 1000 levels deep. Micheline built with the michel-codec `Parser` carries symbol-keyed source locations, so it fails `isPartialTezosOperation`. Run it through `sanitizePartialTezosOperations` first.

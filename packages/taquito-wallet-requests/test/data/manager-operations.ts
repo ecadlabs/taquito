@@ -7,7 +7,26 @@ import {
 } from '@taquito/rpc';
 import type { WalletPartialTezosOperation } from '../../src/taquito-wallet-requests';
 
-/** One operation per supported kind, as a dApp would send it to a wallet. */
+export const cement = {
+  kind: OpKind.SMART_ROLLUP_CEMENT,
+  rollup: 'sr1CCHLfB1jjz4ikB2bm4XGPvTjafVgUzhLB',
+} satisfies WalletPartialTezosOperation;
+
+export const dissection = {
+  kind: OpKind.SMART_ROLLUP_REFUTE,
+  rollup: 'sr1LhGA2zC9VcYALSifpRBCgDiQfDSQ6bb4x',
+  opponent: 'tz1ZpuBypK6G754crXDZyoMPaVPoBmBsPda2',
+  refutation: {
+    refutation_kind: SmartRollupRefutationOptions.MOVE,
+    choice: '0',
+    step: [
+      { state: 'srs11y1ZCJfeWnHzoX3rAjcTXiphwg8NvqQhvishP3PU68jgSREuk6', tick: '0' },
+      { state: 'srs12ti4nRqiqahBZedqjgnFx9ZK88KkSgpYD8ns5Q41UMEXGg9w3b', tick: '22000000000' },
+      { tick: '9007199254740993' },
+    ],
+  },
+} satisfies WalletPartialTezosOperation;
+
 export const managerOperations = [
   {
     kind: OpKind.TRANSACTION,
@@ -85,7 +104,8 @@ export const managerOperations = [
       number_of_ticks: '1',
     },
   },
-  { kind: OpKind.SMART_ROLLUP_CEMENT, rollup: 'sr1rollup', commitment: 'src1commitment' },
+  cement,
+  dissection,
   { kind: OpKind.SMART_ROLLUP_RECOVER_BOND, rollup: 'sr1rollup', staker: 'tz1staker' },
   {
     kind: OpKind.SMART_ROLLUP_REFUTE,

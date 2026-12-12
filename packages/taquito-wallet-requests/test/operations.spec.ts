@@ -4,7 +4,7 @@ import {
   isPartialTezosOperation,
   sanitizePartialTezosOperations,
 } from '../src/taquito-wallet-requests';
-import { managerOperations } from './data/manager-operations';
+import { cement, dissection, managerOperations } from './data/manager-operations';
 
 const transaction = managerOperations[0];
 const withValue = (value: unknown) => ({ kind: 'register_global_constant', value });
@@ -13,6 +13,21 @@ describe('isPartialTezosOperation and sanitizePartialTezosOperations', () => {
   it.each(managerOperations)('keep every supported field of $kind', (operation) => {
     expect(isPartialTezosOperation(operation)).toBe(true);
     expect(sanitizePartialTezosOperations([operation])).toEqual([operation]);
+  });
+
+  it('rejects a commitment on cement and removes it when sanitizing', () => {
+    const operation = { ...cement, commitment: 'src1commitment' };
+    expect(isPartialTezosOperation(operation)).toBe(false);
+    expect(sanitizePartialTezosOperations([operation])).toEqual([cement]);
+  });
+
+  it.each([0, '01', '-1', '1.5'])('rejects the dissection tick %j', (tick) => {
+    const operation = {
+      ...dissection,
+      refutation: { ...dissection.refutation, step: [{ tick }] },
+    };
+    expect(isPartialTezosOperation(operation)).toBe(false);
+    expect(() => sanitizePartialTezosOperations([operation])).toThrow(TypeError);
   });
 
   it('strip wallet-owned, unknown and malformed optional fields without touching the input', () => {
