@@ -1171,11 +1171,31 @@ export class RpcClientCache implements RpcClientInterface {
     }
   }
 
+  get supportsSaplingDiffOffsets(): boolean {
+    return (
+      this.rpcClient.supportsSaplingDiffOffsets === true &&
+      this.getSaplingDiffById === RpcClientCache.prototype.getSaplingDiffById &&
+      this.getSaplingDiffByContract === RpcClientCache.prototype.getSaplingDiffByContract
+    );
+  }
+
+  private saplingDiffQuery(offsets: SaplingDiffOffsets) {
+    const query = normalizeSaplingDiffOffsets(offsets);
+    if (!query || this.rpcClient.supportsSaplingDiffOffsets === true) {
+      return query;
+    }
+    if (query.offset_commitment || query.offset_nullifier) {
+      throw new UnsupportedActionError('The RPC client does not support Sapling diff offsets');
+    }
+    return undefined;
+  }
+
   /**
    * @param id Sapling state ID
    * @param options contains generic configuration for rpc calls to specified block (default to head)
    * @param offsets optional number of commitments and nullifiers to skip (default 0, the whole state)
-   * Returns the root and a diff of a state starting from the given offsets
+   * @returns The state root and entries after the supplied offsets.
+   * @throws {@link UnsupportedActionError} if the client cannot apply a nonzero offset.
    * @see https://tezos.gitlab.io/active/rpc.html#get-block-id-context-sapling-sapling-state-id-get-diff
    */
   async getSaplingDiffById(
@@ -1183,7 +1203,7 @@ export class RpcClientCache implements RpcClientInterface {
     { block }: { block: string } = defaultRPCOptions,
     offsets: SaplingDiffOffsets = {}
   ): Promise<SaplingDiffResponse> {
-    const query = normalizeSaplingDiffOffsets(offsets);
+    const query = this.saplingDiffQuery(offsets);
     const key = this.formatCacheKey(
       this.rpcClient.getRpcUrl(),
       RPCMethodName.GET_SAPLING_DIFF_BY_ID,
@@ -1204,7 +1224,8 @@ export class RpcClientCache implements RpcClientInterface {
    * @param contract address of the contract we want to get the sapling diff
    * @param options contains generic configuration for rpc calls to specified block (default to head)
    * @param offsets optional number of commitments and nullifiers to skip (default 0, the whole state)
-   * Returns the root and a diff of a state starting from the given offsets
+   * @returns The state root and entries after the supplied offsets.
+   * @throws {@link UnsupportedActionError} if the client cannot apply a nonzero offset.
    * @see https://tezos.gitlab.io/active/rpc.html#get-block-id-context-contracts-contract-id-single-sapling-get-diff
    */
   async getSaplingDiffByContract(
@@ -1212,7 +1233,7 @@ export class RpcClientCache implements RpcClientInterface {
     { block }: { block: string } = defaultRPCOptions,
     offsets: SaplingDiffOffsets = {}
   ): Promise<SaplingDiffResponse> {
-    const query = normalizeSaplingDiffOffsets(offsets);
+    const query = this.saplingDiffQuery(offsets);
     const key = this.formatCacheKey(
       this.rpcClient.getRpcUrl(),
       RPCMethodName.GET_SAPLING_DIFF_BY_CONTRACT,

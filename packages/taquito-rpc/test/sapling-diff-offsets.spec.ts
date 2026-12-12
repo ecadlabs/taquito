@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { it, expect, vi, afterEach, describe } from 'vitest';
 import { HttpBackend } from '@taquito/http-utils';
-import { ParameterValidationError } from '@taquito/core';
+import { ParameterValidationError, UnsupportedActionError } from '@taquito/core';
 import { RpcClient, RpcClientCache, SaplingDiffResponse } from '../src/taquito-rpc';
 
 afterEach(() => vi.restoreAllMocks());
@@ -126,8 +126,55 @@ it('puts the offsets in the URL through the real HTTP backend', async () => {
 });
 
 describe('RpcClientCache', () => {
-  it('caches each offset pair under its own key', async () => {
-    const rpc = new RpcClient('https://rpc.invalid');
+  it.each([
+    ['getSaplingDiffById', '5', { offsetNullifier: 1 }],
+    ['getSaplingDiffByContract', POOL, { offsetCommitment: 1 }],
+  ] as const)(
+    'protects incremental reads through a legacy %s adapter',
+    async (method, key, offsets) => {
+      const rpc = new RpcClient('https://rpc.invalid');
+      const fullState = { ...caughtUp, nullifiers: ['first', 'second'] };
+      const read = vi.spyOn(rpc, method).mockResolvedValue(fullState);
+      const cache = new RpcClientCache(rpc);
+
+      expect(cache.supportsSaplingDiffOffsets).toBe(false);
+      for (const client of [cache, new RpcClientCache(cache)]) {
+        await expect(client[method](key, undefined, offsets)).rejects.toBeInstanceOf(
+          UnsupportedActionError
+        );
+      }
+      expect(read).not.toHaveBeenCalled();
+
+      expect(
+        await cache[method](key, undefined, { offsetCommitment: 0, offsetNullifier: 0 })
+      ).toEqual(fullState);
+      expect(await cache[method](key)).toEqual(fullState);
+      expect(read).toHaveBeenCalledExactlyOnceWith(key, { block: 'head' });
+    }
+  );
+
+  it('forwards incremental reads through nested caches to the node', async () => {
+    const backend = new HttpBackend();
+    const suffix = { ...caughtUp, nullifiers: ['second'] };
+    const request = vi.spyOn(backend, 'createRequest').mockResolvedValue(suffix);
+    const rpc = new RpcClient('https://rpc.invalid', 'main', backend);
+    const cache = new RpcClientCache(new RpcClientCache(rpc));
+
+    expect(await cache.getSaplingDiffById('5', undefined, { offsetNullifier: 1 })).toEqual(suffix);
+    expect(request).toHaveBeenCalledExactlyOnceWith({
+      url: byId.url,
+      method: 'GET',
+      query: { offset_nullifier: 1 },
+    });
+  });
+
+  it('caches each offset pair under its own key for an adapter that opts in', async () => {
+    class OffsetClient extends RpcClient {
+      override get supportsSaplingDiffOffsets() {
+        return true;
+      }
+    }
+    const rpc = new OffsetClient('https://rpc.invalid');
     const forwarded = vi.spyOn(rpc, 'getSaplingDiffByContract').mockResolvedValue(caughtUp);
     const cache = new RpcClientCache(rpc);
 

@@ -1141,6 +1141,13 @@ export class RpcClient implements RpcClientInterface {
     return response;
   }
 
+  get supportsSaplingDiffOffsets(): boolean {
+    return (
+      this.getSaplingDiffById === RpcClient.prototype.getSaplingDiffById &&
+      this.getSaplingDiffByContract === RpcClient.prototype.getSaplingDiffByContract
+    );
+  }
+
   /**
    * @param id Sapling state ID
    * @param options contains generic configuration for rpc calls to specified block (default to head)

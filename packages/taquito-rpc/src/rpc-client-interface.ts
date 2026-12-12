@@ -146,16 +146,13 @@ export interface RpcClientInterface {
   getRpcUrl(): string;
   getCurrentPeriod(options?: RPCOptions): Promise<VotingPeriodBlockResult>;
   getSuccessorPeriod(options?: RPCOptions): Promise<VotingPeriodBlockResult>;
-  /**
-   * An implementation that receives `offsets` must send them to the node. One that ignores them
-   * returns the whole state, and RpcClientCache would store that under the offset key.
-   */
+  /** Set to true only if both Sapling diff methods forward offsets to the node. */
+  readonly supportsSaplingDiffOffsets?: boolean;
   getSaplingDiffById(
     id: string,
     options?: RPCOptions,
     offsets?: SaplingDiffOffsets
   ): Promise<SaplingDiffResponse>;
-  /** Same `offsets` requirement as getSaplingDiffById. */
   getSaplingDiffByContract(
     contract: string,
     options?: RPCOptions,
