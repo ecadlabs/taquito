@@ -1,4 +1,5 @@
-import { HexParseError, hexBytes, parseHex } from '../src/utils';
+import { HexParseError } from '../src/errors';
+import { hexBytes, parseHex } from '../src/utils';
 
 // `parseHex` decodes even-length hex digits through a lookup table and sends everything else
 // to the older `parseInt` loop. These cases pin the results of both paths.
