@@ -105,6 +105,15 @@ describe('fresh-key setup with local HTTP fixtures', () => {
 
   const config = async () => (await import('../config')).CONFIGS()[0];
 
+  it('requests only the keys each setup needs by default in GitHub Actions', async () => {
+    vi.stubEnv('GITHUB_ACTIONS', 'true');
+    vi.stubEnv('TAQUITO_FRESH_KEY_PREFETCH', undefined);
+    const selected = await config();
+    await selected.setup({ preferFreshKey: true, minBalanceMutez: 5000000 });
+    await selected.setup({ preferFreshKey: true, requireUnrevealed: true });
+    expect(keyRequests).toBe(2);
+  });
+
   describe('transient-service regression', () => {
     it.each([502, 503, 504])(
       'recovers from HTTP %i within the existing attempt budget',
