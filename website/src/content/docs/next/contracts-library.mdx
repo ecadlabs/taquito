@@ -3,13 +3,9 @@ title: Contracts Library
 author: Roxane Letourneau
 ---
 
-To increase dApp performance, we aim to provide ways to reduce the number of calls made by Taquito to the RPC.
-The `@taquito/contracts-library` package allows developers to supply the static contracts data, preventing Taquito from fetching them from the network.
+Register a contract's script and entrypoints with `ContractsLibrary` and pass it to `Tezos.addExtension`. At the head, `Tezos.contract.at` and `Tezos.wallet.at` can then load the registered contract without an RPC request. Each call to `contract.storage()` reads current storage from the node using the schema that the contract already has.
 
-
-The `ContractsLibrary` class can be populated by users with contract addresses and their corresponding script and entry points. Then, the `ContractsLibrary` instance can be injected into a `TezosToolkit` as an extension using its `addExtension` method. 
-
-When creating a `ContractAbstraction` instance using the `at` method of the Contract or the Wallet API, if a `ContractsLibrary` is present on the `TezosToolkit` instance, the script and entry points of the contract will be loaded from the `ContractsLibrary`. Otherwise, the values will be fetched from the RPC as usual.
+For a historical snapshot, pass a block hash to `atExactBlock`. Both APIs load the script and entrypoints at that block, even for a registered address. Repeated calls to `storage()` on that abstraction reuse the snapshot. If the node cannot serve the requested block, the call fails.
 
 ### Example of use:
 
