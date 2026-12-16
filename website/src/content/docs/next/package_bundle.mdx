@@ -33,3 +33,44 @@ Example of how to use the `BeaconWallet` class in a simple HTML script tag:
     let wallet = new taquito_beacon_wallet.BeaconWallet();
 </script>
 ```
+
+## Migrate from the 25.x UMD files
+
+This section covers the proposed next major release. The 25.x packages still include their UMD files.
+
+The new builds of `@taquito/core` and `@taquito/http-utils` remove `taquito-core.umd.js` and `taquito-http-utils.umd.js`. A script tag that points at either file will fail to load. The standalone release bundles above include their dependencies and have separate filenames.
+
+### If your page uses script tags
+
+1. Check your HTML, CDN URLs and build scripts for those filenames and the globals `taquitoCore` and `taquitoHttpUtils`.
+2. If you only need `BeaconWallet` or `LocalForger`, use the matching standalone bundle above. Load it before your application script.
+3. If you use the per-package UMD files for `@taquito/beacon-wallet`, `@taquito/michelson-encoder`, `@taquito/tzip12` or `@taquito/tzip16`, move those imports into your application bundle. These files read the `taquitoCore` global.
+4. Remove the old script tags once all consumers use the new imports. If you cannot bundle the application yet, keep the related packages on the same 25.x release.
+
+### If you use a bundler or Node.js
+
+Install the packages you import directly. Keep the Taquito packages on the same release. Replace paths into `dist` with package imports so the resolver can select the entry point.
+
+```ts
+import { TaquitoError } from '@taquito/core';
+import { HttpBackend } from '@taquito/http-utils';
+
+const http = new HttpBackend();
+```
+
+For CommonJS, use `require('@taquito/core')` and `require('@taquito/http-utils')`. Node selects the CommonJS entry point for `require` and the ES module entry point for `import`. Use the same import path for each class in your application and its tests.
+
+### Check the upgrade
+
+Build the production and server bundles, load the page with an empty browser cache and check that all scripts load. Run a read through `HttpBackend` and check any `instanceof TaquitoError` assertions across package boundaries.
+
+Jest with jsdom selects the `browser` export by default. A CommonJS test can fail with `Unexpected token 'export'` if Jest loads untransformed ES modules. Configure the test transformer to process these packages. For tests that exercise the Node build in jsdom, you can instead select Node export conditions in that test project's configuration.
+
+```js
+module.exports = {
+  testEnvironment: 'jsdom',
+  testEnvironmentOptions: { customExportConditions: ['node', 'node-addons'] },
+};
+```
+
+This setting affects all dependencies in the project. Keep a separate browser build test to exercise the browser entry point.

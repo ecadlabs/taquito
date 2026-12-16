@@ -38,6 +38,20 @@ const response = httpBackend.createRequest<string>({
 
 ```
 
+## Module formats
+
+The package `exports` map selects one of these files:
+
+- `require('@taquito/http-utils')` loads the CommonJS bundle `dist/taquito-http-utils.cjs`.
+- `import` in Node.js loads `dist/taquito-http-utils.mjs`, which re-exports that CommonJS bundle. Both routes return the same classes, so `instanceof` checks such as `error instanceof HttpResponseError` work across them.
+- Browser bundlers use the `browser` condition and load the ESM bundle `dist/taquito-http-utils.es6.js`. Bundlers that use the `module` condition load `dist/taquito-http-utils.bundler.mjs`, which re-exports that ESM bundle.
+
+Use named imports such as `import { HttpBackend } from '@taquito/http-utils'`. The browser ESM bundle has no default export.
+
+The package does not ship a UMD file or the `taquitoHttpUtils` browser global. Import it through a bundler.
+
+Imports outside the package root are limited to `package.json`, `README.md` and files under `dist`.
+
 ## Additional Info
 Taquito uses the built-in `globalThis.fetch` (requires Node.js >= 22 or a browser environment).
 
