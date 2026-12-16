@@ -633,7 +633,7 @@ describe('Tests for Entrypoint functions and for encode and decoder error messag
       await withNoGlobalBuffer(() => {
         expect(int16Encoder(0)).toBe('0000');
         expect(int16Encoder(258)).toBe('0102');
-        expect(int16Encoder(-1)).toBe('ffff');
+        expect(int16Encoder(65535)).toBe('ffff');
         expect(int16Decoder(Uint8ArrayConsumer.fromHexString('0102'))).toBe(258);
 
         expect(int32Encoder(0)).toBe('00000000');

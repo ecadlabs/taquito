@@ -6,6 +6,13 @@ layout: ../layouts/MarkdownLayout.astro
 ---
 # Unreleased
 
+### `@taquito/local-forging` integer validation
+
+- Use decimal digit strings for Zarith fields such as `fee`, `counter` and `amount`. Other inputs throw `TypeError`. Michelson `int` literals must match `-?[0-9]+` or the codec throws `UnexpectedMichelsonValueError`.
+- Fixed-width encoders reject fractions, incomplete decimal strings and out-of-range values with `TypeError`. The codec treats `slot` as unsigned 16-bit and DAL `slot_index` as unsigned 8-bit. Voting periods accept signed 32-bit integers. Levels and rounds require nonnegative 32-bit signed integers.
+- Decoded Zarith values of 10^21 and above are now exact decimals instead of `1e+21`.
+- `@taquito/local-forging` no longer depends on `bignumber.js`.
+
 ### GET rate-limit retries
 
 - HTTP GET requests can retry HTTP 429 responses within the existing shared retry budget. Valid `Retry-After` delays up to 30 seconds are honored, with the existing backoff used for missing or invalid headers. External aborts cancel rate-limit, gateway-status and transport retry waits.
