@@ -18,12 +18,13 @@ export class ReadWrapperContractsLibrary implements TzReadProvider {
   ) {}
 
   async getScript(address: string, block: BlockIdentifier): Promise<ScriptedContracts> {
-    const contractData = this.contractslibrary.getContract(address);
-    if (contractData) {
-      return contractData.script;
-    } else {
-      return this.readProvider.getScript(address, block);
+    if (block === 'head') {
+      const registered = this.contractslibrary.getContract(address);
+      if (registered) {
+        return registered.script;
+      }
     }
+    return this.readProvider.getScript(address, block);
   }
 
   async getEntrypoints(contract: string): Promise<EntrypointsResponse> {

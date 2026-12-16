@@ -6,6 +6,10 @@ layout: ../layouts/MarkdownLayout.astro
 ---
 # Unreleased
 
+### Registered contract storage
+
+- The TypeScript declaration of `Tezos.contract` now exposes `atExactBlock`. Both the contract and wallet implementations read registered contracts at the requested block. Previously it could return storage saved when the contract was registered. With a supplied schema, `getStorage` reads only storage instead of downloading the full contract.
+
 ### GET rate-limit retries
 
 - HTTP GET requests can retry HTTP 429 responses within the existing shared retry budget. Valid `Retry-After` delays up to 30 seconds are honored, with the existing backoff used for missing or invalid headers. External aborts cancel rate-limit, gateway-status and transport retry waits.

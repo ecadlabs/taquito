@@ -1,3 +1,5 @@
+import BigNumber from 'bignumber.js';
+import { TezosToolkit } from '@taquito/taquito';
 import { InvalidScriptFormatError } from '../src/errors';
 import { ContractsLibrary, VERSION } from '../src/taquito-contracts-library';
 import { entrypoints, entrypoints2 } from './data/contract-entrypoints';
@@ -155,5 +157,73 @@ describe('ContractsLibrary tests', () => {
         message: expect.stringContaining('Invalid script format'),
       })
     );
+  });
+});
+
+describe.each(['contract', 'wallet'] as const)('registered %s reads', (api) => {
+  const address = 'KT1NGV6nvvedwwjMjCsWY6Vfm6p1q5sMMLDY';
+
+  function setup() {
+    const toolkit = new TezosToolkit('https://rpc.invalid');
+    const library = new ContractsLibrary();
+    library.addContract({ [address]: { script: script2, entrypoints: entrypoints2 } });
+    toolkit.addExtension(library);
+    const getContract = vi.spyOn(toolkit.rpc, 'getContract');
+    const getStorage = vi.spyOn(toolkit.rpc, 'getStorage');
+    const getEntrypoints = vi.spyOn(toolkit.rpc, 'getEntrypoints').mockResolvedValue(entrypoints2);
+    const at = () =>
+      api === 'contract' ? toolkit.contract.at(address) : toolkit.wallet.at(address);
+    const atExactBlock = (level: number) =>
+      api === 'contract'
+        ? toolkit.contract.atExactBlock(address, undefined, level)
+        : toolkit.wallet.atExactBlock(address, undefined, level);
+    return { at, atExactBlock, getContract, getStorage, getEntrypoints };
+  }
+
+  it('reads current storage without downloading the script again', async () => {
+    const { at, getContract, getStorage, getEntrypoints } = setup();
+    getContract.mockRejectedValue(new Error('unexpected script lookup'));
+    getStorage.mockResolvedValueOnce({ int: '21' }).mockResolvedValueOnce({ int: '22' });
+    const contract = await at();
+    expect(String(await contract.storage())).toBe('21');
+    expect(String(await contract.storage())).toBe('22');
+    expect(getContract).not.toHaveBeenCalled();
+    expect(getEntrypoints).not.toHaveBeenCalled();
+    expect(getStorage).toHaveBeenCalledWith(address, { block: 'head' });
+  });
+
+  it('keeps the script and storage from each requested block together', async () => {
+    const { atExactBlock, getContract, getStorage, getEntrypoints } = setup();
+    for (const [level, int] of [
+      [1234, '41'],
+      [1235, '52'],
+    ] as const) {
+      getContract.mockResolvedValueOnce({
+        balance: new BigNumber(0),
+        script: { ...script2, storage: { int } },
+      });
+      const contract = await atExactBlock(level);
+      expect(String(await contract.storage())).toBe(int);
+      expect(String(await contract.storage())).toBe(int);
+      expect(getContract).toHaveBeenLastCalledWith(address, { block: String(level) });
+      expect(getEntrypoints).toHaveBeenLastCalledWith(address, { block: String(level) });
+    }
+    expect(getContract).toHaveBeenCalledTimes(2);
+    expect(getStorage).not.toHaveBeenCalled();
+  });
+
+  it('propagates a missing block without falling back to head', async () => {
+    const { atExactBlock, getContract } = setup();
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => new Response('before origination', { status: 404 }));
+    try {
+      await expect(atExactBlock(1200)).rejects.toMatchObject({ status: 404 });
+      expect(getContract).toHaveBeenCalledTimes(1);
+      expect(getContract).toHaveBeenCalledWith(address, { block: '1200' });
+      expect(fetch).toHaveBeenCalledTimes(1);
+    } finally {
+      fetch.mockRestore();
+    }
   });
 });
