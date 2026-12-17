@@ -39,4 +39,23 @@ describe('Zarith', () => {
       )
     ).toEqual('9007199254740994');
   });
+
+  test('Decode values above 10^21 as full decimals', () => {
+    const big = (10n ** 40n).toString();
+    expect(zarithDecoder(new Uint8ArrayConsumer(fromHexString(zarithEncoder(big))))).toEqual(big);
+  });
+
+  test('Reject values that are not natural numbers in decimal', () => {
+    // These used to forge as 00, 0-1, 01.8 or a silently trimmed value.
+    for (const value of ['', ' ', ' 1', '-1', '+5', '1.0', '1.5', '-0']) {
+      expect(() => zarithEncoder(value)).toThrow(TypeError);
+    }
+  });
+
+  test('Reject numbers and bigints, as the RPC schema does', () => {
+    // The parameter type is string. Before this change a number threw a BigNumber error.
+    for (const value of [1000000, 1000000n]) {
+      expect(() => zarithEncoder(value as unknown as string)).toThrow(TypeError);
+    }
+  });
 });

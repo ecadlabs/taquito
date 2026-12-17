@@ -22,7 +22,6 @@ import {
   InvalidDalCommitmentError,
   OperationDecodingError,
 } from './errors';
-import BigNumber from 'bignumber.js';
 import { entrypointMapping, entrypointMappingReverse, ENTRYPOINT_MAX_LENGTH } from './constants';
 import {
   extractRequiredLen,
@@ -173,15 +172,21 @@ export const delegateEncoder = (val: string) => {
   }
 };
 
-export const int32Encoder = (val: number | string): string => {
-  const num = parseInt(String(val), 10);
-  const byte = [];
-  for (let i = 0; i < 4; i++) {
-    const shiftBy = (4 - (i + 1)) * 8;
-    byte.push((num & (0xff << shiftBy)) >> shiftBy);
-  }
-  return buf2hex(byte);
+const fixedWidthEncoder = (min: number, max: number, hexLength: number) => {
+  const decimal = min < 0 ? /^-?\d+$/ : /^\d+$/;
+  return (value: number | string): string => {
+    const num = typeof value === 'string' && decimal.test(value) ? Number(value) : value;
+    if (typeof num !== 'number' || !Number.isInteger(num) || num < min || num > max) {
+      throw new TypeError(`Expected an integer between ${min} and ${max}, got ${value}`);
+    }
+    return pad(num >>> 0, hexLength);
+  };
 };
+
+export const int32Encoder = fixedWidthEncoder(-2147483648, 2147483647, 8);
+export const nonNegativeInt32Encoder = fixedWidthEncoder(0, 2147483647, 8);
+export const int16Encoder = fixedWidthEncoder(0, 65535, 4);
+const dalSlotIndexEncoder = fixedWidthEncoder(0, 255, 2);
 
 export const int32Decoder = (val: Uint8ArrayConsumer) => {
   const num = val.consume(4);
@@ -193,14 +198,12 @@ export const int32Decoder = (val: Uint8ArrayConsumer) => {
   return finalNum;
 };
 
-export const int16Encoder = (val: number | string): string => {
-  const num = parseInt(String(val), 10);
-  const byte = [];
-  for (let i = 0; i < 2; i++) {
-    const shiftBy = (2 - (i + 1)) * 8;
-    byte.push((num & (0xff << shiftBy)) >> shiftBy);
+export const nonNegativeInt32Decoder = (val: Uint8ArrayConsumer) => {
+  const num = int32Decoder(val);
+  if (num < 0) {
+    throw new TypeError(`Expected a nonnegative int32, got ${num}`);
   }
-  return buf2hex(byte);
+  return num;
 };
 
 export const int16Decoder = (val: Uint8ArrayConsumer) => {
@@ -341,28 +344,30 @@ export const smartRollupCommitmentHashDecoder = (val: Uint8ArrayConsumer) => {
   return prefixDecoder(PrefixV2.SmartRollupCommitmentHash)(val);
 };
 
+/**
+ * Reads a natural number written as decimal digits, as the Octez RPC schema requires.
+ * Returns `undefined` for anything else, including `''`, `'-1'`, `'1.5'` and `' 1'`, which
+ * the previous BigNumber parser turned into `00`, `0-1` or non-hex output.
+ */
+const parseNatural = (n: unknown): bigint | undefined =>
+  typeof n === 'string' && /^\d+$/.test(n) ? BigInt(n) : undefined;
+
+/** Encodes a natural number as Zarith: 7 bits per byte, least significant group first. */
 export const zarithEncoder = (n: string): string => {
-  const fn: Array<string> = [];
-  let nn = new BigNumber(n, 10);
-  if (nn.isNaN()) {
+  let value = parseNatural(n);
+  if (value === undefined) {
     throw new TypeError(`Invalid zarith number ${n}`);
   }
-  while (true) {
-    if (nn.lt(128)) {
-      if (nn.lt(16)) fn.push('0');
-      fn.push(nn.toString(16));
-      break;
-    } else {
-      let b = nn.mod(128);
-      nn = nn.minus(b);
-      nn = nn.dividedBy(128);
-      b = b.plus(128);
-      fn.push(b.toString(16));
-    }
-  }
-  return fn.join('');
+  const bytes: number[] = [];
+  do {
+    const low = Number(value & 0x7fn);
+    value >>= 7n;
+    bytes.push(value === 0n ? low : low | 0x80);
+  } while (value !== 0n);
+  return buf2hex(bytes);
 };
 
+/** Decodes a Zarith natural number. The result is the exact decimal, with no exponent. */
 export const zarithDecoder = (n: Uint8ArrayConsumer): string => {
   let mostSignificantByte = 0;
   while (mostSignificantByte < n.length() && (n.get(mostSignificantByte) & 128) !== 0) {
@@ -370,14 +375,12 @@ export const zarithDecoder = (n: Uint8ArrayConsumer): string => {
   }
 
   const bytes = n.consume(mostSignificantByte + 1);
-  let num = new BigNumber(0);
+  let num = 0n;
   for (let i = mostSignificantByte; i >= 0; i -= 1) {
-    const tmp = bytes[i] & 0x7f;
-    num = num.multipliedBy(128);
-    num = num.plus(tmp);
+    num = (num << 7n) | BigInt(bytes[i] & 0x7f);
   }
 
-  return new BigNumber(num).toString();
+  return num.toString();
 };
 
 export const entrypointDecoder = (value: Uint8ArrayConsumer) => {
@@ -569,11 +572,15 @@ export const dalCommitmentDecoder = (val: Uint8ArrayConsumer) => {
 };
 
 export const slotHeaderEncoder = (val: {
-  slot_index: number;
+  slot_index: number | string;
   commitment: string;
   commitment_proof: string;
 }) => {
-  return pad(val.slot_index, 2) + dalCommitmentEncoder(val.commitment) + val.commitment_proof;
+  return (
+    dalSlotIndexEncoder(val.slot_index) +
+    dalCommitmentEncoder(val.commitment) +
+    val.commitment_proof
+  );
 };
 
 export const slotHeaderDecoder = (val: Uint8ArrayConsumer) => {
