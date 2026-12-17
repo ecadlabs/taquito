@@ -6,6 +6,10 @@ layout: ../layouts/MarkdownLayout.astro
 ---
 # Unreleased
 
+### `@taquito/michel-codec` packing of large values
+
+- `packData` and `packDataBytes` now write length prefixes in place instead of packing each nested sequence into a temporary buffer and copying it into its parent. A `bytes` literal of 130,000 bytes or more no longer throws `RangeError`, and deeply nested values pack up to five times faster. Packed bytes are unchanged. A length that does not fit in 32 bits now throws `RangeError` instead of wrapping.
+
 ### Fee estimates and signing limits
 
 - Fee estimates use the default for each invalid `mempool/filter` field. Ratio numerators must be nonnegative and denominators must be positive.
