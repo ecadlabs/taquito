@@ -229,6 +229,10 @@ jobs:
           RUN_ATTEMPT: ${{ github.run_attempt }}
           COMMIT_SHA: ${{ github.sha }}
           TAQUITO_ITEST_DIAGNOSTICS: 'true'
+          # Public Shadownet nodes return 503s for minutes at a time. Seven retries with
+          # doubling delays from 1 s wait about two minutes before a read fails.
+          TAQUITO_HTTP_RETRY_COUNT: '7'
+          TAQUITO_HTTP_RETRY_BASE_MS: '1000'
           TAQUITO_DIAG_BALANCE_WARN_MUTEZ: '9000000'
           TAQUITO_FRESH_KEY_PREFETCH: '4'
       - name: Probe keygen after ${{ matrix.network.name }} tests
@@ -333,6 +337,10 @@ jobs:
           RUN_ATTEMPT: ${{ github.run_attempt }}
           COMMIT_SHA: ${{ github.sha }}
           TAQUITO_ITEST_DIAGNOSTICS: 'true'
+          # Public Shadownet nodes return 503s for minutes at a time. Seven retries with
+          # doubling delays from 1 s wait about two minutes before a read fails.
+          TAQUITO_HTTP_RETRY_COUNT: '7'
+          TAQUITO_HTTP_RETRY_BASE_MS: '1000'
           TAQUITO_DIAG_BALANCE_WARN_MUTEZ: '9000000'
           TAQUITO_FRESH_KEY_PREFETCH: '4'
       - name: Probe keygen after sapling tests
