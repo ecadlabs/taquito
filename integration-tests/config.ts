@@ -30,7 +30,10 @@ const parsedFreshKeyRetryMs = Number(process.env['TAQUITO_FRESH_KEY_RETRY_MS'] ?
 const parsedKeygenRequestTimeoutMs = Number(
   process.env['TAQUITO_KEYGEN_REQUEST_TIMEOUT_MS'] ?? '30000'
 );
-const parsedFreshKeyPrefetch = Number(process.env['TAQUITO_FRESH_KEY_PREFETCH'] ?? '2');
+const defaultFreshKeyPrefetch = process.env['GITHUB_ACTIONS'] === 'true' ? 0 : 2;
+const parsedFreshKeyPrefetch = Number(
+  process.env['TAQUITO_FRESH_KEY_PREFETCH'] ?? defaultFreshKeyPrefetch
+);
 const lowBalanceWarnMutez =
   Number.isFinite(parsedLowBalanceWarnMutez) && parsedLowBalanceWarnMutez > 0
     ? parsedLowBalanceWarnMutez
@@ -50,7 +53,7 @@ const keygenRequestTimeoutMs =
 const freshKeyPrefetch =
   Number.isFinite(parsedFreshKeyPrefetch) && parsedFreshKeyPrefetch >= 0
     ? Math.floor(parsedFreshKeyPrefetch)
-    : 2;
+    : defaultFreshKeyPrefetch;
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -216,9 +219,6 @@ const readSignerState = async (
       if (!required || !isTransientSignerStateError(error)) {
         throw error;
       }
-      // RpcClientCache also caches rejected promises. Refresh this read for the
-      // same candidate instead of allocating another key during an RPC outage.
-      clearRpcCache(Tezos);
       return retrySignerStateRead(request, error);
     }
   };
@@ -367,6 +367,17 @@ const getKeygenEndpoints = ({ keygenBaseUrl, networkPath }: EphemeralConfig) => 
   v1EphemeralSignerBaseUrl: `${keygenBaseUrl}/${networkPath}/ephemeral`,
 });
 
+const setupHttpDiagnostics = (error: unknown, signerConfig: Config['signerConfig']) => {
+  if (!(error instanceof HttpResponseError)) {
+    return;
+  }
+  const endpoints =
+    signerConfig.type === SignerType.EPHEMERAL_KEY ? getKeygenEndpoints(signerConfig) : undefined;
+  const isKeygen =
+    error.url === endpoints?.v2FreshKeyUrl || error.url === endpoints?.v2EphemeralLeaseUrl;
+  return { service: isKeygen ? 'keygen' : 'rpc', status: error.status };
+};
+
 const getFreshKeyPoolId = (
   signerConfig: EphemeralConfig,
   options: Required<Pick<SetupOptions, 'requireUnrevealed' | 'minBalanceMutez' | 'maxAttempts'>>
@@ -442,9 +453,6 @@ const getFreshKeyPool = (
 
   const bufferSize = getPrefetchBufferSize(options);
 
-  // Octez is not the bottleneck here, CI is. Keep a tiny per-constraint buffer
-  // so each "fresh" account is still consumed exactly once, but the next keygen
-  // request overlaps with the previous test instead of blocking the next setup.
   const created = new AsyncPrefetchBuffer(
     () => requestFreshKeyCandidate(signerConfig, options),
     bufferSize
@@ -888,6 +896,7 @@ export const CONFIGS = () => {
             } catch (error) {
               diagnosticsLog({
                 stage: 'setup-failed',
+                ...setupHttpDiagnostics(error, signerConfig),
                 networkName,
                 rpc,
                 preferFreshKey: setupOptions.preferFreshKey,

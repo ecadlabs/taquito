@@ -155,7 +155,6 @@ jobs:
         network:
           - name: shadownet
             npm_script: test:shadownet:shard
-            keygen_path: shadownet
         shard: [1, 2, 3, 4]
     concurrency:
       group: ${{ matrix.network.name }}-itest-testnet-shard-${{ matrix.shard }}
@@ -169,26 +168,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - name: Probe keygen before ${{ matrix.network.name }} tests
-        shell: bash
-        run: |
-          set -euo pipefail
-          keygen_url='http://keygen-direct.ecadinfra.com/v2/${{ matrix.network.keygen_path }}'
-          payload='{"require_unrevealed":false,"key_prefixes":["tz1"],"max_selection_attempts":5,"min_balance_mutez":5000000}'
-          echo "### Keygen probe before ${{ matrix.network.name }} tests" >> "$GITHUB_STEP_SUMMARY"
-          for i in 1 2 3 4 5; do
-            line="$(
-              curl -sS -o /dev/null \
-                -X POST \
-                -H 'Content-Type: application/json' \
-                -H 'Authorization: Bearer taquito-example' \
-                -d "$payload" \
-                -w "probe=${i} code=%{http_code} ip=%{remote_ip} dns=%{time_namelookup} tcp=%{time_connect} tls=%{time_appconnect} ttfb=%{time_starttransfer} total=%{time_total}\\n" \
-                "$keygen_url"
-            )"
-            echo "$line"
-            echo "- $line" >> "$GITHUB_STEP_SUMMARY"
-          done
       - id: run-tests
         shell: bash
         run: |
@@ -234,28 +213,6 @@ jobs:
           TAQUITO_HTTP_RETRY_COUNT: '7'
           TAQUITO_HTTP_RETRY_BASE_MS: '1000'
           TAQUITO_DIAG_BALANCE_WARN_MUTEZ: '9000000'
-          TAQUITO_FRESH_KEY_PREFETCH: '4'
-      - name: Probe keygen after ${{ matrix.network.name }} tests
-        if: always()
-        shell: bash
-        run: |
-          set -euo pipefail
-          keygen_url='http://keygen-direct.ecadinfra.com/v2/${{ matrix.network.keygen_path }}'
-          payload='{"require_unrevealed":false,"key_prefixes":["tz1"],"max_selection_attempts":5,"min_balance_mutez":5000000}'
-          echo "### Keygen probe after ${{ matrix.network.name }} tests" >> "$GITHUB_STEP_SUMMARY"
-          for i in 1 2 3 4 5; do
-            line="$(
-              curl -sS -o /dev/null \
-                -X POST \
-                -H 'Content-Type: application/json' \
-                -H 'Authorization: Bearer taquito-example' \
-                -d "$payload" \
-                -w "probe=${i} code=%{http_code} ip=%{remote_ip} dns=%{time_namelookup} tcp=%{time_connect} tls=%{time_appconnect} ttfb=%{time_starttransfer} total=%{time_total}\\n" \
-                "$keygen_url"
-            )"
-            echo "$line"
-            echo "- $line" >> "$GITHUB_STEP_SUMMARY"
-          done
       - name: Upload timing artifact
         if: always()
         uses: actions/upload-artifact@v7
@@ -284,26 +241,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - name: Probe keygen before sapling tests
-        shell: bash
-        run: |
-          set -euo pipefail
-          keygen_url='http://keygen-direct.ecadinfra.com/v2/shadownet'
-          payload='{"require_unrevealed":false,"key_prefixes":["tz1"],"max_selection_attempts":5,"min_balance_mutez":5000000}'
-          echo "### Keygen probe before sapling tests" >> "$GITHUB_STEP_SUMMARY"
-          for i in 1 2 3 4 5; do
-            line="$(
-              curl -sS -o /dev/null \
-                -X POST \
-                -H 'Content-Type: application/json' \
-                -H 'Authorization: Bearer taquito-example' \
-                -d "$payload" \
-                -w "probe=${i} code=%{http_code} ip=%{remote_ip} dns=%{time_namelookup} tcp=%{time_connect} tls=%{time_appconnect} ttfb=%{time_starttransfer} total=%{time_total}\\n" \
-                "$keygen_url"
-            )"
-            echo "$line"
-            echo "- $line" >> "$GITHUB_STEP_SUMMARY"
-          done
       - id: run-tests
         shell: bash
         run: |
@@ -342,28 +279,6 @@ jobs:
           TAQUITO_HTTP_RETRY_COUNT: '7'
           TAQUITO_HTTP_RETRY_BASE_MS: '1000'
           TAQUITO_DIAG_BALANCE_WARN_MUTEZ: '9000000'
-          TAQUITO_FRESH_KEY_PREFETCH: '4'
-      - name: Probe keygen after sapling tests
-        if: always()
-        shell: bash
-        run: |
-          set -euo pipefail
-          keygen_url='http://keygen-direct.ecadinfra.com/v2/shadownet'
-          payload='{"require_unrevealed":false,"key_prefixes":["tz1"],"max_selection_attempts":5,"min_balance_mutez":5000000}'
-          echo "### Keygen probe after sapling tests" >> "$GITHUB_STEP_SUMMARY"
-          for i in 1 2 3 4 5; do
-            line="$(
-              curl -sS -o /dev/null \
-                -X POST \
-                -H 'Content-Type: application/json' \
-                -H 'Authorization: Bearer taquito-example' \
-                -d "$payload" \
-                -w "probe=${i} code=%{http_code} ip=%{remote_ip} dns=%{time_namelookup} tcp=%{time_connect} tls=%{time_appconnect} ttfb=%{time_starttransfer} total=%{time_total}\\n" \
-                "$keygen_url"
-            )"
-            echo "$line"
-            echo "- $line" >> "$GITHUB_STEP_SUMMARY"
-          done
       - name: Upload timing artifact
         if: always()
         uses: actions/upload-artifact@v7

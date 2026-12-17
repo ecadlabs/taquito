@@ -32,4 +32,3 @@ jobs:
           # doubling delays from 1 s wait about two minutes before a read fails.
           TAQUITO_HTTP_RETRY_COUNT: '7'
           TAQUITO_HTTP_RETRY_BASE_MS: '1000'
-          TAQUITO_FRESH_KEY_PREFETCH: '4'

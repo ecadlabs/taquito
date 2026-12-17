@@ -108,6 +108,15 @@ describe('fresh-key setup with local HTTP fixtures', () => {
 
   const config = async () => (await import('../config')).CONFIGS()[0];
 
+  it('requests only the keys each setup needs by default in GitHub Actions', async () => {
+    vi.stubEnv('GITHUB_ACTIONS', 'true');
+    vi.stubEnv('TAQUITO_FRESH_KEY_PREFETCH', undefined);
+    const selected = await config();
+    await selected.setup({ preferFreshKey: true, minBalanceMutez: 5000000 });
+    await selected.setup({ preferFreshKey: true, requireUnrevealed: true });
+    expect(keyRequests).toBe(2);
+  });
+
   describe('transient-service regression', () => {
     it.each([502, 503, 504])(
       'recovers from HTTP %i within the existing attempt budget',
@@ -154,6 +163,22 @@ describe('fresh-key setup with local HTTP fixtures', () => {
       });
       expect(keyRequests).toBe(3);
       expect(rpcRequests).toBe(0);
+    });
+
+    it.each(['keygen', 'rpc'])('identifies a terminal HTTP 504 from %s', async (service) => {
+      if (service === 'keygen') replies = [504];
+      else rpcStatus = 504;
+      const selected = await config();
+      await expect(
+        selected.setup({ preferFreshKey: true, minBalanceMutez: 5000000, maxAttempts: 1 })
+      ).rejects.toMatchObject({ status: 504 });
+      expect(keyRequests).toBe(1);
+      const failure = log.mock.calls.find(([message]) => String(message).includes('setup-failed'));
+      expect(JSON.parse(String(failure?.[0]).replace('[itest:diag] ', ''))).toMatchObject({
+        stage: 'setup-failed',
+        service,
+        status: 504,
+      });
     });
 
     it('uses the same budget for service failures and rejected key constraints', async () => {
@@ -227,7 +252,7 @@ describe('fresh-key setup with local HTTP fixtures', () => {
     );
 
     it.each(['balance', 'manager_key'])(
-      'retries only the failed required %s read for the same key despite cached rejection',
+      'retries only the failed required %s read and keeps both results cached',
       async (field) => {
         vi.stubEnv('RPC_CACHE_MILLISECONDS', '60000');
         const failures = [{ status: 503 }, { status: 503 }, { status: 200 }];
@@ -240,11 +265,8 @@ describe('fresh-key setup with local HTTP fixtures', () => {
           requireUnrevealed: true,
           maxAttempts: 1,
         });
-        if (field === 'balance') {
-          expect((await selected.lib.rpc.getBalance(pkh)).toString()).toBe(balance);
-        } else {
-          expect(await selected.lib.rpc.getManagerKey(pkh)).toBeNull();
-        }
+        expect((await selected.lib.rpc.getBalance(pkh)).toString()).toBe(balance);
+        expect(await selected.lib.rpc.getManagerKey(pkh)).toBeNull();
         (await import('../config')).clearRpcCache(selected.lib);
         expect(keyRequests).toBe(1);
         expect(readRequests(field)).toHaveLength(3);
