@@ -224,7 +224,11 @@ describe('Forge and parse operations default protocol', () => {
 
       const consumer = Uint8ArrayConsumer.fromHexString(hexToParse);
       expect(decoders[codec](consumer)).toStrictEqual(gotCodec);
-      expect(schemaDecoder(decoders)(SeedNonceRevelationSchema)(consumer)).toBeDefined();
+      expect(
+        schemaDecoder(decoders)(SeedNonceRevelationSchema)(
+          Uint8ArrayConsumer.fromHexString(hexToParse)
+        )
+      ).toStrictEqual(gotCodec);
     });
 
     it(`Verify Arrow Functions for CODEC.SECRET is toHexString(val.consume(20))`, async () => {

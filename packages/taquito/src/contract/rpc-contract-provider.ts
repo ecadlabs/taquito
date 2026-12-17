@@ -1,3 +1,4 @@
+import { signOperation } from '../operations/sign-operation';
 import { HttpResponseError, STATUS_CODE } from '@taquito/http-utils';
 import { BigMapKeyType, MichelsonMap, MichelsonMapKey, Schema } from '@taquito/michelson-encoder';
 import {
@@ -997,7 +998,7 @@ export class RpcContractProvider extends Provider implements ContractProvider, S
       branch: hash,
       contents: [op],
     });
-    const { prefixSig } = await this.signer.sign(forged, new Uint8Array([3]));
+    const { prefixSig } = await signOperation(this.context, forged);
     return {
       signature: prefixSig,
       bytes: forged,
