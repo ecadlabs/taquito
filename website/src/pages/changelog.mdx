@@ -11,6 +11,10 @@ layout: ../layouts/MarkdownLayout.astro
 - Fee estimates use the default for each invalid `mempool/filter` field. Ratio numerators must be nonnegative and denominators must be positive.
 - Set `config.maxFeeMutez` to a nonnegative safe integer to cap each operation fee. Taquito decodes unsigned bytes locally before each signature, including counter retries. It refuses to sign undecodable bytes and throws `FeeLimitExceededError` for fees above the limit. The limit excludes storage burn, detached signatures and external wallets. It is off by default.
 
+### `@taquito/signer` 64-byte `edsk` keys
+
+- `InMemorySigner` now throws `InvalidKeyError` for a 64-byte `edsk` whose second half is not the public key of its first half. Such a key used to report one account from `publicKey()` and sign as another.
+
 ### `@taquito/local-forging` integer validation
 
 - Use decimal digit strings for Zarith fields such as `fee`, `counter` and `amount`. Other inputs throw `TypeError`. Michelson `int` literals must match `-?[0-9]+` or the codec throws `UnexpectedMichelsonValueError`.
