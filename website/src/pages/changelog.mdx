@@ -10,6 +10,10 @@ layout: ../layouts/MarkdownLayout.astro
 
 - `packData` and `packDataBytes` now write length prefixes in place instead of packing each nested sequence into a temporary buffer and copying it into its parent. A `bytes` literal of 130,000 bytes or more no longer throws `RangeError`, and deeply nested values pack up to five times faster. Packed bytes are unchanged. A length that does not fit in 32 bits now throws `RangeError` instead of wrapping.
 
+### `@taquito/signer` 64-byte `edsk` keys
+
+- `InMemorySigner` now throws `InvalidKeyError` for a 64-byte `edsk` whose second half is not the public key of its first half. Such a key used to report one account from `publicKey()` and sign as another.
+
 ### `@taquito/local-forging` integer validation
 
 - Use decimal digit strings for Zarith fields such as `fee`, `counter` and `amount`. Other inputs throw `TypeError`. Michelson `int` literals must match `-?[0-9]+` or the codec throws `UnexpectedMichelsonValueError`.
