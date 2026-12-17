@@ -3,116 +3,72 @@ title: Cancel HTTP requests
 author: Roxane Letourneau
 ---
 
-Having Taquito implemented in composable modules is a design choice to allow users to customize the modules to meet some of their specific needs.
+Use a separate `AbortController` for each read that a caller can cancel. Pass its signal to `HttpBackend.createRequest`. The backend still applies its timeout to each attempt.
 
-One of these needs might be the ability to **cancel** HTTP requests to optimize the network. Taquito has heavy methods that make a lot of requests to the RPC. For example, in some cases, users might want to cancel a call almost immediately when using it in user interfaces. It is possible to incorporate some logic into the `HttpBackend` and `RpcClient` classes to fulfill this need.
-
-Here is one example to override `HttpBackend` and/or `RpcClient`:
-
-### Create a custom `HttpBackend`  
-Create a class called `CancellableHttpBackend` which extends the `HttpBackend` class. Override the `createRequest` method to utilize an [AbortController](https://developer.mozilla.org/en-US/docs/Web/API/AbortController) to handle and capture abort signals. 
-
-> [!WARNING]
-> We currently use the `AbortController` to timeout requests in the `HttpBackend` class. Plase note that this example will override the timeout functionality. If you want to keep the timeout functionality, you can add a custom timeout to call the cancelRequest method after a certain amount of time.
+## Cancel a single read
 
 ```typescript
-class CancellableHttpBackend extends HttpBackend {
-  private abortController: AbortController;
-  constructor() {
-    super();
-    this.abortController = new AbortController();
-  }
+import { HttpBackend } from '@taquito/http-utils';
+import type { BlockHeaderResponse } from '@taquito/rpc';
 
-  resetAbortController() {
-    this.abortController = new AbortController();
-  }
+const http = new HttpBackend();
 
-  cancelRequest() {
-    this.abortController.abort();
-  }
+export function startHeaderRead(rpcUrl: string) {
+  const controller = new AbortController();
+  const url = new URL('/chains/main/blocks/head/header', rpcUrl);
+  const result = http.createRequest<BlockHeaderResponse>({
+    url: url.href,
+    signal: controller.signal,
+  });
 
-  async createRequest<T>(
-    [...]
-    let response;
-    
-    try {
-      const response = await fetch(urlWithQuery, {
-        keepalive: false,
-        method,
-        headers,
-        body: JSON.stringify(data),
-        signal: this.abortController.signal,
-      });
+  return { result, cancel: () => controller.abort() };
+}
+```
 
-      if (typeof response === 'undefined') {
-        throw new Error('Response is undefined');
-      }
+Pass the node's origin to `startHeaderRead`. For a node mounted under a path prefix, include the prefix in the request path. Call `cancel()` when the user leaves the page. Handle the rejected promise even if you no longer need its result.
 
-      // Handle responses with status code >= 400
-      if (response.status >= 400) {
-        const errorData = await response.text();
-        throw new HttpResponseError(
-         ...
-        );
-      }
-
-      if (json) {
-        return response.json() as T;
-      } else {
-        return response.text() as unknown as T;
-      }
-    } catch (e: unknown) {
-      ...
-    } finally {
-      clearTimeout(t);
-    }
-
-    return response.data
-  }
-```   
-
-### Create a custom `RpcClient`  
-Create a class called `CancellableRpcClient` which extends the `RpcClient` class. Pass its constructor an instance of our `CancellableHttpBackend` class. Lastly, add the `cancelRequest` method which is used to trigger the abort signal.
-
-``` ts
-import { RpcClient } from '@taquito/rpc';
-
-class CancellableRpcClient extends RpcClient {
-  httpBackend: CancellableHttpBackend;
-
-  constructor(
-    url: string,
-    chain: string = 'main',
-    customHttpBackend: CancellableHttpBackend = new CancellableHttpBackend()
-  ) {
-    super(url, chain, customHttpBackend),
-    this.httpBackend = customHttpBackend;
-  }
-
-  cancelRequest(){
-    this.httpBackend.cancelRequest();
+```typescript
+export async function showLevel(rpcUrl: string, output: HTMLElement) {
+  const read = startHeaderRead(rpcUrl);
+  window.addEventListener('pagehide', read.cancel, { once: true });
+  try {
+    const header = await read.result;
+    output.textContent = String(header.level);
+  } catch (error) {
+    if (!(error instanceof Error && error.name === 'AbortError')) throw error;
+  } finally {
+    window.removeEventListener('pagehide', read.cancel);
   }
 }
-```   
-
-### Set the RpcProvider
-Set `CancellableRpcClient` on our `TezosToolkit` instance instead of using the default `RpcClient` class:
-
-``` ts
-import { TezosToolkit } from '@taquito/taquito';
-import { InMemorySigner } from '@taquito/signer';
-
-const signer: any = new InMemorySigner('your_key');
-const customRpcClient = new CancellableRpcClient('your_RPC_URL')  
-const Tezos = new TezosToolkit(customRpcClient);
-Tezos.setSignerProvider(signer);
-```   
- 
-### Trigger the abort signal
-Now that we've setup the customRpcClient, we can trigger request cancellations by calling:
 ```
-await customRpcClient.cancelRequest();
-```   
 
-> [!NOTE]
-> The example provided will abort all RPC calls when triggered. There are unquestionably other methods to override and modify Taquito, and this example is just one of many possible implementations.
+Each call creates a fresh signal. Cancelling one read leaves other reads on the same backend alone. An aborted signal stays aborted.
+
+## Use a signal with RpcClient
+
+`RpcClient.getBlockHeader` takes block options. To pass a signal to the underlying HTTP request, give that read its own backend. Keep the shared toolkit on its usual backend.
+
+```typescript
+import { RpcClient } from '@taquito/rpc';
+import type { HttpRequestOptions } from '@taquito/http-utils';
+
+class ReadBackend extends HttpBackend {
+  constructor(private readonly signal: AbortSignal) {
+    super();
+  }
+
+  override createRequest<T>(options: HttpRequestOptions, data?: object | string) {
+    const signal = options.signal
+      ? AbortSignal.any([options.signal, this.signal])
+      : this.signal;
+    return super.createRequest<T>({ ...options, signal }, data);
+  }
+}
+
+export function readHeader(rpcUrl: string, signal: AbortSignal) {
+  const client = new RpcClient(rpcUrl, 'main', new ReadBackend(signal));
+  return client.getBlockHeader();
+}
+```
+
+Use these snippets in the same module. Cancelling a request stops the caller from waiting. It cannot undo an operation the node has already received.

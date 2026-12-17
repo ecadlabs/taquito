@@ -1,3 +1,4 @@
+import { signOperation } from '../operations/sign-operation';
 import { Context } from '../context';
 import { DetachedIdentity, detachedProof } from './detached-identity';
 import {
@@ -1614,9 +1615,8 @@ export class PrepareProvider extends Provider implements PreparationProvider {
     const {
       opOb: { contents, branch, protocol },
     } = prepared;
-    const forgeParams = this.toForge(prepared);
-    const forged = await this.context.forger.forge(forgeParams);
-    const sig = await this.context.signer.sign(forged, new Uint8Array([3]));
+    const { opbytes } = await this.forge(prepared);
+    const sig = await signOperation(this.context, opbytes);
 
     return [{ contents, branch, protocol, signature: sig.prefixSig }];
   }
