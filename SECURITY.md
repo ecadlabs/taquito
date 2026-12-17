@@ -10,14 +10,6 @@ We currently provide security fixes for the latest Taquito release line.
 | 24.x         | :white_check_mark: |
 | < 24.0       | :x:                |
 
-Current supported Node.js runtimes for this repository are:
-
-| Node.js | Supported          |
-| ------- | ------------------ |
-| 24.x    | :white_check_mark: |
-| 22.x    | :white_check_mark: |
-| < 22    | :x:                |
-
 ## Reporting a Vulnerability
 
 Please do not report security vulnerabilities in public GitHub issues, discussions, or pull requests.

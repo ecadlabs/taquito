@@ -14,7 +14,7 @@
 
 - **Single-file full documentation corpus:** [https://taquito.io/llms-full.txt](https://taquito.io/llms-full.txt)
 - **Clean Markdown for any page:** Append `.md` to any documentation URL:
-  - Latest stable (25.1.3): `https://taquito.io/docs/25.1.3/{page}.md`
+  - Latest stable (25.2.0): `https://taquito.io/docs/25.2.0/{page}.md`
   - Next / unreleased (`next`): `https://taquito.io/docs/next/{page}.md`
 
 ## Golden-Path Quick Reference (Taquito v25+)

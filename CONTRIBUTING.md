@@ -1,7 +1,7 @@
-# Contributions
+# Contributing
 
-Please use the [GitHub issue tracker](https://github.com/ecadlabs/taquito/issues) to report bugs or request features.
+Report bugs and request features in the [GitHub issue tracker](https://github.com/ecadlabs/taquito/issues). Before you open a pull request, find or open an issue that describes the change. Draft pull requests for early feedback are welcome.
 
-To contribute, please check the issue tracker to see if an existing issue exists for your planned contribution. If there's no issue, please create one first, and then submit a pull request with your contribution.
+A pull request needs documentation for changed public behaviour and unit tests. Add integration tests when the change affects how Taquito talks to a node.
 
-For a contribution to be merged, it is required to have complete documentation, come with unit tests, and integration tests where appropriate. Submitting a "work in progress" pull request for review/feedback is always welcome!
+Report security issues as described in [SECURITY.md](SECURITY.md).

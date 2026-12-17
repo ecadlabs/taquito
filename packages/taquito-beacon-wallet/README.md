@@ -1,7 +1,7 @@
 # Taquito Beacon Wallet package
 
 _Documentation can be found [here](https://taquito.io/docs/wallet_API)_
-_TypeDoc style documentation is available [here](https://taquito.io/typedoc/modules/_taquito_beacon_wallet.html)_
+_TypeDoc style documentation is available [here](https://taquito.io/typedoc/modules/_taquito_beacon-wallet.html)_
 
 ## General Information
 

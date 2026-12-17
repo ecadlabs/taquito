@@ -1,20 +1,10 @@
-Thank you for your contribution to Taquito.
+Closes #
 
-Before submitting this PR, please make sure:
+- [ ] Unit tests cover the change (if relevant)
+- [ ] Integration tests cover the change (if relevant)
+- [ ] New or changed public methods and types have TypeDoc comments, ideally with an `@example`
+- [ ] Documentation is updated (if relevant)
 
-- [ ] Your code builds cleanly without any errors or warnings
-- [ ] You have run the linter against the changes
-- [ ] You have added unit tests (if relevant/appropriate)
-- [ ] You have added integration tests (if relevant/appropriate)
-- [ ] All public methods or types have TypeDoc coverage with a complete description, and ideally an @example
-- [ ] You have added or updated corresponding documentation
-- [ ] If relevant, you have written a first draft summary describing the change for inclusion in Release Notes. 
+## Release note draft
 
-In this PR, please also make sure: 
-
-- [ ] You have linked this PR to the issue by putting `closes #TICKETNUMBER` in the description box (when applicable)
-- [ ] You have added a concise description on your changes
-## Release Note Draft Snippet
-
-__If relevant, please write a summary of your change that will be suitable for
-inclusion in the Release Notes for the next Taquito release.__
+If users will notice the change, summarize it for the next release notes.

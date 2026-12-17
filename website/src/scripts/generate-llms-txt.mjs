@@ -171,6 +171,18 @@ export function getWalletContract(address: string): Promise<WalletContract> {
 - [npm Package (@taquito/taquito)](https://www.npmjs.com/package/@taquito/taquito): Official npm package with signed provenance.
 `;
 
+  if (process.argv.includes("--check")) {
+    const current = fs.existsSync(outputPath) ? fs.readFileSync(outputPath, "utf-8") : "";
+    if (current !== output) {
+      console.error(
+        "website/public/llms.txt is stale. Run `npm --prefix website run generate:llms`."
+      );
+      process.exit(1);
+    }
+    console.log("website/public/llms.txt is up to date.");
+    return;
+  }
+
   fs.writeFileSync(outputPath, output);
   console.log(`Generated ${outputPath}`);
   console.log(`Total docs: ${docInfo.size}`);
