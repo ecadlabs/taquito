@@ -21,6 +21,13 @@ import {
   InvalidInitParameter,
 } from '../../src/contract/errors';
 import { preapplyResultFrom } from './helper';
+import { localForger } from '@taquito/local-forging';
+import vectors from '../prepare/detached-signing-vectors';
+import {
+  FeeLimitExceededError,
+  InvalidFeeLimitError,
+  InvalidEstimateValueError,
+} from '../../src/operations/errors';
 import { OpKind, ParamsWithKind, TransferTicketParams } from '../../src/operations/types';
 import { NoopParser } from '../../src/taquito';
 import { OperationBatch } from '../../src/batch/rpc-batch-provider';
@@ -32,6 +39,7 @@ import { HttpResponseError, STATUS_CODE } from '@taquito/http-utils';
  */
 describe('RpcContractProvider test', () => {
   let rpcContractProvider: RpcContractProvider;
+  let context: Context;
   let mockRpcClient: {
     getScript: ReturnType<typeof vi.fn>;
     getStorage: ReturnType<typeof vi.fn>;
@@ -234,7 +242,7 @@ describe('RpcContractProvider test', () => {
     const estimateReveal = new Estimate(1000000, 0, 64, 250);
     mockEstimate.reveal.mockResolvedValue(estimateReveal);
 
-    const context = new Context(mockRpcClient as any, mockSigner as any);
+    context = new Context(mockRpcClient as any, mockSigner as any);
     context.forger = mockForger;
     context.readProvider = mockReadProvider as any;
     rpcContractProvider = new RpcContractProvider(
@@ -840,6 +848,152 @@ describe('RpcContractProvider test', () => {
       expect(firstCallContents[0].counter).toEqual('1');
       expect(secondCallContents[0].counter).toEqual('5');
       expect(mockRpcClient.injectOperation).toHaveBeenCalledWith('test-signed-2');
+    });
+
+    describe('maxFeeMutez', () => {
+      const vector = vectors.vectors[0];
+      const params = {
+        to: 'tz1VSUr8wwNhLAzempoch5d6hLRiTh8Cjcjb',
+        amount: 1,
+        mutez: true,
+        fee: 1000,
+        gasLimit: 1040,
+        storageLimit: 0,
+      };
+
+      beforeEach(() => {
+        mockReadProvider.getBlockHash.mockResolvedValue(vector.operation.branch);
+        mockReadProvider.isAccountRevealed.mockResolvedValue(true);
+        mockReadProvider.getCounter.mockResolvedValue('0');
+        mockSigner.publicKeyHash.mockResolvedValue(vector.pkh);
+        context.setPartialConfig({ maxFeeMutez: 1000 });
+        context.forger = localForger;
+      });
+
+      it('accepts the exact limit and refuses an explicit fee above it', async () => {
+        await expect(rpcContractProvider.transfer({ ...params, fee: 1001 })).rejects.toBeInstanceOf(
+          FeeLimitExceededError
+        );
+        expect(mockSigner.sign).not.toHaveBeenCalled();
+        await rpcContractProvider.transfer(params);
+        expect(mockSigner.sign).toHaveBeenCalledWith(vector.unsignedBytes, new Uint8Array([3]));
+        expect(mockRpcClient.injectOperation).toHaveBeenCalledTimes(1);
+      });
+
+      it.each([NaN, -1, Infinity, 1.5, Number.MAX_SAFE_INTEGER + 1])(
+        'rejects a limit of %s',
+        async (maxFeeMutez) => {
+          context.setPartialConfig({ maxFeeMutez });
+          await expect(rpcContractProvider.transfer(params)).rejects.toBeInstanceOf(
+            InvalidFeeLimitError
+          );
+          expect(mockSigner.sign).not.toHaveBeenCalled();
+        }
+      );
+
+      it('checks every fee in the forged bytes even when the request shows a lower fee', async () => {
+        context.setPartialConfig({ maxFeeMutez: Number.MAX_SAFE_INTEGER });
+        const tx = vector.operation.contents[0];
+        context.forger = mockForger;
+        mockForger.forge.mockResolvedValue(
+          await localForger.forge({
+            branch: vector.operation.branch,
+            contents: [tx, { ...tx, counter: '2', fee: '9007199254740993' }],
+          })
+        );
+        await expect(rpcContractProvider.transfer(params)).rejects.toMatchObject({
+          name: 'FeeLimitExceededError',
+          fee: '9007199254740993',
+        });
+        expect(mockSigner.sign).not.toHaveBeenCalled();
+        expect(mockRpcClient.preapplyOperations).not.toHaveBeenCalled();
+      });
+
+      it('refuses to sign bytes it cannot decode', async () => {
+        context.forger = mockForger;
+        mockForger.forge.mockResolvedValue('abcd');
+        await expect(rpcContractProvider.transfer(params)).rejects.toThrow();
+        expect(mockSigner.sign).not.toHaveBeenCalled();
+      });
+
+      it('checks new bytes before signing a counter retry', async () => {
+        context.forger = mockForger;
+        mockForger.forge.mockResolvedValueOnce(vector.unsignedBytes).mockResolvedValueOnce(
+          await localForger.forge({
+            branch: vector.operation.branch,
+            contents: [{ ...vector.operation.contents[0], counter: '5', fee: '1001' }],
+          })
+        );
+        mockRpcClient.preapplyOperations.mockRejectedValueOnce(
+          new HttpResponseError(
+            'Counter error',
+            STATUS_CODE.INTERNAL_SERVER_ERROR,
+            'Internal Server Error',
+            JSON.stringify([
+              {
+                id: 'proto.contract.counter_in_the_past',
+                contract: vector.pkh,
+                expected: '5',
+                found: '1',
+              },
+            ]),
+            'http://example.test/preapply'
+          )
+        );
+        await expect(rpcContractProvider.transfer(params)).rejects.toBeInstanceOf(
+          FeeLimitExceededError
+        );
+        expect(mockSigner.sign).toHaveBeenCalledTimes(1);
+        expect(mockSigner.sign).toHaveBeenCalledWith(vector.unsignedBytes, new Uint8Array([3]));
+        expect(mockRpcClient.injectOperation).not.toHaveBeenCalled();
+      });
+
+      it.each(['', '-1', '1.5', 'NaN', ' 12', '1e2'])(
+        'rejects an invalid prepared fee %j',
+        async (fee) => {
+          context.forger = mockForger;
+          mockForger.forge.mockResolvedValue(vector.unsignedBytes);
+          await expect(
+            context.prepare.toPreapply({
+              opOb: {
+                ...vector.operation,
+                protocol: vector.protocol,
+                contents: [{ ...vector.operation.contents[0], fee }],
+              },
+              counter: 0,
+            })
+          ).rejects.toBeInstanceOf(InvalidEstimateValueError);
+          expect(mockSigner.sign).not.toHaveBeenCalled();
+        }
+      );
+
+      it('checks bytes returned for a fee-free request and allows a genuine failing noop', async () => {
+        context.setPartialConfig({ maxFeeMutez: 0 });
+        const request = { arbitrary: '00', basedOnBlock: 'head' } as const;
+        context.forger = mockForger;
+        mockForger.forge.mockResolvedValue(vector.unsignedBytes);
+        await expect(rpcContractProvider.failingNoop(request)).rejects.toBeInstanceOf(
+          FeeLimitExceededError
+        );
+        expect(mockSigner.sign).not.toHaveBeenCalled();
+        context.forger = localForger;
+        await rpcContractProvider.failingNoop(request);
+        expect(mockSigner.sign).toHaveBeenCalledTimes(1);
+      });
+
+      it('checks operation bytes before the default wallet or preparation provider signs', async () => {
+        context.setPartialConfig({ maxFeeMutez: 0 });
+        await expect(
+          context.walletProvider.sign(vector.unsignedBytes, new Uint8Array([3]))
+        ).rejects.toBeInstanceOf(FeeLimitExceededError);
+        await expect(
+          context.prepare.toPreapply({
+            opOb: { ...vector.operation, protocol: vector.protocol },
+            counter: 0,
+          })
+        ).rejects.toBeInstanceOf(FeeLimitExceededError);
+        expect(mockSigner.sign).not.toHaveBeenCalled();
+      });
     });
 
     it('should clear cached head reads after a successful injection', async () => {
