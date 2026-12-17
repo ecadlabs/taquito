@@ -1,28 +1,28 @@
 ---
 import MarkdownLayout from '../../layouts/MarkdownLayout.astro';
 import { getCollection, render } from 'astro:content';
+import { DEFAULT_VERSION } from '../api/search/[version].json.ts';
 
 export async function getStaticPaths() {
   const docs = await getCollection('docs');
-  
+  const toSlug = (id: string) => id.replace('src/content/docs/', '').replace(/\.mdx?$/, '');
+  const slugs = new Set(docs.map((doc) => toSlug(doc.id)));
+
   return docs.map((doc) => {
     // Extract the slug from the file path to preserve dots
     // doc.id is like "23.0.0/quick_start"
     // We want "23.0.0/quick_start"
-    const filePath = doc.id;
-    const slug = filePath
-      .replace('src/content/docs/', '')
-      .replace(/\.mdx?$/, '');
-    
+    const slug = toSlug(doc.id);
+    const page = slug.split('/').slice(1).join('/');
 
     return {
       params: { slug },
-      props: { doc },
+      props: { doc, hasStablePage: slugs.has(`${DEFAULT_VERSION}/${page}`) },
     };
   });
 }
 
-const { doc } = Astro.props;
+const { doc, hasStablePage } = Astro.props;
 const { Content, remarkPluginFrontmatter } = await render(doc);
 const title = doc.data.title || 'Taquito Documentation';
 
@@ -43,6 +43,7 @@ const version = slug.split('/')[0];
   currentSlug={slug}
   author={doc.data.author}
   hasMermaid={remarkPluginFrontmatter.hasMermaid === true}
+  hasStablePage={hasStablePage}
 >
   <Content />
 </MarkdownLayout>

@@ -6,7 +6,7 @@ description: How a Beacon dApp pairs with a wallet over Matrix relays, how messa
 
 `BeaconWallet` hides how it reaches a wallet. Most of the time that is what you want. When a connection hangs, a pairing fails on a phone, or you need to know what a relay operator can see, it helps to know what happens underneath. This page describes that for the Beacon SDK that Taquito ships, `@ecadlabs/beacon-*` from [ecadlabs/beacon-sdk-taquito-patches](https://github.com/ecadlabs/beacon-sdk-taquito-patches). It follows Beacon `4.9.0-ecad`, the version that `@taquito/beacon-wallet` 25.2.0 uses.
 
-It replaces the old [p2p-direct flow page](https://docs.walletbeacon.io/advanced/flows/p2p-direct/) from the archived AirGap Beacon docs. That page shows two keys being swapped and leaves out the relay, the room, the pairing message and the acknowledgement.
+It replaces the p2p-direct flow page from the AirGap Beacon docs, which are offline. That page showed two keys being swapped and left out the relay, the room, the pairing message and the acknowledgement.
 
 The normative protocol is [TZIP-10](https://gitlab.com/tezos/tzip/-/blob/master/proposals/tzip-10/tzip-10.md). Where this page and the SDK disagree, the SDK source is what runs.
 
@@ -138,7 +138,7 @@ Since November 2026 the SDK also checks every message after pairing: the `sender
 
 The default relays are `beacon-node-1.octez.io` to `beacon-node-8.octez.io`. You can add or replace relays with the `matrixNodes` option.
 
-On the next connect, the dApp tries the cached relay first. If login fails, it tries other relays. After it has tried them all, it fails with `Could not connect to any beacon nodes`.
+On the next connect, the dApp tries the cached relay first. If login fails, it drops that relay and probes again, then logs in to the first relay that answers. That can be the same relay. After repeated failures it stops with `Could not connect to any beacon nodes`.
 
 A relay is a Synapse home server with the Beacon login module. The reference setup, [airgap-it/beacon-node](https://github.com/airgap-it/beacon-node), is archived. Running your own relay is possible, but nobody supports it.
 
@@ -166,7 +166,7 @@ The dApp receives messages by long-polling the relay's `/sync` endpoint with a 3
 
 | What the user sees | Cause | What to do |
 |---|---|---|
-| `Could not connect to any beacon nodes` | every relay failed to log in | check the network; with `matrixNodes`, check that your relays answer `/_synapse/client/beacon/info` |
+| `Could not connect to any beacon nodes` | repeated relay logins failed | check the network; with `matrixNodes`, check that your relays answer `/_synapse/client/beacon/info` |
 | `No server responded` | no configured relay answered successfully | check the network or a firewall that blocks `*.octez.io` |
 | The QR code stops working after the phone switched apps | the browser reloaded the page during pairing, and pairing ids are kept in memory | show a new QR code or deep link |
 | `No one joined after 201 tries.` | the other side never joined the room, after about two and a half minutes | pair again; check that both sides reach their relays |
