@@ -18,9 +18,11 @@ interface Props {
   author?: string | string[];
   /** Set by the docs page when the build found a Mermaid fence (see rehype-mermaid.mjs). */
   hasMermaid?: boolean;
+  /** False when the stable version has no page with this slug. */
+  hasStablePage?: boolean;
 }
 
-const { title, description, version, currentSlug, author, hasMermaid = false } = Astro.props;
+const { title, description, version, currentSlug, author, hasMermaid = false, hasStablePage = true } = Astro.props;
 
 const formatAuthors = (author: string | string[] | undefined): string | null => {
   if (!author) return null;
@@ -35,15 +37,15 @@ const isDocsPage = Astro.url.pathname.startsWith('/docs');
 const isOldVersion = isDocsPage && version && version !== DEFAULT_VERSION && version !== 'next';
 const isNextVersion = isDocsPage && version === 'next';
 const pageSlug = currentSlug?.split('/').slice(1).join('/') || 'quick_start';
-const stableVersionUrl = `/docs/${DEFAULT_VERSION}/${pageSlug}`;
+const stableVersionUrl = `/docs/${DEFAULT_VERSION}/${hasStablePage ? pageSlug : 'quick_start'}`;
 
 const pageTitle = title ? `${title} | Taquito` : 'Taquito Documentation';
 const pageDescription = description || `${title || 'Documentation'} - Learn how to use Taquito, a TypeScript library for Tezos blockchain development.`;
 const canonicalURL = new URL(Astro.url.pathname, Astro.site);
 const ogImageURL = new URL('/og-image.png', Astro.site);
 
-// For old versions, point canonical to the latest stable version
-const canonicalHref = isOldVersion ? new URL(stableVersionUrl, Astro.site) : canonicalURL;
+// For old versions, point canonical to the same page in the latest stable version, if it has one
+const canonicalHref = isOldVersion && hasStablePage ? new URL(stableVersionUrl, Astro.site) : canonicalURL;
 
 // JSON-LD structured data for documentation articles
 const authors = author ? (Array.isArray(author) ? author : [author]) : [];
