@@ -505,7 +505,7 @@ const shadownetEphemeral: Config = defaultConfig({
   // goes stale on every migration. Tests that care about the running protocol
   // (e.g. gas estimation) read it live from the RPC via resolveProtocol(); keep
   // this roughly current for operation building.
-  protocol: Protocols.PsUshuai9,
+  protocol: Protocols.PtUSHuaiA,
   defaultRpc: 'https://rpc.shadownet.teztnets.com',
   knownContracts: knownContractsShadownet,
   signerConfig: defaultEphemeralConfig('shadownet'),

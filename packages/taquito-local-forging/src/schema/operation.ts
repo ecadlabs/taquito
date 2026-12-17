@@ -68,21 +68,18 @@ export const BallotSchema = {
 
 export const AttestationSchema = {
   slot: CODEC.INT16,
-  level: CODEC.INT32,
-  round: CODEC.INT32,
+  level: CODEC.NON_NEGATIVE_INT32,
+  round: CODEC.NON_NEGATIVE_INT32,
   block_payload_hash: CODEC.BLOCK_PAYLOAD_HASH,
 };
 
 export const AttestationWithDalSchema = {
-  slot: CODEC.INT16,
-  level: CODEC.INT32,
-  round: CODEC.INT32,
-  block_payload_hash: CODEC.BLOCK_PAYLOAD_HASH,
+  ...AttestationSchema,
   dal_attestation: CODEC.ZARITH,
 };
 
 export const SeedNonceRevelationSchema = {
-  level: CODEC.INT32,
+  level: CODEC.NON_NEGATIVE_INT32,
   nonce: CODEC.RAW,
 };
 
