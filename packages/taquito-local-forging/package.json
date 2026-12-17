@@ -59,8 +59,7 @@
   "dependencies": {
     "@taquito/core": "^25.2.0",
     "@taquito/rpc": "^25.2.0",
-    "@taquito/utils": "^25.2.0",
-    "bignumber.js": "^10.0.2"
+    "@taquito/utils": "^25.2.0"
   },
   "devDependencies": {
     "@rollup/plugin-json": "^6.1.0",

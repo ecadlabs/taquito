@@ -33,6 +33,23 @@ export interface TaquitoProvider<T, K extends Array<any>> {
 export interface ConfigConfirmation {
   confirmationPollingTimeoutSecond: number;
   defaultConfirmationCount: number;
+  /**
+   * Maximum fee per operation in mutez. Leave unset to disable the check.
+   * Use a nonnegative safe integer or Taquito throws `InvalidFeeLimitError`.
+   *
+   * Before the configured signer signs an operation, Taquito decodes the unsigned
+   * bytes locally and checks each fee, including on counter retries. A fee above
+   * the limit throws `FeeLimitExceededError`. If decoding fails, Taquito refuses
+   * to sign. This includes `prepare.toPreapply` and the default wallet provider.
+   * The limit excludes storage burn, detached signatures and external wallets.
+   *
+   * @example
+   * ```typescript
+   * // Refuse to sign any operation whose fee is above 0.1 tez.
+   * Tezos.setProvider({ config: { maxFeeMutez: 100000 } });
+   * ```
+   */
+  maxFeeMutez?: number;
 }
 
 export const defaultConfigConfirmation: ConfigConfirmation = {
