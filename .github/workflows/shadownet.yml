@@ -27,3 +27,8 @@ jobs:
       - if: always()
         id: integration-tests-shadownet
         run: npm -w integration-tests run test:shadownet -- --maxWorkers=4 --exclude='**/sapling/**' --exclude='**/ledger/**'
+        env:
+          # Public Shadownet nodes return 503s for minutes at a time. Seven retries with
+          # doubling delays from 1 s wait about two minutes before a read fails.
+          TAQUITO_HTTP_RETRY_COUNT: '7'
+          TAQUITO_HTTP_RETRY_BASE_MS: '1000'

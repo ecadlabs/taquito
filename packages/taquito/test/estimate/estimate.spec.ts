@@ -71,4 +71,43 @@ describe('Estimate', () => {
       })
     ).toEqual(DEFAULT_FEE_PARAMS);
   });
+
+  it.each(['', ' ', '+1', '1e3', '1.2', -1, 0.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])(
+    'rejects malformed fee component %j and preserves other fields',
+    (value) => {
+      expect(
+        feeParamsFromMempoolFilter({
+          minimal_fees: value,
+          minimal_nanotez_per_gas_unit: [value, 1],
+          minimal_nanotez_per_byte: [500, '2'],
+        })
+      ).toEqual({ minimalFeeMutez: 100, feePerGasMutez: 0.1, feePerByteMutez: 0.25 });
+    }
+  );
+
+  it('rejects two negative components even when the ratio is positive', () => {
+    expect(
+      feeParamsFromMempoolFilter({
+        minimal_nanotez_per_gas_unit: ['-4000', '-1'],
+        minimal_nanotez_per_byte: [0, -2],
+      })
+    ).toEqual(DEFAULT_FEE_PARAMS);
+  });
+
+  it('Falls back to L1 defaults for negative mempool/filter values and keeps zero', () => {
+    expect(
+      feeParamsFromMempoolFilter({
+        minimal_fees: '-50',
+        minimal_nanotez_per_gas_unit: ['-100', '1'],
+        minimal_nanotez_per_byte: ['1000', '-1'],
+      })
+    ).toEqual(DEFAULT_FEE_PARAMS);
+    expect(
+      feeParamsFromMempoolFilter({
+        minimal_fees: '0',
+        minimal_nanotez_per_gas_unit: ['0', '1'],
+        minimal_nanotez_per_byte: ['0', '1'],
+      })
+    ).toEqual({ minimalFeeMutez: 0, feePerGasMutez: 0, feePerByteMutez: 0 });
+  });
 });

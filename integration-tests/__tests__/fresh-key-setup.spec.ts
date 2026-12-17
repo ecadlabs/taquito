@@ -84,6 +84,9 @@ describe('fresh-key setup with local HTTP fixtures', () => {
     vi.stubEnv('TAQUITO_FRESH_KEY_RETRY_MS', '0');
     vi.stubEnv('TAQUITO_ITEST_DIAGNOSTICS', 'true');
     vi.stubEnv('RPC_CACHE_MILLISECONDS', '0');
+    // CI raises the HTTP retry budget for live nodes; these fixtures count requests at the default.
+    vi.stubEnv('TAQUITO_HTTP_RETRY_COUNT', '1');
+    vi.stubEnv('TAQUITO_HTTP_RETRY_BASE_MS', '100');
     for (const flag of [
       'RUN_WITH_SECRET_KEY',
       'RUN_SHADOWNET_WITH_SECRET_KEY',

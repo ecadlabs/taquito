@@ -32,7 +32,9 @@ Tezos.setProvider({ signer: await InMemorySigner.fromSecretKey('your_private_key
 >[!NOTE]
 > The operation will be signed automatically using the signer (no prompt)
 
-The `fromSecretKey` method takes a secret that is base58 encoded as a parameter. Here are three examples with unencrypted private keys:
+The `fromSecretKey` method takes a secret that is base58 encoded as a parameter. For a 64-byte Ed25519 `edsk`, the first 32 bytes contain the seed and the last 32 bytes contain the public key. `InMemorySigner` derives the public key from the seed and throws `InvalidKeyError` if the two public keys differ. If import fails, check the original key export before signing. This check also applies when you use `InMemorySigner.fromSecretKey`.
+
+Here are three examples with unencrypted private keys:
 
 ```js live
 try {
