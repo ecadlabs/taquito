@@ -2,7 +2,7 @@ import { InvalidCurveError, InvalidMnemonicError, ToBeImplemented } from '../src
 import { InMemorySigner } from '../src/taquito-signer';
 import { InvalidDerivationPathError, InvalidKeyError, InvalidPassphraseError } from '@taquito/core';
 import { runInNewContext } from 'node:vm';
-import { b58Encode, PrefixV2 } from '@taquito/utils';
+import { b58Encode, PrefixV2, verifySignature } from '@taquito/utils';
 
 const serialize = (value: unknown): string => {
   try {
@@ -337,6 +337,18 @@ describe('inmemory-signer', () => {
     expect((await signer.provePossession())?.prefixSig).toEqual(
       'BLsigAp94rBWCJU7yM7X5F4zSw15AKkW1JZ5dwkqa2Xjdo1y4jhcQKVf6Sh7GFV261MUEx3WbfStUkP83tmKRpAucD4NEo1bLCB3s1TM4ByDUYZ1vUV5qsAWFLagvbnHfn61DnouoxmTij'
     );
+  });
+
+  it('Tz4 sig is a decodable BLsig, like prefixSig and the remote signer', async () => {
+    const signer = new InMemorySigner('BLsk2zk6pBGysG9BJn4u3XNtFnJQ1wpUYz6sQMTZQdfxQaiBWkqLyh');
+    const publicKey = await signer.publicKey();
+    const signed = await signer.sign(`03${'11'.repeat(32)}`);
+    // Octez has no generic `sig` encoding for 96-byte BLS signatures.
+    expect(signed.sig).toBe(signed.prefixSig);
+    expect(verifySignature(signed.bytes, publicKey, signed.sig)).toBe(true);
+
+    const proof = await signer.provePossession();
+    expect(proof.sig).toBe(proof.prefixSig);
   });
 
   it('Should instantiate tz1 from mnemonic from in memory signer', async () => {

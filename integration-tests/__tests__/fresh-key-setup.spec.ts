@@ -9,7 +9,7 @@ const pkh = 'tz2RqxsYQyFuP9amsmrr25x9bUcBMWXGvjuD';
 describe('fresh-key setup with local HTTP fixtures', () => {
   let server: Server;
   let base: string;
-  let replies: Array<number | 'malformed' | 'invalid-key'>;
+  let replies: Array<number | 'malformed' | 'invalid-key' | 'proxy-500'>;
   let balance: string;
   let rpcStatus: number;
   let balanceReplies: Array<{ status: number; value?: unknown }>;
@@ -41,6 +41,10 @@ describe('fresh-key setup with local HTTP fixtures', () => {
           response.end(JSON.stringify({ pkh }));
         } else if (reply === 'invalid-key') {
           response.end(JSON.stringify({ secret_key: 'invalid-key', pkh }));
+        } else if (reply === 'proxy-500') {
+          response
+            .writeHead(500, { 'Content-Type': 'text/html' })
+            .end('<html><body><h1>500 Internal Server Error</h1></body></html>');
         } else if (reply !== 200) {
           response.writeHead(reply).end(JSON.stringify({ error: 'fixture service unavailable' }));
         } else {
@@ -144,6 +148,15 @@ describe('fresh-key setup with local HTTP fixtures', () => {
         expect(warn).toHaveBeenCalled();
       }
     );
+
+    it('does not request another key after a keygen HTTP 500 with its own error body', async () => {
+      replies = [500, 200];
+      const selected = await config();
+      await expect(
+        selected.setup({ preferFreshKey: true, minBalanceMutez: 5000000, maxAttempts: 3 })
+      ).rejects.toMatchObject({ name: 'HttpResponseError', status: 500 });
+      expect(keyRequests).toBe(1);
+    });
 
     it('waits for the configured delay before the next direct request', async () => {
       replies = [504, 200];
@@ -482,8 +495,8 @@ describe('fresh-key setup with local HTTP fixtures', () => {
       }
     );
 
-    it('retries transient non-protocol HTTP 500 from keygen within attempt budget', async () => {
-      replies = [500, 200];
+    it('retries a keygen HTTP 500 error page from a proxy within attempt budget', async () => {
+      replies = ['proxy-500', 200];
       const selected = await config();
       await selected.setup({ preferFreshKey: true, maxAttempts: 3 });
       expect(keyRequests).toBe(2);
