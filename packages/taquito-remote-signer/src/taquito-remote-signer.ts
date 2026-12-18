@@ -45,6 +45,8 @@ export interface RemoteSignerOptions {
 export { VERSION } from './version';
 
 export class RemoteSigner implements Signer {
+  private cachedPublicKey?: string;
+
   constructor(
     private pkh: string,
     private rootUrl: string,
@@ -73,12 +75,17 @@ export class RemoteSigner implements Signer {
   }
 
   async publicKey(): Promise<string> {
+    if (this.cachedPublicKey !== undefined) {
+      return this.cachedPublicKey;
+    }
     try {
       const { public_key } = await this.http.createRequest<PublicKeyResponse>({
         url: this.createURL(`/keys/${this.pkh}`),
         method: 'GET',
         headers: this.options.headers,
       });
+      await this.verifyPublicKey(public_key);
+      this.cachedPublicKey = public_key;
       return public_key;
     } catch (ex) {
       if (ex instanceof HttpResponseError) {
@@ -110,13 +117,15 @@ export class RemoteSigner implements Signer {
         watermarkedBytes
       );
 
-      const [decoded] = (() => {
+      const [decoded, prefix] = (() => {
         try {
           return b58DecodeAndCheckPrefix(signature, [
             PrefixV2.GenericSignature,
             PrefixV2.Secp256k1Signature,
             PrefixV2.Ed25519Signature,
             PrefixV2.P256Signature,
+            PrefixV2.BLS12_381Signature,
+            PrefixV2.MLDSA44Signature,
           ]);
         } catch (err: unknown) {
           if (err instanceof ParameterValidationError) {
@@ -128,17 +137,26 @@ export class RemoteSigner implements Signer {
       })();
 
       const pk = await this.publicKey();
-      await this.verifyPublicKey(pk);
       const signatureVerified = verifySignature(watermarkedBytes, pk, signature);
       if (!signatureVerified) {
         throw new SignatureVerificationError(watermarkedBytes, signature);
       }
 
+      const signaturePrefixHex =
+        prefix === PrefixV2.MLDSA44Signature
+          ? 'ff04'
+          : prefix === PrefixV2.BLS12_381Signature
+            ? 'ff03'
+            : '';
+
       return {
         bytes,
-        sig: b58Encode(decoded, PrefixV2.GenericSignature),
+        sig:
+          prefix === PrefixV2.MLDSA44Signature
+            ? signature
+            : b58Encode(decoded, PrefixV2.GenericSignature),
         prefixSig: signature,
-        sbytes: bytes + buf2hex(decoded),
+        sbytes: bytes + signaturePrefixHex + buf2hex(decoded),
       };
     } catch (ex) {
       if (ex instanceof HttpResponseError) {
