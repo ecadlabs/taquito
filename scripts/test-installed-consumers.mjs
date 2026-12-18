@@ -199,29 +199,28 @@ await fixture({ assert, load: (name) => import(name), mode: 'import' });
     { ext: 'mts', module: 'NodeNext', moduleResolution: 'NodeNext' },
     { ext: 'ts', module: 'preserve', moduleResolution: 'bundler' },
   ]) {
-    const generatedNames = [];
     for (const file of typeFixtures) {
       const name = file.replace(/\.ts$/, '.' + ext);
       writeFileSync(join(consumer, name), readFileSync(join(fixtures, file), 'utf8'));
-      generatedNames.push(name);
-    }
-    for (const types of [[], ['node']]) {
-      const config = `tsconfig.${ext}.${types.length ? 'node' : 'empty'}.json`;
-      writeFileSync(
-        join(consumer, config),
-        JSON.stringify({
-          compilerOptions: {
-            strict: true,
-            noEmit: true,
-            target: 'ES2022',
-            module,
-            moduleResolution,
-            types,
-          },
-          files: generatedNames,
-        })
-      );
-      tasks.push(() => runAsync(process.execPath, [tscBin, '--project', config]));
+      const fixtureBase = file.replace(/\.ts$/, '');
+      for (const types of [[], ['node']]) {
+        const config = `tsconfig.${fixtureBase}.${ext}.${types.length ? 'node' : 'empty'}.json`;
+        writeFileSync(
+          join(consumer, config),
+          JSON.stringify({
+            compilerOptions: {
+              strict: true,
+              noEmit: true,
+              target: 'ES2022',
+              module,
+              moduleResolution,
+              types,
+            },
+            files: [name],
+          })
+        );
+        tasks.push(() => runAsync(process.execPath, [tscBin, '--project', config]));
+      }
     }
   }
 
