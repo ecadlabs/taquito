@@ -15,7 +15,8 @@ function makeBlock(level: number, includesOperation = false): BlockResponse {
   return {
     ...blockResponse,
     hash: `block-${level}`,
-    header: { ...blockResponse.header, level },
+    // Each block extends the one before it, so the reorg checks see one branch.
+    header: { ...blockResponse.header, level, predecessor: `block-${level - 1}` },
     metadata: {
       protocol: blockResponse.protocol,
       next_protocol: blockResponse.protocol,
