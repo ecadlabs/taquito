@@ -3,6 +3,7 @@ import { HttpResponseError } from '@taquito/http-utils';
 import {
   DEFAULT_SHADOWNET_FALLBACK_RPCS,
   FailoverHttpBackend,
+  type FailoverSchedule,
   isTransientHttp500Body,
   resolveShadownetRpcFailoverUrls,
 } from '../failover-http-backend';
@@ -263,9 +264,9 @@ describe('FailoverHttpBackend timing with TAQUITO_HTTP_RETRY_COUNT=7', () => {
     );
   };
 
-  const request = async (path: string, method?: 'POST') => {
+  const request = async (path: string, method?: 'POST', schedule?: Partial<FailoverSchedule>) => {
     const { FailoverHttpBackend } = await import('../failover-http-backend');
-    const backend = new FailoverHttpBackend(endpoints[0], endpoints.slice(1));
+    const backend = new FailoverHttpBackend(endpoints[0], endpoints.slice(1), { schedule });
     const startedAt = Date.now();
     let outcome: { value?: unknown; error?: unknown } | undefined;
     backend.createRequest({ url: `${endpoints[0]}${path}`, method }, method && '"00"').then(
@@ -306,6 +307,25 @@ describe('FailoverHttpBackend timing with TAQUITO_HTTP_RETRY_COUNT=7', () => {
     for (const endpoint of endpoints) {
       expect((result.error as Error).message).toContain(`${endpoint} (HTTP 503)`);
     }
+  });
+
+  it('moves to the next endpoint at once when the primary answers 429', async () => {
+    serve((origin) => (origin === endpoints[0] ? 429 : 200));
+
+    const result = await request(header);
+
+    expect(result.value).toEqual({ level: 1 });
+    expect(calls).toEqual([endpoints[0], endpoints[1]]);
+  });
+
+  it('rejects with a clear error when the budget allows no attempt', async () => {
+    serve(() => 200);
+
+    const result = await request(header, undefined, { budgetMs: 0 });
+
+    expect(result.error).toBeInstanceOf(Error);
+    expect((result.error as Error).message).toMatch(/no attempt.*budgetMs is 0/);
+    expect(calls).toEqual([]);
   });
 
   it('stops after one pass when every endpoint answers 404 for a block hash', async () => {
