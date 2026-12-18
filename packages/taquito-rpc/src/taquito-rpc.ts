@@ -477,7 +477,9 @@ export class RpcClient implements RpcClientInterface {
   ): Promise<string> {
     this.validateAddress(address);
     const counter = await this.httpBackend.createRequest<string | undefined>({
-      url: this.createURL(`/chains/${this.chain}/blocks/${block}/context/contracts/${address}/counter`),
+      url: this.createURL(
+        `/chains/${this.chain}/blocks/${block}/context/contracts/${address}/counter`
+      ),
       method: 'GET',
     });
     return counter ?? '0';

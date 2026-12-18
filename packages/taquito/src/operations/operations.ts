@@ -180,11 +180,7 @@ export class Operation {
         typeof this.context.stream.subscribe === 'function'
           ? defer(() =>
               createObservableFromSubscription(this.context.stream.subscribe('head'))
-            ).pipe(
-              concatMap((hash) =>
-                this.fetchConfirmationBlock(hash as BlockIdentifier)
-              )
-            )
+            ).pipe(concatMap((hash) => this.fetchConfirmationBlock(hash as BlockIdentifier)))
           : defer(() =>
               createObservableFromSubscription(this.context.stream.subscribeBlock('head'))
             );

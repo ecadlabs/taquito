@@ -88,8 +88,16 @@ describe('Operation.confirmation', () => {
       chain_id: getBlock(block).chain_id,
     }));
     vi.spyOn(rpc, 'getBlockHeaderShell').mockImplementation(async ({ block } = {}) => {
-      const { level, proto, predecessor, timestamp, validation_pass, operations_hash, fitness, context } =
-        getBlock(block).header;
+      const {
+        level,
+        proto,
+        predecessor,
+        timestamp,
+        validation_pass,
+        operations_hash,
+        fitness,
+        context,
+      } = getBlock(block).header;
       return {
         level,
         proto,
@@ -232,9 +240,7 @@ describe('Operation.confirmation', () => {
 
   it('continues on a newer head after a superseded historical read fails', async () => {
     const historicalRead = `${blocks[2].hash}~1`;
-    const getSummary = context.readProvider.getBlockConfirmationSummary!.bind(
-      context.readProvider
-    );
+    const getSummary = context.readProvider.getBlockConfirmationSummary!.bind(context.readProvider);
     const reader = vi
       .spyOn(context.readProvider, 'getBlockConfirmationSummary')
       .mockImplementation(async (block) => {
@@ -420,9 +426,7 @@ describe('Operation.confirmation', () => {
     const confirmation = expect(operation.confirmation(1)).resolves.toBe(104);
     await vi.advanceTimersByTimeAsync(150);
 
-    const getSummary = context.readProvider.getBlockConfirmationSummary!.bind(
-      context.readProvider
-    );
+    const getSummary = context.readProvider.getBlockConfirmationSummary!.bind(context.readProvider);
     const ancestorReads: unknown[] = [];
     vi.spyOn(context.readProvider, 'getBlockConfirmationSummary').mockImplementation(
       async (block) => {
@@ -481,9 +485,7 @@ describe('Operation.confirmation', () => {
     void operation.confirmation(1).then(resolved, rejected);
     await vi.advanceTimersByTimeAsync(150);
 
-    const getSummary = context.readProvider.getBlockConfirmationSummary!.bind(
-      context.readProvider
-    );
+    const getSummary = context.readProvider.getBlockConfirmationSummary!.bind(context.readProvider);
     const ancestorReads: unknown[] = [];
     vi.spyOn(context.readProvider, 'getBlockConfirmationSummary').mockImplementation(
       async (block) => {

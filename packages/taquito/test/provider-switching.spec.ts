@@ -50,11 +50,7 @@ describe('RPC provider switching (#2845)', () => {
             {
               prim: 'code',
               args: [
-                [
-                  { prim: 'CDR' },
-                  { prim: 'NIL', args: [{ prim: 'operation' }] },
-                  { prim: 'PAIR' },
-                ],
+                [{ prim: 'CDR' }, { prim: 'NIL', args: [{ prim: 'operation' }] }, { prim: 'PAIR' }],
               ],
             },
           ],

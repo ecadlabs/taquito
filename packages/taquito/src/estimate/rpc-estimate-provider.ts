@@ -710,7 +710,7 @@ export class RPCEstimateProvider extends Provider implements EstimationProvider 
     if (rest.source && sourceValidation !== ValidationResult.VALID) {
       throw new InvalidAddressError(rest.source, sourceValidation);
     }
-        const preparedOperation = await this.prepare.transferTicket({
+    const preparedOperation = await this.prepare.transferTicket({
       fee,
       storageLimit,
       gasLimit,
@@ -769,7 +769,7 @@ export class RPCEstimateProvider extends Provider implements EstimationProvider 
    * @returns An array of Estimate objects. If a reveal operation is needed, the first element of the array is the Estimate for the reveal operation.
    */
   async batch(params: ParamsWithKind[]) {
-        const preparedOperations = await this.prepare.batch(params);
+    const preparedOperations = await this.prepare.batch(params);
     const protocolConstants = await this.getProtocolConstantsForEstimate(preparedOperations);
 
     const estimateProperties = await this.calculateEstimates(preparedOperations, protocolConstants);
@@ -899,7 +899,7 @@ export class RPCEstimateProvider extends Provider implements EstimationProvider 
     if (rest.amount <= 0) {
       throw new InvalidAmountError(rest.amount.toString());
     }
-        const preparedOperation = await this.prepare.increasePaidStorage({
+    const preparedOperation = await this.prepare.increasePaidStorage({
       fee,
       storageLimit,
       gasLimit,
@@ -936,7 +936,7 @@ export class RPCEstimateProvider extends Provider implements EstimationProvider 
         );
       }
     }
-        const preparedOperation = await this.prepare.updateConsensusKey(params);
+    const preparedOperation = await this.prepare.updateConsensusKey(params);
     const protocolConstants = await this.getProtocolConstantsForEstimate(preparedOperation);
 
     const estimateProperties = await this.calculateEstimates(preparedOperation, protocolConstants);
@@ -962,7 +962,7 @@ export class RPCEstimateProvider extends Provider implements EstimationProvider 
     if (!params.proof) {
       throw new InvalidProofError('Proof is required to set a bls account as companion key ');
     }
-        const preparedOperation = await this.prepare.updateCompanionKey(params);
+    const preparedOperation = await this.prepare.updateCompanionKey(params);
     const protocolConstants = await this.getProtocolConstantsForEstimate(preparedOperation);
 
     const estimateProperties = await this.calculateEstimates(preparedOperation, protocolConstants);
@@ -983,7 +983,7 @@ export class RPCEstimateProvider extends Provider implements EstimationProvider 
    * @param params SmartRollupAddMessages operation parameter
    */
   async smartRollupAddMessages(params: SmartRollupAddMessagesParams) {
-        const preparedOperation = await this.prepare.smartRollupAddMessages(params);
+    const preparedOperation = await this.prepare.smartRollupAddMessages(params);
     const protocolConstants = await this.getProtocolConstantsForEstimate(preparedOperation);
 
     const estimateProperties = await this.calculateEstimates(preparedOperation, protocolConstants);
@@ -1004,7 +1004,7 @@ export class RPCEstimateProvider extends Provider implements EstimationProvider 
    * @param params SmartRollupOriginate operation parameter
    */
   async smartRollupOriginate(params: SmartRollupOriginateParams) {
-        const preparedOperation = await this.prepare.smartRollupOriginate(params);
+    const preparedOperation = await this.prepare.smartRollupOriginate(params);
     const protocolConstants = await this.getProtocolConstantsForEstimate(preparedOperation);
 
     const estimateProperties = await this.calculateEstimates(preparedOperation, protocolConstants);
@@ -1025,7 +1025,7 @@ export class RPCEstimateProvider extends Provider implements EstimationProvider 
    * @param params SmartRollupExecuteOutboxMessage operation parameter
    */
   async smartRollupExecuteOutboxMessage(params: SmartRollupExecuteOutboxMessageParams) {
-        const preparedOperation = await this.prepare.smartRollupExecuteOutboxMessage(params);
+    const preparedOperation = await this.prepare.smartRollupExecuteOutboxMessage(params);
     const protocolConstants = await this.getProtocolConstantsForEstimate(preparedOperation);
 
     const estimateProperties = await this.calculateEstimates(preparedOperation, protocolConstants);
@@ -1045,7 +1045,7 @@ export class RPCEstimateProvider extends Provider implements EstimationProvider 
    * @param contractMethod ContractMethodObject for the contract call
    */
   async contractCall(contractMethod: ContractMethodObject<ContractProvider>) {
-        const preparedOperation = await this.prepare.contractCall(contractMethod);
+    const preparedOperation = await this.prepare.contractCall(contractMethod);
     const protocolConstants = await this.getProtocolConstantsForEstimate(preparedOperation);
 
     const estimateProperties = await this.calculateEstimates(preparedOperation, protocolConstants);

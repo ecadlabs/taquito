@@ -37,9 +37,7 @@ describe('Wire-byte RPC optimizations', () => {
     const getContract = vi.spyOn(rpc, 'getContract');
     const adapter = new RpcReadAdapter(rpc);
 
-    expect(await adapter.getScript('KT1RJ6PbjHpwc3M5rw5s2Nbmefwbuwbdxton', 'head')).toEqual(
-      script
-    );
+    expect(await adapter.getScript('KT1RJ6PbjHpwc3M5rw5s2Nbmefwbuwbdxton', 'head')).toEqual(script);
     expect(getScript).toHaveBeenCalledTimes(1);
     expect(getContract).not.toHaveBeenCalled();
 
@@ -74,9 +72,7 @@ describe('Wire-byte RPC optimizations', () => {
     expect(getHeader).not.toHaveBeenCalled();
 
     const legacyRpc = {
-      getBlockHeader: vi
-        .fn()
-        .mockResolvedValue({ level: 777, timestamp: '2026-01-01T00:00:00Z' }),
+      getBlockHeader: vi.fn().mockResolvedValue({ level: 777, timestamp: '2026-01-01T00:00:00Z' }),
     } as any;
     const legacyAdapter = new RpcReadAdapter(legacyRpc);
     expect(await legacyAdapter.getBlockLevel('head')).toBe(777);
@@ -162,7 +158,9 @@ describe('Wire-byte RPC optimizations', () => {
       fitness: [],
       context: 'Co',
     });
-    const getOpHashes = vi.spyOn(rpc, 'getOperationHashes').mockResolvedValue([[], [], [], ['oo1']]);
+    const getOpHashes = vi
+      .spyOn(rpc, 'getOperationHashes')
+      .mockResolvedValue([[], [], [], ['oo1']]);
 
     try {
       expect(await cache.getCounter('tz1VSUr8wwNhLAzempoch5d6hLRiTh8Cjcjb')).toBe('7');
@@ -178,9 +176,9 @@ describe('Wire-byte RPC optimizations', () => {
       expect(getOpHashes).toHaveBeenCalledTimes(1);
 
       const context = new Context(cache);
-      expect(await context.readProvider.getCounter('tz1VSUr8wwNhLAzempoch5d6hLRiTh8Cjcjb', 'head')).toBe(
-        '7'
-      );
+      expect(
+        await context.readProvider.getCounter('tz1VSUr8wwNhLAzempoch5d6hLRiTh8Cjcjb', 'head')
+      ).toBe('7');
       expect(getCounter).toHaveBeenCalledTimes(1);
     } finally {
       cache.deleteAllCachedData();
