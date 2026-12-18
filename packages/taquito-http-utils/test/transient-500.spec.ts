@@ -67,6 +67,10 @@ describe('isTransientHttp500Body', () => {
       ]),
     ],
     [
+      'protocol gas_exhausted omitting kind',
+      JSON.stringify([{ id: 'proto.025.gas_exhausted.operation' }]),
+    ],
+    [
       'async_injection_failed',
       JSON.stringify([{ kind: 'temporary', id: 'failure', msg: 'async_injection_failed' }]),
     ],

@@ -146,12 +146,14 @@ export function isTransientHttp500Body(body: string): boolean {
   }
 
   const isOctezErrorArray = parsed.every(
-    (entry): entry is { kind: string; id: string } =>
+    (entry): entry is { kind?: string; id: string } =>
       typeof entry === 'object' &&
       entry !== null &&
       !Array.isArray(entry) &&
-      typeof (entry as { kind?: unknown }).kind === 'string' &&
-      typeof (entry as { id?: unknown }).id === 'string'
+      typeof (entry as { id?: unknown }).id === 'string' &&
+      (entry as { id: string }).id.length > 0 &&
+      ((entry as { kind?: unknown }).kind === undefined ||
+        typeof (entry as { kind?: unknown }).kind === 'string')
   );
 
   if (!isOctezErrorArray) {
