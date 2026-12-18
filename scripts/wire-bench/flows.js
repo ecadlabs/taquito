@@ -100,7 +100,9 @@ const flows = {
     async run({ T, rpcUrl, fx, cache }) {
       const tezos = withSigner(T, makeToolkit(T, rpcUrl, { cache }), fx);
       const c = await tezos.contract.at(fx.fa2);
-      await tezos.estimate.contractCall(c.methodsObject.update_operators(updateOperator(fx, fx.operators[0])));
+      await tezos.estimate.contractCall(
+        c.methodsObject.update_operators(updateOperator(fx, fx.operators[0]))
+      );
     },
   },
   '3c-estimate-batch5': {
@@ -125,7 +127,9 @@ const flows = {
     async run({ T, rpcUrl, fx, cache }) {
       const tezos = withSigner(T, makeToolkit(T, rpcUrl, { cache }), fx);
       const c = await tezos.contract.at(fx.fa2);
-      return untilSigning(c.methodsObject.update_operators(updateOperator(fx, fx.operators[0])).send());
+      return untilSigning(
+        c.methodsObject.update_operators(updateOperator(fx, fx.operators[0])).send()
+      );
     },
   },
   '5a-wallet-confirm3': {
@@ -156,7 +160,10 @@ const flows = {
     async run({ T, rpcUrl, fx, cache }) {
       const tezos = makeToolkit(T, rpcUrl, { cache });
       tezos.addExtension(new T.tzip16.Tzip16Module());
-      const c = await tezos.contract.at(fx.fa2, T.taquito.compose(T.tzip12.tzip12, T.tzip16.tzip16));
+      const c = await tezos.contract.at(
+        fx.fa2,
+        T.taquito.compose(T.tzip12.tzip12, T.tzip16.tzip16)
+      );
       await c.tzip12().getTokenMetadata(0);
     },
   },
@@ -183,7 +190,9 @@ async function pendingOperation(rpcUrl) {
   const get = (p) => fetch(rpcUrl + p).then((r) => r.json());
   const managerOps = async () => {
     const { validated = [] } = await get('/chains/main/mempool/pending_operations?validated=true');
-    return validated.filter((o) => o.contents && o.contents[0] && o.contents[0].counter !== undefined);
+    return validated.filter(
+      (o) => o.contents && o.contents[0] && o.contents[0].counter !== undefined
+    );
   };
   // Operations that stay in the mempool across blocks (for example failing outbox executions)
   // may never be included. Wait for a new block and take a manager operation that arrived

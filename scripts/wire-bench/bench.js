@@ -22,17 +22,22 @@ const { Recorder, summarise } = require('./recorder');
 const { flows, defaults, pendingOperation } = require('./flows');
 
 function parseArgs(argv) {
-  const args = { root: path.resolve(__dirname, '..', '..'), rpc: 'https://rpc.shadownet.teztnets.com', runs: 5, cache: 'off' };
+  const args = {
+    root: path.resolve(__dirname, '..', '..'),
+    rpc: 'https://rpc.shadownet.teztnets.com',
+    runs: 5,
+    cache: 'off',
+  };
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i];
     const v = argv[i + 1];
-    if (k === '--root') (args.root = path.resolve(v)), i++;
-    else if (k === '--rpc') (args.rpc = v.replace(/\/$/, '')), i++;
-    else if (k === '--runs') (args.runs = Number(v)), i++;
-    else if (k === '--flows') (args.flows = v.split(',')), i++;
-    else if (k === '--cache') (args.cache = v), i++;
-    else if (k === '--out') (args.out = v), i++;
-    else if (k === '--label') (args.label = v), i++;
+    if (k === '--root') ((args.root = path.resolve(v)), i++);
+    else if (k === '--rpc') ((args.rpc = v.replace(/\/$/, '')), i++);
+    else if (k === '--runs') ((args.runs = Number(v)), i++);
+    else if (k === '--flows') ((args.flows = v.split(',')), i++);
+    else if (k === '--cache') ((args.cache = v), i++);
+    else if (k === '--out') ((args.out = v), i++);
+    else if (k === '--label') ((args.label = v), i++);
     else throw new Error(`unknown argument ${k}`);
   }
   return args;
@@ -49,7 +54,16 @@ function loadTaquito(root) {
   };
 }
 
-const CACHEABLE = new Set(['1-balance-delegate', '2-contract-read', '3a-estimate-transfer', '3b-estimate-call', '3c-estimate-batch5', '4a-transfer-to-sign', '4b-call-to-sign', '6-token-metadata']);
+const CACHEABLE = new Set([
+  '1-balance-delegate',
+  '2-contract-read',
+  '3a-estimate-transfer',
+  '3b-estimate-call',
+  '3c-estimate-batch5',
+  '4a-transfer-to-sign',
+  '4b-call-to-sign',
+  '6-token-metadata',
+]);
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
@@ -95,7 +109,14 @@ async function main() {
     }
   }
   recorder.close();
-  const out = { label: args.label, root: args.root, rpc: args.rpc, node: process.version, date: new Date().toISOString(), results };
+  const out = {
+    label: args.label,
+    root: args.root,
+    rpc: args.rpc,
+    node: process.version,
+    date: new Date().toISOString(),
+    results,
+  };
   if (args.out) fs.writeFileSync(args.out, JSON.stringify(out, null, 1));
   else process.stdout.write(JSON.stringify(out));
   // Polling subscriptions may keep timers alive.

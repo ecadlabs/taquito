@@ -30,7 +30,9 @@ function pathTemplate(path) {
     )
     .replace(/\/big_maps\/\d+/, '/big_maps/{id}')
     .replace(/\/sapling\/\d+/, '/sapling/{id}')
-    .replace(/\/operations\/\d+(\/\d+)?/, (_m, idx) => (idx ? '/operations/{i}/{j}' : '/operations/{i}'));
+    .replace(/\/operations\/\d+(\/\d+)?/, (_m, idx) =>
+      idx ? '/operations/{i}/{j}' : '/operations/{i}'
+    );
 }
 
 function headerBytes(headers) {
@@ -54,7 +56,8 @@ function headerValue(headers, name) {
   if (!headers) return undefined;
   if (Array.isArray(headers)) {
     for (let i = 0; i + 1 < headers.length; i += 2) {
-      if (headers[i].toString('latin1').toLowerCase() === name) return headers[i + 1].toString('latin1');
+      if (headers[i].toString('latin1').toLowerCase() === name)
+        return headers[i + 1].toString('latin1');
     }
     return undefined;
   }
@@ -147,7 +150,9 @@ class Recorder {
       if (!r) return;
       this.inflight.delete(request);
       r.end = performance.now() - this.t0;
-      r.respDecodedBytes = r.contentEncoding ? decodedLength(r.contentEncoding, r.chunks) : r.respWireBytes;
+      r.respDecodedBytes = r.contentEncoding
+        ? decodedLength(r.contentEncoding, r.chunks)
+        : r.respWireBytes;
       delete r.chunks;
       if (error) r.error = String(error && error.message ? error.message : error);
       this.records.push(r);
@@ -187,7 +192,10 @@ class Recorder {
     const out = this.records.sort((a, b) => a.start - b.start);
     this.records = [];
     const now = this.socketBytes();
-    this.lastSocket = { read: now.read - this.socketBase.read, written: now.written - this.socketBase.written };
+    this.lastSocket = {
+      read: now.read - this.socketBase.read,
+      written: now.written - this.socketBase.written,
+    };
     return out;
   }
 
@@ -207,7 +215,8 @@ function roundTrips(records) {
   for (let i = 0; i < records.length; i++) {
     let d = 1;
     for (let j = 0; j < i; j++) {
-      if (records[j].end !== undefined && records[j].end <= records[i].start) d = Math.max(d, depth[j] + 1);
+      if (records[j].end !== undefined && records[j].end <= records[i].start)
+        d = Math.max(d, depth[j] + 1);
     }
     depth.push(d);
     max = Math.max(max, d);

@@ -14,7 +14,8 @@ const median = (xs) => {
   const m = s.length >> 1;
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 };
-const fmt = (n) => (Math.abs(n) >= 10000 ? Math.round(n).toLocaleString('en-US') : String(Math.round(n)));
+const fmt = (n) =>
+  Math.abs(n) >= 10000 ? Math.round(n).toLocaleString('en-US') : String(Math.round(n));
 const pct = (a, b) => (a === 0 ? 'n/a' : `${(((b - a) / a) * 100).toFixed(1)}%`);
 
 function byFlow(data) {
@@ -34,14 +35,19 @@ function byFlow(data) {
       runs: runs.length,
       failed: runs.length - ok.length,
       requests: s((x) => x.requests),
-      requestsRange: [Math.min(...use.map((r) => r.summary.requests)), Math.max(...use.map((r) => r.summary.requests))],
+      requestsRange: [
+        Math.min(...use.map((r) => r.summary.requests)),
+        Math.max(...use.map((r) => r.summary.requests)),
+      ],
       roundTrips: s((x) => x.roundTrips),
       up: s((x) => x.bytesUp),
       down: s((x) => x.bytesDownWire),
       decoded: s((x) => x.bytesDownDecoded),
       total: s((x) => x.bytesTotal),
       socket: s((x) => (x.socketUp ?? 0) + (x.socketDown ?? 0)),
-      fullBlocks: median(use.map((r) => r.records.filter((q) => /\/blocks\/[^/]+$/.test(q.template)).length)),
+      fullBlocks: median(
+        use.map((r) => r.records.filter((q) => /\/blocks\/[^/]+$/.test(q.template)).length)
+      ),
       wall: median(walls),
       wallMin: Math.min(...walls),
       wallMax: Math.max(...walls),
@@ -84,7 +90,10 @@ function single(data, showEndpoints) {
   let total = 0;
   let socket = 0;
   for (const [k, f] of flows) {
-    if (!k.includes('[cache]')) (total += f.total), (socket += f.socket);
+    if (!k.includes('[cache]')) {
+      total += f.total;
+      socket += f.socket;
+    }
     lines.push(
       `| ${k} | ${f.runs} (${f.failed}) | ${f.requests}${f.requestsRange[0] !== f.requestsRange[1] ? ` (${f.requestsRange.join('-')})` : ''} | ${f.roundTrips} | ${fmt(f.up)} | ${fmt(f.down)} | ${fmt(f.total)} | ${fmt(f.socket)} | ${fmt(f.wall)} (${fmt(f.wallMin)}-${fmt(f.wallMax)}) |`
     );
@@ -93,8 +102,15 @@ function single(data, showEndpoints) {
   for (const [k, f] of flows) for (const e of new Set(f.errors)) lines.push(`\n${k} error: ${e}`);
   if (showEndpoints) {
     for (const k of flows.keys()) {
-      lines.push('', `#### ${k}`, '', '| endpoint | calls/run | up B/run | down B/run |', '|---|---|---|---|');
-      for (const e of endpoints(data, k)) lines.push(`| ${e.k} | ${e.count} | ${fmt(e.up)} | ${fmt(e.down)} |`);
+      lines.push(
+        '',
+        `#### ${k}`,
+        '',
+        '| endpoint | calls/run | up B/run | down B/run |',
+        '|---|---|---|---|'
+      );
+      for (const e of endpoints(data, k))
+        lines.push(`| ${e.k} | ${e.count} | ${fmt(e.up)} | ${fmt(e.down)} |`);
     }
   }
   return lines.join('\n');
@@ -121,12 +137,18 @@ function compare(files) {
       `| ${k} | ${col((x) => x.requests)} | ${col((x) => x.roundTrips)} | ${col((x) => x.fullBlocks)} | ${col((x) => fmt(x.total))} | ${cs.map((c) => (c ? pct(b.total, c.total) : '-')).join(', ')} | ${col((x) => fmt(x.socket))} | ${col((x) => `${fmt(x.wall)} (${fmt(x.wallMin)}-${fmt(x.wallMax)})`)} |`
     );
   }
-  lines.push(`| **suite** | | | | ${totals.map(fmt).join(' → ')} | ${totals.slice(1).map((t) => pct(totals[0], t)).join(', ')} | ${sockets.map(fmt).join(' → ')} | |`);
+  lines.push(
+    `| **suite** | | | | ${totals.map(fmt).join(' → ')} | ${totals
+      .slice(1)
+      .map((t) => pct(totals[0], t))
+      .join(', ')} | ${sockets.map(fmt).join(' → ')} | |`
+  );
   return lines.join('\n');
 }
 
 const args = process.argv.slice(2);
 const showEndpoints = args.includes('--endpoints');
 const files = args.filter((a) => !a.startsWith('--'));
-if (files.length === 1) console.log(single(JSON.parse(fs.readFileSync(files[0], 'utf8')), showEndpoints));
+if (files.length === 1)
+  console.log(single(JSON.parse(fs.readFileSync(files[0], 'utf8')), showEndpoints));
 else console.log(compare(files));
