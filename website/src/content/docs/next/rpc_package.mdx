@@ -17,6 +17,8 @@ HTTP 429 retries apply only to GET requests. GET requests and selected POST endp
 
 The default budget is one retry shared across rate limits, gateway errors and transport failures. In Node.js, set `TAQUITO_HTTP_RETRY_COUNT` to change the budget or to `0` to disable retries. Set `TAQUITO_HTTP_RETRY_BASE_MS` to change the base backoff delay, which defaults to 100 ms. Set both variables before importing Taquito. Aborting the request also cancels a retry wait.
 
+HTTP 500 is not retried by default, because Octez reports protocol and operation errors with that status. To retry HTTP 500 responses from a proxy or a briefly unavailable node, create the backend with `new HttpBackend(30000, { retryTransient500: true })` and pass it to `new RpcClient(url, 'main', httpBackend)`, or set `TAQUITO_HTTP_RETRY_TRANSIENT_500=true` in Node.js. Octez error arrays are retried only for a short list of node and storage errors such as `RPC_context.Not_found`; protocol errors and `/injection/operation` are never retried. The [`@taquito/http-utils` README](https://github.com/ecadlabs/taquito/tree/main/packages/taquito-http-utils#transient-http-500-retries-opt-in) lists the rule. With `TAQUITO_HTTP_TRACE=true`, each `request-retry` log record names its `reason`.
+
 ## Examples
 
 The `RpcClient` constructor takes the URL of the node you want to use and the chain ID.

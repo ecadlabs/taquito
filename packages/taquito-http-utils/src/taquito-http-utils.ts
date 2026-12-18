@@ -355,7 +355,8 @@ export interface HttpBackendOptions {
  * - `TAQUITO_HTTP_RETRY_COUNT` - max retries (default `1`)
  * - `TAQUITO_HTTP_RETRY_BASE_MS` - base delay in ms (default `100`)
  * - `TAQUITO_HTTP_RETRY_TRANSIENT_500` - retry transient non-protocol HTTP 500s when `true` or `1`
- * - `TAQUITO_HTTP_TRACE` - emit JSON request logs when `true` or `1`
+ * - `TAQUITO_HTTP_TRACE` - emit JSON request logs when `true` or `1`. Each `request-retry`
+ *   record has a `reason`: `rate-limit`, `gateway-error`, `transient-500` or `transport-error`.
  */
 export class HttpBackend {
   /**
@@ -532,6 +533,7 @@ export class HttpBackend {
               attempt: attempt + 1,
               maxAttempts: httpRetryCount + 1,
               retryDelayMs,
+              reason: 'rate-limit',
             }));
             await sleep(retryDelayMs, signal);
             continue;
@@ -590,6 +592,7 @@ export class HttpBackend {
               retryDelayMs,
               status: e.status,
               statusText: e.statusText,
+              reason: isRetriableStatus(e.status) ? 'gateway-error' : 'transient-500',
             }));
             await sleep(retryDelayMs, signal);
             continue;
@@ -629,6 +632,7 @@ export class HttpBackend {
             retryDelayMs,
             error: formatErrorCauseChain(e),
             transportKind: classified?.kind,
+            reason: 'transport-error',
           }));
           await sleep(retryDelayMs, signal);
           continue;
