@@ -187,6 +187,32 @@ interface SignerStateSnapshot {
   balanceAsNumber: number | null;
 }
 
+// Keygen is not an Octez node, so the Octez body rule alone would retry every keygen 500.
+// A JSON or plain-text body is keygen's own error and fails setup at once; an empty or HTML
+// body comes from a proxy, and an Octez error array is classified as for the RPC.
+const isTransientKeygen500Body = (body: string) => {
+  const trimmed = body.trim();
+  if (trimmed === '' || trimmed.startsWith('<')) {
+    return true;
+  }
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    return (
+      Array.isArray(parsed) &&
+      parsed.length > 0 &&
+      parsed.every(
+        (entry) =>
+          typeof entry === 'object' &&
+          entry !== null &&
+          typeof (entry as { id?: unknown }).id === 'string'
+      ) &&
+      isTransientHttp500Body(trimmed)
+    );
+  } catch {
+    return false;
+  }
+};
+
 const isTransientSignerStateError = (error: unknown) =>
   (error instanceof HttpResponseError &&
     ([502, 503, 504].includes(error.status) ||
@@ -612,14 +638,14 @@ const setupSignerWithFreshKey = async (
           stage: 'http-500-body',
           service: 'keygen',
           url: v2FreshKeyUrl,
-          transient: isTransientHttp500Body(error.body),
+          transient: isTransientKeygen500Body(error.body),
           bodyPreview: error.body.slice(0, 300),
         });
       }
       const isTransientKeygenStatus =
         error instanceof HttpResponseError &&
         ([502, 503, 504].includes(error.status) ||
-          (error.status === 500 && isTransientHttp500Body(error.body)));
+          (error.status === 500 && isTransientKeygen500Body(error.body)));
       if (!isTransientKeygenStatus || attempt === options.maxAttempts) {
         throw error;
       }
