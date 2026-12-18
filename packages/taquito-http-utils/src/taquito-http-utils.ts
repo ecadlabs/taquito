@@ -15,6 +15,10 @@ const isHttpTraceEnabled = () => {
   const trace = env?.TAQUITO_HTTP_TRACE;
   return (trace !== undefined && /^(1|true)$/i.test(trace)) || env?.RUNNER_DEBUG === '1';
 };
+const isRetryTransient500Enabled = () => {
+  const value = env?.TAQUITO_HTTP_RETRY_TRANSIENT_500;
+  return value !== undefined && /^(1|true)$/i.test(value);
+};
 const parsedHttpRetryCount = Number(env?.TAQUITO_HTTP_RETRY_COUNT ?? '1');
 const httpRetryCount =
   Number.isFinite(parsedHttpRetryCount) && parsedHttpRetryCount >= 0
@@ -94,6 +98,70 @@ const isRetriableStatus = (status: number) =>
   status === STATUS_CODE.BAD_GATEWAY ||
   status === STATUS_CODE.SERVICE_UNAVAILABLE ||
   status === STATUS_CODE.GATEWAY_TIMEOUT;
+
+const TRANSIENT_OCTEZ_500_ERROR_IDS = [
+  'store.missing_key',
+  'store.block_not_found',
+  'store.inconsistent_block_hash',
+  'RPC_context.Not_found',
+  'node.prevalidator.pending_operations_version_error',
+  'unix.error',
+  'exn.Lwt.Canceled',
+  'exn.Unix.Unix_error',
+];
+
+const isTransientOctezErrorId = (id: string) =>
+  TRANSIENT_OCTEZ_500_ERROR_IDS.some((suffix) => id === suffix || id.endsWith(`.${suffix}`));
+
+/**
+ * Classifies an HTTP 500 response body as transient infrastructure/node failure vs. a
+ * real Tezos protocol/operation error.
+ *
+ * Octez RPC reports protocol and operation errors as HTTP 500 with a JSON array of
+ * `{ kind, id }` objects. Non-JSON/HTML/empty proxy responses and a narrow allowlist of
+ * transient Octez node/storage errors (with `kind !== 'permanent'`) are treated as
+ * transient; all other Octez error arrays return `false` so protocol bugs are never masked.
+ *
+ * @example
+ * ```ts
+ * isTransientHttp500Body('<html>500 Internal Server Error</html>'); // true
+ * isTransientHttp500Body('[{"kind":"permanent","id":"proto.025.contract.balance_too_low"}]'); // false
+ * ```
+ */
+export function isTransientHttp500Body(body: string): boolean {
+  const trimmed = body.trim();
+  if (!trimmed) {
+    return true;
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return true;
+  }
+
+  if (!Array.isArray(parsed) || parsed.length === 0) {
+    return true;
+  }
+
+  const isOctezErrorArray = parsed.every(
+    (entry): entry is { kind: string; id: string } =>
+      typeof entry === 'object' &&
+      entry !== null &&
+      !Array.isArray(entry) &&
+      typeof (entry as { kind?: unknown }).kind === 'string' &&
+      typeof (entry as { id?: unknown }).id === 'string'
+  );
+
+  if (!isOctezErrorArray) {
+    return true;
+  }
+
+  return parsed.every(
+    (entry) => entry.kind !== 'permanent' && isTransientOctezErrorId(entry.id)
+  );
+}
 
 const computeRetryDelayMs = (attempt: number) => {
   const exponential = httpRetryBaseMs * Math.pow(2, attempt);
@@ -261,6 +329,17 @@ export interface HttpRequestOptions {
   headers?: { [key: string]: string };
 }
 
+/** Options for configuring {@link HttpBackend} behavior. */
+export interface HttpBackendOptions {
+  /**
+   * When `true`, retry HTTP 500 responses on allowlisted read/simulation requests (never
+   * `/injection/operation`) when {@link isTransientHttp500Body} classifies the body as a
+   * transient proxy/node error rather than a Tezos protocol error. Defaults to
+   * `TAQUITO_HTTP_RETRY_TRANSIENT_500` (`false` when unset).
+   */
+  retryTransient500?: boolean;
+}
+
 /**
  * HTTP client used by Taquito to communicate with Tezos RPC nodes.
  *
@@ -273,13 +352,18 @@ export interface HttpRequestOptions {
  *
  * - `TAQUITO_HTTP_RETRY_COUNT` - max retries (default `1`)
  * - `TAQUITO_HTTP_RETRY_BASE_MS` - base delay in ms (default `100`)
+ * - `TAQUITO_HTTP_RETRY_TRANSIENT_500` - retry transient non-protocol HTTP 500s when `true` or `1`
  * - `TAQUITO_HTTP_TRACE` - emit JSON request logs when `true` or `1`
  */
 export class HttpBackend {
   /**
    * @param timeout - Default per-attempt request timeout in milliseconds (default `30000`).
+   * @param options - Optional retry behavior overrides.
    */
-  constructor(private timeout: number = 30000) {}
+  constructor(
+    private timeout: number = 30000,
+    private options?: HttpBackendOptions
+  ) {}
 
   /** Serialize an object into a URL query string (including the leading `?`). */
   protected serialize(obj?: ObjectType) {
@@ -482,9 +566,16 @@ export class HttpBackend {
         // classification so RPC body text containing strings like "connection reset" is not
         // misclassified as a transport error.
         if (e instanceof HttpResponseError) {
+          const retryTransient500 =
+            this.options?.retryTransient500 ?? isRetryTransient500Enabled();
+          const canRetryTransient500 =
+            retryTransient500 &&
+            e.status === STATUS_CODE.INTERNAL_SERVER_ERROR &&
+            !normalizeTraceUrl(urlWithQuery).endsWith('/injection/operation') &&
+            isTransientHttp500Body(e.body);
           if (
             attempt < httpRetryCount &&
-            isRetriableStatus(e.status) &&
+            (isRetriableStatus(e.status) || canRetryTransient500) &&
             isRetriableRequest(methodValue, urlWithQuery)
           ) {
             const retryDelayMs = computeRetryDelayMs(attempt);
