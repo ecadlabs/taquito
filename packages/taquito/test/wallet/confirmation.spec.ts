@@ -313,6 +313,59 @@ describe('Wallet confirmation', () => {
     expect(rpc.getOperationHashes).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { replacement: 'observed', events: ['100:0', '101:1', '101:1', '102:2'] },
+    { replacement: 'unobserved', events: ['100:0', '101:1', '102:2'] },
+  ])(
+    'finds the re-inclusion after a reorg replaces the inclusion block ($replacement replacement)',
+    async ({ replacement, events }) => {
+      // The reorg checks only follow predecessors that are valid block hashes.
+      const [hashP, hashA, hashB, hashC] = [
+        'BLockGenesisGenesisGenesisGenesisGenesisGeneskvg68z',
+        'BKiiym5cWWUEL6xzjK7FtMdP3RzHXYvGYGqmRLj5KvfhsCcaAQb',
+        'BKjAd6vPYydi8XwmF63kzwbF2jJPqDHqigsNhYb3V2GxjpbXB49',
+        'BKjcGSmAbSoBvxvXkrzG7XZ722cW8sfQu6tyykT1e7tDcNJvj9m',
+      ];
+      const chainBlock = (hash: string, level: number, predecessor: string, withOp = false) => {
+        const block = makeBlock(level, withOp);
+        return { ...block, hash, header: { ...block.header, predecessor } };
+      };
+      const before = chainBlock(hashP, 100, 'block-99');
+      const first = chainBlock(hashA, 101, hashP, true);
+      const second = chainBlock(hashB, 101, hashP, true);
+      const child = chainBlock(hashC, 102, hashB);
+      blocks = [before, first];
+      head = before;
+      const operation = await context.operationFactory.createTransactionOperation(operationHash);
+      const included: string[] = [];
+      operation['_includedInBlock'].subscribe((block) => included.push(block.hash));
+      const published: string[] = [];
+      const done = vi.fn();
+      operation.confirmationObservable(2).subscribe({
+        next: ({ block, currentConfirmation }) =>
+          published.push(`${block.header.level}:${currentConfirmation}`),
+        complete: done,
+      });
+
+      await vi.advanceTimersByTimeAsync(100);
+      head = first;
+      await vi.advanceTimersByTimeAsync(100);
+      blocks = [before, second, child];
+      if (replacement === 'observed') {
+        head = second;
+        await vi.advanceTimersByTimeAsync(100);
+      }
+      head = child;
+      await vi.advanceTimersByTimeAsync(100);
+
+      expect(done).toHaveBeenCalledOnce();
+      expect(published).toEqual(events);
+      expect(included).toEqual([hashA, hashB]);
+      // Heads before the first inclusion were read as summaries.
+      expect(rpc.getOperationHashes).toHaveBeenCalledWith({ block: hashP });
+    }
+  );
+
   it('finishes a slow historical read while newer heads keep arriving', async () => {
     interceptBlockReads(async (identifier) => {
       if (identifier === '101') {
