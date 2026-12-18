@@ -217,6 +217,31 @@ describe('Parallel .at() loading and contract definition cache', () => {
     expect(mockRpcB.getContract).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps a cached definition when the same RPC client reports another URL', async () => {
+    const mockRpc = createMockRpc('https://rpc-a.example');
+    const toolkit = new TezosToolkit(mockRpc as any);
+    await toolkit.contract.at(ADDRESS_1);
+
+    // A client that fails over between nodes can report the node it uses at the moment.
+    mockRpc.getRpcUrl.mockReturnValue('https://rpc-b.example');
+    await toolkit.contract.at(ADDRESS_1);
+
+    expect(mockRpc.getContract).toHaveBeenCalledTimes(1);
+    expect(mockRpc.getEntrypoints).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops cached definitions through TezosToolkit.clearContractCache()', async () => {
+    const mockRpc = createMockRpc();
+    const toolkit = new TezosToolkit(mockRpc as any);
+    const first = await toolkit.contract.at(ADDRESS_1);
+
+    toolkit.clearContractCache();
+    const second = await toolkit.wallet.at(ADDRESS_1);
+
+    expect(mockRpc.getContract).toHaveBeenCalledTimes(2);
+    expect(second.schema).not.toBe(first.schema);
+  });
+
   it('supports opting out via config.cacheContractDefinitions = false', async () => {
     const mockRpc = createMockRpc();
     const toolkit = new TezosToolkit(mockRpc as any);
