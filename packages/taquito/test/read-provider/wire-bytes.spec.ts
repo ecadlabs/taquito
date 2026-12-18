@@ -1,0 +1,187 @@
+import { RpcClient, RpcClientCache } from '@taquito/rpc';
+import BigNumber from 'bignumber.js';
+import { Context } from '../../src/context';
+import { RpcReadAdapter } from '../../src/read-provider/rpc-read-adapter';
+
+describe('Wire-byte RPC optimizations', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('uses dedicated /counter endpoint in RpcReadAdapter.getCounter with fallback to getContract', async () => {
+    const rpc = new RpcClient('http://unused.invalid');
+    const getCounter = vi.spyOn(rpc, 'getCounter').mockResolvedValue('42');
+    const getContract = vi.spyOn(rpc, 'getContract');
+    const adapter = new RpcReadAdapter(rpc);
+
+    expect(await adapter.getCounter('tz1VSUr8wwNhLAzempoch5d6hLRiTh8Cjcjb', 'head')).toBe('42');
+    expect(getCounter).toHaveBeenCalledWith('tz1VSUr8wwNhLAzempoch5d6hLRiTh8Cjcjb', {
+      block: 'head',
+    });
+    expect(getContract).not.toHaveBeenCalled();
+
+    const legacyRpc = {
+      getContract: vi.fn().mockResolvedValue({ counter: '99', balance: new BigNumber(0) }),
+    } as any;
+    const legacyAdapter = new RpcReadAdapter(legacyRpc);
+    expect(await legacyAdapter.getCounter('tz1VSUr8wwNhLAzempoch5d6hLRiTh8Cjcjb', 'head')).toBe(
+      '99'
+    );
+    expect(legacyRpc.getContract).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses dedicated /script endpoint in RpcReadAdapter.getScript with fallback to getContract', async () => {
+    const script = { code: [], storage: { prim: 'Unit' } };
+    const rpc = new RpcClient('http://unused.invalid');
+    const getScript = vi.spyOn(rpc, 'getScript').mockResolvedValue(script);
+    const getContract = vi.spyOn(rpc, 'getContract');
+    const adapter = new RpcReadAdapter(rpc);
+
+    expect(await adapter.getScript('KT1RJ6PbjHpwc3M5rw5s2Nbmefwbuwbdxton', 'head')).toEqual(script);
+    expect(getScript).toHaveBeenCalledTimes(1);
+    expect(getContract).not.toHaveBeenCalled();
+
+    const legacyRpc = {
+      getContract: vi.fn().mockResolvedValue({ script }),
+    } as any;
+    const legacyAdapter = new RpcReadAdapter(legacyRpc);
+    expect(await legacyAdapter.getScript('KT1RJ6PbjHpwc3M5rw5s2Nbmefwbuwbdxton', 'head')).toEqual(
+      script
+    );
+    expect(legacyRpc.getContract).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses /header/shell for getBlockLevel and getBlockTimestamp with fallback to getBlockHeader', async () => {
+    const rpc = new RpcClient('http://unused.invalid');
+    const getShell = vi.spyOn(rpc, 'getBlockHeaderShell').mockResolvedValue({
+      level: 12345,
+      proto: 24,
+      predecessor: 'BLockHashPredecessor1111111111111111111111111111111',
+      timestamp: '2026-12-17T00:00:00Z',
+      validation_pass: 4,
+      operations_hash: 'LLoa',
+      fitness: [],
+      context: 'Co',
+    });
+    const getHeader = vi.spyOn(rpc, 'getBlockHeader');
+    const adapter = new RpcReadAdapter(rpc);
+
+    expect(await adapter.getBlockLevel('head')).toBe(12345);
+    expect(await adapter.getBlockTimestamp('head')).toBe('2026-12-17T00:00:00Z');
+    expect(getShell).toHaveBeenCalledTimes(2);
+    expect(getHeader).not.toHaveBeenCalled();
+
+    const legacyRpc = {
+      getBlockHeader: vi.fn().mockResolvedValue({ level: 777, timestamp: '2026-01-01T00:00:00Z' }),
+    } as any;
+    const legacyAdapter = new RpcReadAdapter(legacyRpc);
+    expect(await legacyAdapter.getBlockLevel('head')).toBe(777);
+    expect(await legacyAdapter.getBlockTimestamp('head')).toBe('2026-01-01T00:00:00Z');
+  });
+
+  it('builds compact BlockConfirmationSummary without fetching full blocks and skips getBlockHash when block is already a hash', async () => {
+    const blockHash = 'BLockGenesisGenesisGenesisGenesisGenesisGeneskvg68z';
+    const predecessor = 'BLockGenesisGenesisGenesisGenesisGenesisd6f5afqo68z';
+    const rpc = new RpcClient('http://unused.invalid');
+    const getBlock = vi.spyOn(rpc, 'getBlock');
+    const getBlockHash = vi.spyOn(rpc, 'getBlockHash').mockResolvedValue(blockHash);
+    const getShell = vi.spyOn(rpc, 'getBlockHeaderShell').mockResolvedValue({
+      level: 500,
+      proto: 24,
+      predecessor,
+      timestamp: '2026-12-17T00:00:00Z',
+      validation_pass: 4,
+      operations_hash: 'LLoa',
+      fitness: [],
+      context: 'Co',
+    });
+    const getOpHashes = vi
+      .spyOn(rpc, 'getOperationHashes')
+      .mockResolvedValue([[], [], [], ['ooTestHash']]);
+
+    const adapter = new RpcReadAdapter(rpc);
+
+    const headSummary = await adapter.getBlockConfirmationSummary('head');
+    expect(headSummary).toEqual({
+      hash: blockHash,
+      header: { level: 500, predecessor },
+      operationHashes: [[], [], [], ['ooTestHash']],
+    });
+    expect(getBlockHash).toHaveBeenCalledTimes(1);
+    expect(getShell).toHaveBeenCalledWith({ block: blockHash });
+    expect(getOpHashes).toHaveBeenCalledWith({ block: blockHash });
+    expect(getBlock).not.toHaveBeenCalled();
+
+    const byHashSummary = await adapter.getBlockConfirmationSummary(blockHash);
+    expect(byHashSummary.hash).toBe(blockHash);
+    expect(getBlockHash).toHaveBeenCalledTimes(1);
+    expect(getBlock).not.toHaveBeenCalled();
+  });
+
+  it('falls back cleanly when RpcClientCache wraps a legacy RPC client without compact methods', async () => {
+    const legacyRpc = {
+      getRpcUrl: () => 'http://legacy.invalid',
+      getBlockHeader: vi.fn().mockResolvedValue({
+        level: 42,
+        proto: 24,
+        predecessor: 'BPrev',
+        timestamp: '2026-12-17T00:00:00Z',
+        validation_pass: 4,
+        operations_hash: 'LLo',
+        fitness: [],
+        context: 'Co',
+      }),
+      getBlock: vi.fn().mockResolvedValue({
+        operations: [[], [], [], [{ hash: 'ooLegacy' }]],
+      }),
+    } as any;
+    const cache = new RpcClientCache(legacyRpc);
+    try {
+      expect((await cache.getBlockHeaderShell()).level).toBe(42);
+      expect(await cache.getOperationHashes()).toEqual([[], [], [], ['ooLegacy']]);
+    } finally {
+      cache.deleteAllCachedData();
+    }
+  });
+
+  it('caches getCounter, getBlockHeaderShell, and getOperationHashes in RpcClientCache', async () => {
+    const rpc = new RpcClient('http://unused.invalid');
+    const cache = new RpcClientCache(rpc);
+    const getCounter = vi.spyOn(rpc, 'getCounter').mockResolvedValue('7');
+    const getShell = vi.spyOn(rpc, 'getBlockHeaderShell').mockResolvedValue({
+      level: 10,
+      proto: 24,
+      predecessor: 'BPredecessor',
+      timestamp: '2026-12-17T00:00:00Z',
+      validation_pass: 4,
+      operations_hash: 'LLo',
+      fitness: [],
+      context: 'Co',
+    });
+    const getOpHashes = vi
+      .spyOn(rpc, 'getOperationHashes')
+      .mockResolvedValue([[], [], [], ['oo1']]);
+
+    try {
+      expect(await cache.getCounter('tz1VSUr8wwNhLAzempoch5d6hLRiTh8Cjcjb')).toBe('7');
+      expect(await cache.getCounter('tz1VSUr8wwNhLAzempoch5d6hLRiTh8Cjcjb')).toBe('7');
+      expect(getCounter).toHaveBeenCalledTimes(1);
+
+      expect((await cache.getBlockHeaderShell()).level).toBe(10);
+      expect((await cache.getBlockHeaderShell()).level).toBe(10);
+      expect(getShell).toHaveBeenCalledTimes(1);
+
+      expect(await cache.getOperationHashes()).toEqual([[], [], [], ['oo1']]);
+      expect(await cache.getOperationHashes()).toEqual([[], [], [], ['oo1']]);
+      expect(getOpHashes).toHaveBeenCalledTimes(1);
+
+      const context = new Context(cache);
+      expect(
+        await context.readProvider.getCounter('tz1VSUr8wwNhLAzempoch5d6hLRiTh8Cjcjb', 'head')
+      ).toBe('7');
+      expect(getCounter).toHaveBeenCalledTimes(1);
+    } finally {
+      cache.deleteAllCachedData();
+    }
+  });
+});
