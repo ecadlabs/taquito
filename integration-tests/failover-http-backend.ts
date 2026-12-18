@@ -67,9 +67,7 @@ export function isTransientHttp500Body(body: string): boolean {
     return true;
   }
 
-  return parsed.every(
-    (entry) => entry.kind !== 'permanent' && isTransientOctezErrorId(entry.id)
-  );
+  return parsed.every((entry) => entry.kind !== 'permanent' && isTransientOctezErrorId(entry.id));
 }
 
 const stripTrailingSlash = (url: string) => url.replace(/\/+$/, '');
@@ -122,6 +120,9 @@ const isFailoverEligibleRequest = (method: string | undefined, url: string) => {
     path.endsWith('/helpers/scripts/pack_data')
   );
 };
+
+// Reads addressed by block hash, e.g. /chains/main/blocks/BL.../header
+const BLOCK_HASH_PATH = /^\/chains\/[^/]+\/blocks\/B[1-9A-HJ-NP-Za-km-z]{50}(\/|$)/;
 
 export interface FailoverHttpBackendOptions {
   timeout?: number;
@@ -180,7 +181,7 @@ export class FailoverHttpBackend extends HttpBackend {
       } catch (error) {
         lastError = error;
         const isLast = i === this.endpoints.length - 1;
-        if (isLast || !this.shouldFailover(error)) {
+        if (isLast || !this.shouldFailover(error, options.method, suffix)) {
           throw error;
         }
         this.onDiagnostic?.({
@@ -205,7 +206,10 @@ export class FailoverHttpBackend extends HttpBackend {
     try {
       return await execute();
     } catch (error) {
-      if (error instanceof HttpResponseError && error.status === STATUS_CODE.INTERNAL_SERVER_ERROR) {
+      if (
+        error instanceof HttpResponseError &&
+        error.status === STATUS_CODE.INTERNAL_SERVER_ERROR
+      ) {
         this.onDiagnostic?.({
           stage: 'http-500-body',
           method: (options.method ?? 'GET').toUpperCase(),
@@ -218,9 +222,18 @@ export class FailoverHttpBackend extends HttpBackend {
     }
   }
 
-  private shouldFailover(error: unknown): boolean {
+  private shouldFailover(error: unknown, method: string | undefined, suffix: string): boolean {
     if (error instanceof HttpResponseError) {
       if ([502, 503, 504].includes(error.status)) {
+        return true;
+      }
+      // A block hash can come from another endpoint after a failover. A node that has not
+      // seen that block yet answers 404, so ask the other endpoints before failing.
+      if (
+        error.status === STATUS_CODE.NOT_FOUND &&
+        (method ?? 'GET').toUpperCase() === 'GET' &&
+        BLOCK_HASH_PATH.test(suffix.split('?')[0])
+      ) {
         return true;
       }
       if (error.status === STATUS_CODE.INTERNAL_SERVER_ERROR) {

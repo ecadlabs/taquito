@@ -139,6 +139,28 @@ describe('FailoverHttpBackend', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it('fails over a 404 for a block hash that the primary has not seen yet', async () => {
+    const hash = 'BLTmVfy4zN9wQyzbKsoqHH1SeQ7Toy1AXZuvwMm6MFJnHvBzRtp';
+    fetchMock.mockResolvedValueOnce(new Response('', { status: 404 })).mockResolvedValueOnce(
+      new Response(JSON.stringify({ level: 7 }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    );
+
+    const backend = new FailoverHttpBackend('https://primary.example', [
+      'https://secondary.example',
+    ]);
+
+    await expect(
+      backend.createRequest({ url: `https://primary.example/chains/main/blocks/${hash}/header` })
+    ).resolves.toEqual({ level: 7 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(String(fetchMock.mock.calls[1][0])).toBe(
+      `https://secondary.example/chains/main/blocks/${hash}/header`
+    );
+  });
+
   it('fails over on HttpTimeoutError to secondary RPC', async () => {
     const backend = new FailoverHttpBackend('https://primary.example', [
       'https://secondary.example',
