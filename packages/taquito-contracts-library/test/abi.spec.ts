@@ -71,7 +71,15 @@ describe('Compact type-only ContractAbi tests', () => {
       code: [
         {
           prim: 'parameter',
-          args: [{ prim: 'or', args: [{ prim: 'nat', annots: ['%add'] }, { prim: 'unit', annots: ['%reset'] }] }],
+          args: [
+            {
+              prim: 'or',
+              args: [
+                { prim: 'nat', annots: ['%add'] },
+                { prim: 'unit', annots: ['%reset'] },
+              ],
+            },
+          ],
         },
         { prim: 'storage', args: [{ prim: 'nat' }] },
         {
@@ -88,12 +96,7 @@ describe('Compact type-only ContractAbi tests', () => {
         },
         {
           prim: 'view',
-          args: [
-            { string: 'get_value' },
-            { prim: 'unit' },
-            { prim: 'nat' },
-            [{ prim: 'CDR' }],
-          ],
+          args: [{ string: 'get_value' }, { prim: 'unit' }, { prim: 'nat' }, [{ prim: 'CDR' }]],
         },
       ],
       storage: { int: '999999' },
@@ -103,7 +106,10 @@ describe('Compact type-only ContractAbi tests', () => {
     expect(abi).toEqual({
       parameter: {
         prim: 'or',
-        args: [{ prim: 'nat', annots: ['%add'] }, { prim: 'unit', annots: ['%reset'] }],
+        args: [
+          { prim: 'nat', annots: ['%add'] },
+          { prim: 'unit', annots: ['%reset'] },
+        ],
       },
       storage: { prim: 'nat' },
       views: [

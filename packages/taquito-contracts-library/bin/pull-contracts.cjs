@@ -144,7 +144,8 @@ async function main() {
     const abiBytes = Buffer.byteLength(JSON.stringify(abi), 'utf8');
     totalRawBytes += rawBytes;
     totalAbiBytes += abiBytes;
-    const reductionPct = rawBytes > 0 ? (((rawBytes - abiBytes) / rawBytes) * 100).toFixed(1) : '0.0';
+    const reductionPct =
+      rawBytes > 0 ? (((rawBytes - abiBytes) / rawBytes) * 100).toFixed(1) : '0.0';
     process.stderr.write(
       `[taquito-pull-contracts] ${address}: ${rawBytes} B -> ${abiBytes} B (-${reductionPct}%)\n`
     );
@@ -156,7 +157,9 @@ async function main() {
     await mkdir(dirname(targetPath), { recursive: true });
     await writeFile(targetPath, output, 'utf8');
     const totalReductionPct =
-      totalRawBytes > 0 ? (((totalRawBytes - totalAbiBytes) / totalRawBytes) * 100).toFixed(1) : '0.0';
+      totalRawBytes > 0
+        ? (((totalRawBytes - totalAbiBytes) / totalRawBytes) * 100).toFixed(1)
+        : '0.0';
     process.stderr.write(
       `[taquito-pull-contracts] Wrote ${parsed.addresses.length} contract ABI(s) to ${parsed.outFile} (${totalRawBytes} B -> ${totalAbiBytes} B, -${totalReductionPct}%)\n`
     );

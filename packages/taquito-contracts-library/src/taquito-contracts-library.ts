@@ -9,12 +9,7 @@ import { validateAddress, ValidationResult } from '@taquito/utils';
 import { InvalidScriptFormatError } from './errors';
 import { ReadWrapperContractsLibrary } from './read-provider-wrapper';
 import { InvalidAddressError } from '@taquito/core';
-import {
-  abiToScript,
-  ContractAbi,
-  deriveEntrypoints,
-  isContractAbi,
-} from './abi';
+import { abiToScript, ContractAbi, deriveEntrypoints, isContractAbi } from './abi';
 
 export { VERSION } from './version';
 export {
