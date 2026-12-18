@@ -68,22 +68,52 @@ function runStage(args) {
   process.exit(exitCode);
 }
 
+const isStageRecord = (value) =>
+  typeof value === 'object' &&
+  value !== null &&
+  typeof value.job === 'string' &&
+  typeof value.stage === 'string' &&
+  typeof value.status === 'string' &&
+  Number.isFinite(value.elapsed_seconds);
+
+// A job that is cancelled while appending can leave a truncated line. Skip such lines and
+// list them, so one bad artifact does not hide the timings of every other job.
+function readStageRecords(dir) {
+  const records = [];
+  const skipped = [];
+  if (!existsSync(dir)) return { records, skipped };
+  for (const entry of readdirSync(dir).sort()) {
+    if (!entry.endsWith('.jsonl')) continue;
+    const lines = readFileSync(path.join(dir, entry), 'utf8').split('\n');
+    lines.forEach((line, index) => {
+      const trimmed = line.trim();
+      if (!trimmed) return;
+      let parsed;
+      try {
+        parsed = JSON.parse(trimmed);
+      } catch {
+        parsed = undefined;
+      }
+      if (isStageRecord(parsed)) {
+        records.push(parsed);
+      } else {
+        skipped.push(`${entry}:${index + 1}`);
+      }
+    });
+  }
+  return { records, skipped };
+}
+
 function summarize(args) {
   const dirIndex = args.indexOf('--dir');
   const dir = dirIndex !== -1 ? args[dirIndex + 1] : 'ci-telemetry';
-  const records = [];
-  if (existsSync(dir)) {
-    for (const entry of readdirSync(dir)) {
-      if (!entry.endsWith('.jsonl')) continue;
-      const content = readFileSync(path.join(dir, entry), 'utf8');
-      for (const line of content.split('\n')) {
-        const trimmed = line.trim();
-        if (!trimmed) continue;
-        records.push(JSON.parse(trimmed));
-      }
-    }
+  const { records, skipped } = readStageRecords(dir);
+  let markdown = formatSummaryMarkdown(records);
+  if (skipped.length > 0) {
+    const note = `Skipped ${skipped.length} malformed telemetry line(s): ${skipped.join(', ')}`;
+    console.warn(`::warning title=CI telemetry::${note}`);
+    markdown += `\n${note}\n`;
   }
-  const markdown = formatSummaryMarkdown(records);
   if (process.env.GITHUB_STEP_SUMMARY) {
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, markdown);
   }

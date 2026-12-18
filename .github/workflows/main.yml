@@ -118,8 +118,12 @@ jobs:
     runs-on: ubuntu-latest
     # Browsers and system libraries ship in the Playwright image, eliminating
     # apt mirror latency and browser downloads on every CI run.
+    # Pinned by digest so a re-pushed tag cannot change the image. When bumping
+    # @playwright/test, update the tag and the digest of its multi-arch index:
+    #   curl -sI -H 'Accept: application/vnd.oci.image.index.v1+json' \
+    #     https://mcr.microsoft.com/v2/playwright/manifests/v<version>-noble | grep -i docker-content-digest
     container:
-      image: mcr.microsoft.com/playwright:v1.64.1-noble
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
       options: --user 1001 --ipc=host
     env:
       PLAYWRIGHT_CHROMIUM_CHANNEL: ''
@@ -465,8 +469,10 @@ jobs:
           path: ci-telemetry
           merge-multiple: true
       - name: Render stage telemetry summary
+        env:
+          ROUTE_REASON: ${{ needs.integration-tests-change-filter.outputs.reason }}
         run: |
-          echo "Route decision: \`${{ needs.integration-tests-change-filter.outputs.reason }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "Route decision: \`${ROUTE_REASON}\`" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
           node scripts/ci-telemetry.js summary --dir ci-telemetry
       - name: Download timing artifacts
