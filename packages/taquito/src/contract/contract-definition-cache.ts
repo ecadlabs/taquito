@@ -11,6 +11,12 @@ export interface ContractSchemas {
 }
 
 export interface CachedContractDefinition {
+  readonly code: ScriptedContracts['code'];
+  readonly entrypoints: EntrypointsResponse;
+  readonly schemas: ContractSchemas;
+}
+
+export interface LoadedContractDefinition {
   readonly script: ScriptedContracts;
   readonly entrypoints: EntrypointsResponse;
   readonly schemas: ContractSchemas;
@@ -34,7 +40,7 @@ export class ContractDefinitionCache {
   >();
   private inflight = new WeakMap<
     TzReadProvider,
-    WeakMap<RpcClientInterface, Map<string, Promise<CachedContractDefinition>>>
+    WeakMap<RpcClientInterface, Map<string, Promise<LoadedContractDefinition>>>
   >();
 
   constructor(private readonly maxEntries: number = DEFAULT_MAX_CACHE_ENTRIES) {}
@@ -105,13 +111,8 @@ export class ContractDefinitionCache {
     rpc: RpcClientInterface,
     readProvider: TzReadProvider,
     address: string,
-    loader: () => Promise<CachedContractDefinition>
-  ): Promise<CachedContractDefinition> {
-    const cached = this.get(rpc, readProvider, address);
-    if (cached) {
-      return Promise.resolve(cached);
-    }
-
+    loader: () => Promise<LoadedContractDefinition>
+  ): Promise<LoadedContractDefinition> {
     const inflightBucket = this.getBucket(this.inflight, rpc, readProvider, true)!;
     const key = this.getKey(rpc, address);
     const existing = inflightBucket.get(key);
@@ -120,9 +121,13 @@ export class ContractDefinitionCache {
     }
 
     const pending = loader()
-      .then((definition) => {
-        this.set(rpc, readProvider, address, definition);
-        return definition;
+      .then((loaded) => {
+        this.set(rpc, readProvider, address, {
+          code: loaded.script.code,
+          entrypoints: loaded.entrypoints,
+          schemas: loaded.schemas,
+        });
+        return loaded;
       })
       .finally(() => {
         if (inflightBucket.get(key) === pending) {
@@ -163,8 +168,8 @@ export async function loadContractDefinitionForAt(
   readProvider: TzReadProvider,
   cache: ContractDefinitionCache,
   useCache: boolean
-): Promise<CachedContractDefinition> {
-  const loadWithFallback = async (): Promise<CachedContractDefinition> => {
+): Promise<LoadedContractDefinition> {
+  const loadWithFallback = async (): Promise<LoadedContractDefinition> => {
     let contractState: { script: ScriptedContracts; entrypoints: EntrypointsResponse };
     try {
       contractState = await fetchContractState(address, block, rpc, readProvider);
@@ -190,13 +195,36 @@ export async function loadContractDefinitionForAt(
     return loadWithFallback();
   }
 
+  const cached = cache.get(rpc, readProvider, address);
+  if (cached) {
+    let storage;
+    try {
+      storage = await readProvider.getStorage(address, block);
+    } catch (error) {
+      if (block !== 'head' && isNotFoundError(error)) {
+        storage = await retryOnNotFound(() => readProvider.getStorage(address, 'head'));
+      } else {
+        throw error;
+      }
+    }
+    return {
+      script: { code: cached.code, storage },
+      entrypoints: cached.entrypoints,
+      schemas: cached.schemas,
+    };
+  }
+
   if (block === 'head') {
     return cache.getOrLoad(rpc, readProvider, address, loadWithFallback);
   }
 
-  const definition = await loadWithFallback();
-  cache.set(rpc, readProvider, address, definition);
-  return definition;
+  const loaded = await loadWithFallback();
+  cache.set(rpc, readProvider, address, {
+    code: loaded.script.code,
+    entrypoints: loaded.entrypoints,
+    schemas: loaded.schemas,
+  });
+  return loaded;
 }
 
 export async function loadContractDefinitionForExactBlock(
@@ -206,13 +234,13 @@ export async function loadContractDefinitionForExactBlock(
   readProvider: TzReadProvider,
   cache: ContractDefinitionCache,
   useCache: boolean
-): Promise<CachedContractDefinition> {
+): Promise<LoadedContractDefinition> {
   if (useCache) {
     const cached = cache.get(rpc, readProvider, address);
     if (cached) {
       const storage = await readProvider.getStorage(address, block);
       return {
-        script: { code: cached.script.code, storage },
+        script: { code: cached.code, storage },
         entrypoints: cached.entrypoints,
         schemas: cached.schemas,
       };
@@ -224,15 +252,19 @@ export async function loadContractDefinitionForExactBlock(
     rpc.getEntrypoints(address, { block: String(block) }),
   ]);
 
-  const definition: CachedContractDefinition = {
+  const loaded: LoadedContractDefinition = {
     script,
     entrypoints,
     schemas: parseContractSchemas(script),
   };
 
   if (useCache) {
-    cache.set(rpc, readProvider, address, definition);
+    cache.set(rpc, readProvider, address, {
+      code: loaded.script.code,
+      entrypoints: loaded.entrypoints,
+      schemas: loaded.schemas,
+    });
   }
 
-  return definition;
+  return loaded;
 }

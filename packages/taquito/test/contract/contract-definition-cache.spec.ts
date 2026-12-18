@@ -90,11 +90,46 @@ describe('Parallel .at() loading and contract definition cache', () => {
 
     expect(mockRpc.getContract).toHaveBeenCalledTimes(1);
     expect(mockRpc.getEntrypoints).toHaveBeenCalledTimes(1);
+    expect(mockRpc.getStorage).toHaveBeenCalledTimes(2);
     expect(second.schema).toBe(first.schema);
     expect(second.parameterSchema).toBe(first.parameterSchema);
     expect(second.viewSchema).toBe(first.viewSchema);
     expect(second.eventSchema).toBe(first.eventSchema);
     expect(walletContract.schema).toBe(first.schema);
+  });
+
+  it('fetches fresh head storage on cached .at() calls after storage changes or historical lookups', async () => {
+    const historicalStorage = {
+      prim: 'Pair',
+      args: [
+        { prim: 'Pair', args: [[], { string: 'tz1QZ6KY7d3BuZDT1d19dUxoQrtFPN2QJ3hn' }] },
+        { prim: 'Pair', args: [{ prim: 'False' }, { int: '10' }] },
+      ],
+    };
+    const updatedHeadStorage = {
+      prim: 'Pair',
+      args: [
+        { prim: 'Pair', args: [[], { string: 'tz1QZ6KY7d3BuZDT1d19dUxoQrtFPN2QJ3hn' }] },
+        { prim: 'Pair', args: [{ prim: 'True' }, { int: '250' }] },
+      ],
+    };
+
+    const mockRpc = createMockRpc();
+    mockRpc.getContract.mockResolvedValueOnce({
+      script: { code: SCRIPT.code, storage: historicalStorage },
+    });
+    mockRpc.getStorage.mockResolvedValueOnce(updatedHeadStorage);
+
+    const toolkit = new TezosToolkit(mockRpc as any);
+    const historical = await (toolkit.contract as any).atExactBlock(ADDRESS_1, undefined, 50);
+    expect(historical.script.storage).toEqual(historicalStorage);
+
+    const head = await toolkit.contract.at(ADDRESS_1);
+    expect(head.script.storage).toEqual(updatedHeadStorage);
+    expect(head.schema).toBe(historical.schema);
+    expect(mockRpc.getContract).toHaveBeenCalledTimes(1);
+    expect(mockRpc.getEntrypoints).toHaveBeenCalledTimes(1);
+    expect(mockRpc.getStorage).toHaveBeenCalledWith(ADDRESS_1, { block: 'head' });
   });
 
   it('deduplicates concurrent in-flight .at() calls for the same contract', async () => {
@@ -180,7 +215,7 @@ describe('Parallel .at() loading and contract definition cache', () => {
     const cache = new ContractDefinitionCache(2);
     const rpc = createMockRpc() as any;
     const readProvider = {} as any;
-    const def = { script: SCRIPT, entrypoints: ENTRYPOINTS, schemas: {} as any };
+    const def = { code: SCRIPT.code, entrypoints: ENTRYPOINTS, schemas: {} as any };
 
     cache.set(rpc, readProvider, ADDRESS_1, def);
     cache.set(rpc, readProvider, ADDRESS_2, def);
