@@ -375,8 +375,7 @@ export class HttpBackend {
 
     const str = [];
     for (const p in obj) {
-      // eslint-disable-next-line no-prototype-builtins
-      if (obj.hasOwnProperty(p) && typeof obj[p] !== 'undefined') {
+      if (Object.prototype.hasOwnProperty.call(obj, p) && typeof obj[p] !== 'undefined') {
         const val = obj[p];
         // query arguments can have no value so we need some way of handling that
         // example https://domain.com/query?all
