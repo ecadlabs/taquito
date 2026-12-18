@@ -71,3 +71,26 @@ test('ci-telemetry: formats sorted Markdown stage table', () => {
   assert.match(md, /\| build-lint-docs-unit \(24\) \| build \| pass \| 39\.9 \|/);
   assert.match(md, /Total recorded stage time: \*\*57\.7s\*\*/);
 });
+
+test('telemetry fails when a command cannot be launched', () => {
+  const { spawnSync } = require('node:child_process');
+  const { mkdtempSync, rmSync, readFileSync } = require('node:fs');
+  const { tmpdir } = require('node:os');
+  const { join } = require('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'ci-stage-'));
+  try {
+    const file = join(dir, 'result.jsonl');
+    const result = spawnSync(process.execPath, [
+      require.resolve('./ci-telemetry.js'),
+      'run',
+      '--file',
+      file,
+      '--',
+      join(dir, 'missing'),
+    ]);
+    const record = JSON.parse(readFileSync(file, 'utf8'));
+    assert.deepEqual([result.status, record.status, record.exit_code], [1, 'fail', 1]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

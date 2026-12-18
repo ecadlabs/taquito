@@ -51,7 +51,8 @@ function runStage(args) {
   const result = spawnSync(cmdArgs[0], cmdArgs.slice(1), { stdio: 'inherit' });
   const elapsedSeconds = Number(process.hrtime.bigint() - t0) / 1e9;
   const completedAt = new Date();
-  const exitCode = result.status ?? (result.signal ? 1 : 0);
+  if (result.error) console.error(result.error.message);
+  const exitCode = result.status ?? 1;
 
   mkdirSync(path.dirname(outFile), { recursive: true });
   const record = {
