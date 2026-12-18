@@ -43,7 +43,10 @@ describe('RpcContractProvider test', () => {
       getBigMapExpr: vi.fn(),
       getEntrypoints: vi.fn(),
       getBlock: vi.fn(),
-      getScript: vi.fn(),
+      getScript: vi.fn(async (address: string, options?: any) => {
+        const contract = await mockRpcClient.getContract(address, options);
+        return contract?.script;
+      }),
       getManagerKey: vi.fn(),
       getStorage: vi.fn(),
       getBlockHeader: vi.fn(),
@@ -157,14 +160,7 @@ describe('RpcContractProvider test', () => {
         })
       );
       expect(result).toEqual(new BigNumber(3));
-      expect(mockRpcClient.packData.mock.calls[0][0]).toEqual({
-        data: {
-          bytes: '000035e993d8c7aaa42b5e3ccd86a33390ececc73abd',
-        },
-        type: {
-          prim: 'bytes',
-        },
-      });
+      expect(mockRpcClient.packData).not.toHaveBeenCalled();
       expect(mockRpcClient.getBigMapExpr.mock.calls[0][0]).toEqual('133');
       expect(mockRpcClient.getBigMapExpr.mock.calls[0][1]).toEqual(
         'expruc6BZL8Lz2pipLAwGEqGwUjbdMzbVikNvD589fhVf4tKSG58ic'
@@ -188,14 +184,7 @@ describe('RpcContractProvider test', () => {
         123456
       );
       expect(result).toEqual(new BigNumber(3));
-      expect(mockRpcClient.packData.mock.calls[0][0]).toEqual({
-        data: {
-          bytes: '000035e993d8c7aaa42b5e3ccd86a33390ececc73abd',
-        },
-        type: {
-          prim: 'bytes',
-        },
-      });
+      expect(mockRpcClient.packData).not.toHaveBeenCalled();
       expect(mockRpcClient.getBigMapExpr.mock.calls[0][0]).toEqual('133');
       expect(mockRpcClient.getBigMapExpr.mock.calls[0][1]).toEqual(
         'expruc6BZL8Lz2pipLAwGEqGwUjbdMzbVikNvD589fhVf4tKSG58ic'
@@ -256,54 +245,7 @@ describe('RpcContractProvider test', () => {
       expect(result.get('tz1eY5Aqa1kXDFoiebL28emyXFoneAoVg1zh')).toEqual(new BigNumber(4));
       expect(result.get('tz1NAozDvi5e7frVq9cUaC3uXQQannemB8Jw')).toEqual(new BigNumber(1));
 
-      expect(mockRpcClient.packData.mock.calls[0][0]).toEqual({
-        data: {
-          bytes: '000035e993d8c7aaa42b5e3ccd86a33390ececc73abd',
-        },
-        type: {
-          prim: 'bytes',
-        },
-      });
-      expect(mockRpcClient.packData.mock.calls[1][0]).toEqual({
-        data: {
-          bytes: '0000e7670f32038107a59a2b9cfefae36ea21f5aa63c',
-        },
-        type: {
-          prim: 'bytes',
-        },
-      });
-      expect(mockRpcClient.packData.mock.calls[2][0]).toEqual({
-        data: {
-          bytes: '000002298c03ed7d454a101eb7022bc95f7e5f41ac78',
-        },
-        type: {
-          prim: 'bytes',
-        },
-      });
-      expect(mockRpcClient.packData.mock.calls[3][0]).toEqual({
-        data: {
-          bytes: '0000eadc0855adb415fa69a76fc10397dc2fb37039a0',
-        },
-        type: {
-          prim: 'bytes',
-        },
-      });
-      expect(mockRpcClient.packData.mock.calls[4][0]).toEqual({
-        data: {
-          bytes: '0000cf49f66b9ea137e11818f2a78b4b6fc9895b4e50',
-        },
-        type: {
-          prim: 'bytes',
-        },
-      });
-      expect(mockRpcClient.packData.mock.calls[5][0]).toEqual({
-        data: {
-          bytes: '00001bc28a6b8fb2fb6af99fe3bba054e614539e5f12',
-        },
-        type: {
-          prim: 'bytes',
-        },
-      });
+      expect(mockRpcClient.packData).not.toHaveBeenCalled();
       expect(mockRpcClient.getBigMapExpr.mock.calls[0][0]).toEqual('133');
       expect(mockRpcClient.getBigMapExpr.mock.calls[0][1]).toEqual(
         'expruc6BZL8Lz2pipLAwGEqGwUjbdMzbVikNvD589fhVf4tKSG58ic'
@@ -380,22 +322,7 @@ describe('RpcContractProvider test', () => {
       expect(result.get('tz1QZ6KY7d3BuZDT1d19dUxoQrtFPN2QJ3hn')).toBeUndefined();
       expect(result.get('tz1gjaF81ZRRvdzjobyfVNsAeSC6PScjfQwN')).toEqual(new BigNumber(3));
 
-      expect(mockRpcClient.packData.mock.calls[0][0]).toEqual({
-        data: {
-          bytes: '000035e993d8c7aaa42b5e3ccd86a33390ececc73abd',
-        },
-        type: {
-          prim: 'bytes',
-        },
-      });
-      expect(mockRpcClient.packData.mock.calls[1][0]).toEqual({
-        data: {
-          bytes: '0000e7670f32038107a59a2b9cfefae36ea21f5aa63c',
-        },
-        type: {
-          prim: 'bytes',
-        },
-      });
+      expect(mockRpcClient.packData).not.toHaveBeenCalled();
       expect(mockRpcClient.getBigMapExpr.mock.calls[0][0]).toEqual('133');
       expect(mockRpcClient.getBigMapExpr.mock.calls[0][1]).toEqual(
         'expruc6BZL8Lz2pipLAwGEqGwUjbdMzbVikNvD589fhVf4tKSG58ic'
@@ -435,22 +362,7 @@ describe('RpcContractProvider test', () => {
       expect(result.get('tz1gjaF81ZRRvdzjobyfVNsAeSC6PScjfQwN')).toEqual(new BigNumber(3));
 
       expect(mockRpcClient.getBlock.mock.calls[0]).toBeUndefined();
-      expect(mockRpcClient.packData.mock.calls[0][0]).toEqual({
-        data: {
-          bytes: '000035e993d8c7aaa42b5e3ccd86a33390ececc73abd',
-        },
-        type: {
-          prim: 'bytes',
-        },
-      });
-      expect(mockRpcClient.packData.mock.calls[1][0]).toEqual({
-        data: {
-          bytes: '0000e7670f32038107a59a2b9cfefae36ea21f5aa63c',
-        },
-        type: {
-          prim: 'bytes',
-        },
-      });
+      expect(mockRpcClient.packData).not.toHaveBeenCalled();
       expect(mockRpcClient.getBigMapExpr.mock.calls[0][0]).toEqual('133');
       expect(mockRpcClient.getBigMapExpr.mock.calls[0][1]).toEqual(
         'expruc6BZL8Lz2pipLAwGEqGwUjbdMzbVikNvD589fhVf4tKSG58ic'
@@ -492,14 +404,7 @@ describe('RpcContractProvider test', () => {
       expect(result.get('tz1gjaF81ZRRvdzjobyfVNsAeSC6PScjfQwN')).toBeUndefined();
 
       expect(mockRpcClient.getBlock.mock.calls[0]).toBeUndefined();
-      expect(mockRpcClient.packData.mock.calls[0][0]).toEqual({
-        data: {
-          bytes: '0000e7670f32038107a59a2b9cfefae36ea21f5aa63c',
-        },
-        type: {
-          prim: 'bytes',
-        },
-      });
+      expect(mockRpcClient.packData).not.toHaveBeenCalled();
       expect(mockRpcClient.getBigMapExpr.mock.calls[0][0]).toEqual('133');
       expect(mockRpcClient.getBigMapExpr.mock.calls[0][1]).toEqual(
         'exprvPCPwzweu2FnFYTpZJoAM2vEWmPtHDXvsvNsrsKM6ZHMzeahE7'
@@ -524,14 +429,7 @@ describe('RpcContractProvider test', () => {
       expect(result.get('tz1gjaF81ZRRvdzjobyfVNsAeSC6PScjfQwN')).toEqual(new BigNumber(3));
 
       expect(mockRpcClient.getBlock.mock.calls[0]).toBeUndefined();
-      expect(mockRpcClient.packData.mock.calls[0][0]).toEqual({
-        data: {
-          bytes: '0000e7670f32038107a59a2b9cfefae36ea21f5aa63c',
-        },
-        type: {
-          prim: 'bytes',
-        },
-      });
+      expect(mockRpcClient.packData).not.toHaveBeenCalled();
       expect(mockRpcClient.getBigMapExpr.mock.calls[0][0]).toEqual('133');
       expect(mockRpcClient.getBigMapExpr.mock.calls[0][1]).toEqual(
         'exprvPCPwzweu2FnFYTpZJoAM2vEWmPtHDXvsvNsrsKM6ZHMzeahE7'
@@ -570,16 +468,7 @@ describe('RpcContractProvider test', () => {
         1: new BigNumber(3),
       });
       expect(mockRpcClient.getBlock.mock.calls[0]).toBeUndefined();
-      expect(mockRpcClient.packData.mock.calls[0][0]).toEqual({
-        data: {
-          prim: 'Pair',
-          args: [{ string: 'test2' }, { string: 'test3' }],
-        },
-        type: {
-          prim: 'pair',
-          args: [{ prim: 'string' }, { prim: 'string' }],
-        },
-      });
+      expect(mockRpcClient.packData).not.toHaveBeenCalled();
       expect(mockRpcClient.getBigMapExpr.mock.calls[0][0]).toEqual('133');
       expect(mockRpcClient.getBigMapExpr.mock.calls[0][1]).toEqual(
         'exprteZPr9h8pkyKKw9PMFEXqG1jbMBkj4A2KC9Mp5cAAjSrDWvfXs'
@@ -595,7 +484,7 @@ describe('RpcContractProvider test', () => {
         'test',
         'https://test.com'
       );
-      mockRpcClient.packData.mockRejectedValue(expectedError);
+      mockRpcClient.getBigMapExpr.mockRejectedValue(expectedError);
 
       try {
         await rpcContractProvider.getBigMapKeysByID(

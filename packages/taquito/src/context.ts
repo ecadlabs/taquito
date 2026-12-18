@@ -15,7 +15,7 @@ import { Wallet, LegacyWalletProvider, WalletProvider } from './wallet';
 import { ParserProvider } from './parser/interface';
 import { MichelCodecParser } from './parser/michel-codec-parser';
 import { Packer } from './packer/interface';
-import { RpcPacker } from './packer/rpc-packer';
+import { MichelCodecPacker } from './packer/michel-codec-packer';
 import { BehaviorSubject } from 'rxjs';
 import { GlobalConstantsProvider } from './global-constants/interface-global-constants-provider';
 import { NoopGlobalConstantsProvider } from './global-constants/noop-global-constants-provider';
@@ -25,6 +25,7 @@ import { SubscribeProvider } from './subscribe/interface';
 import { PollingSubscribeProvider } from './subscribe/polling-subcribe-provider';
 import { TaquitoLocalForger } from './forger/taquito-local-forger';
 import { PrepareProvider } from './prepare/prepare-provider';
+import { ContractDefinitionCache } from './contract/contract-definition-cache';
 
 export interface TaquitoProvider<T, K extends Array<any>> {
   new (context: Context, ...rest: K): T;
@@ -50,6 +51,12 @@ export interface ConfigConfirmation {
    * ```
    */
   maxFeeMutez?: number;
+  /**
+   * Cache immutable contract definitions (code, entrypoints, and parsed schemas) in memory
+   * across repeated `.at()` calls on the same RPC / read provider. Defaults to `true`.
+   * Set to `false` to disable contract definition memoization.
+   */
+  cacheContractDefinitions?: boolean;
 }
 
 export const defaultConfigConfirmation: ConfigConfirmation = {
@@ -79,6 +86,7 @@ export class Context {
   private _globalConstantsProvider: GlobalConstantsProvider;
   private _readProvider: TzReadProvider;
   private _stream: SubscribeProvider;
+  public readonly contractDefinitionCache: ContractDefinitionCache;
   public readonly tz = new RpcTzProvider(this);
   public readonly estimate = new RPCEstimateProvider(this);
   public readonly contract = new RpcContractProvider(this, this.estimate);
@@ -100,8 +108,10 @@ export class Context {
     parser?: ParserProvider,
     globalConstantsProvider?: GlobalConstantsProvider,
     readProvider?: TzReadProvider,
-    stream?: SubscribeProvider
+    stream?: SubscribeProvider,
+    contractDefinitionCache?: ContractDefinitionCache
   ) {
+    this.contractDefinitionCache = contractDefinitionCache ?? new ContractDefinitionCache();
     if (typeof this._rpc === 'string') {
       this._rpcClient = new RpcClient(this._rpc);
     } else {
@@ -112,7 +122,7 @@ export class Context {
     this.operationFactory = new OperationFactory(this);
     this._walletProvider = wallet ? wallet : new LegacyWalletProvider(this);
     this._parser = parser ? parser : new MichelCodecParser(this);
-    this._packer = packer ? packer : new RpcPacker(this);
+    this._packer = packer ? packer : new MichelCodecPacker();
     this._globalConstantsProvider = globalConstantsProvider
       ? globalConstantsProvider
       : new NoopGlobalConstantsProvider();
@@ -304,6 +314,11 @@ export class Context {
     return !(this.signer instanceof NoopSigner);
   }
 
+  /** Clear cached immutable contract definitions and parsed schemas. */
+  clearContractCache(): void {
+    this.contractDefinitionCache.clear();
+  }
+
   /** @internal Capture SDK defaults for a detached operation workflow. */
   createDetachedContext(): Context {
     return new Context(
@@ -338,7 +353,8 @@ export class Context {
       this._parser,
       this._globalConstantsProvider,
       this._readProvider,
-      this._stream
+      this._stream,
+      this.contractDefinitionCache
     );
   }
 

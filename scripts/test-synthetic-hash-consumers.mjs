@@ -82,7 +82,11 @@ try {
     configFile: false,
     preview: { port: 4375, strictPort: true, host: '127.0.0.1' },
   });
-  browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const chromiumChannel = process.env.PLAYWRIGHT_CHROMIUM_CHANNEL;
+  browser = await chromium.launch({
+    headless: true,
+    ...(chromiumChannel === '' ? {} : { channel: chromiumChannel ?? 'chrome' }),
+  });
   const page = await browser.newPage();
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
