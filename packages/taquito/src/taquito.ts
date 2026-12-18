@@ -75,6 +75,7 @@ export {
   BigMapQuery,
   SaplingStateQuery,
   BlockIdentifier,
+  BlockConfirmationSummary,
   TzReadProvider,
 } from './read-provider/interface';
 export { RpcReadAdapter } from './read-provider/rpc-read-adapter';

@@ -155,6 +155,12 @@ export class Operation {
   private _pollingConfig$ = new ReplaySubject<PollingConfig>(1);
   private lastHead: ConfirmationBlock | undefined;
   private lastObservedHeadHash: string | undefined;
+  /**
+   * The block that includes the operation. When the read provider implements
+   * `getBlockConfirmationSummary`, this is a `BlockConfirmationSummary` (hash,
+   * level, predecessor and operation hashes) rather than a full `BlockResponse`. A subclass that needs
+   * the full block can read it with `this.context.readProvider.getBlock(block.hash)`.
+   */
   protected _includedInBlock = new ReplaySubject<ConfirmationBlock>(1);
 
   private fetchConfirmationBlock(block: BlockIdentifier): Promise<ConfirmationBlock> {
