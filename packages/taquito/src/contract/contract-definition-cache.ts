@@ -48,6 +48,8 @@ function forCaller({
 const DEFAULT_MAX_CACHE_ENTRIES = 256;
 
 export class ContractDefinitionCache {
+  // Each read provider and RPC client object gets its own bucket, so an address is enough as
+  // the key. Adding the RPC URL would only cause misses when a client reports another node.
   private entries = new WeakMap<
     TzReadProvider,
     WeakMap<RpcClientInterface, Map<string, CachedContractDefinition>>
@@ -62,11 +64,6 @@ export class ContractDefinitionCache {
 
   getGeneration(): number {
     return this.generation;
-  }
-
-  private getKey(rpc: RpcClientInterface, address: string): string {
-    const rpcUrl = typeof rpc.getRpcUrl === 'function' ? rpc.getRpcUrl() : '';
-    return `${rpcUrl}\0${address}`;
   }
 
   private getBucket<V>(
@@ -97,7 +94,7 @@ export class ContractDefinitionCache {
   ): CachedContractDefinition | undefined {
     const bucket = this.getBucket(this.entries, rpc, readProvider, false);
     if (!bucket) return undefined;
-    const key = this.getKey(rpc, address);
+    const key = address;
     const hit = bucket.get(key);
     if (hit !== undefined) {
       // Refresh LRU recency.
@@ -118,7 +115,7 @@ export class ContractDefinitionCache {
       return;
     }
     const bucket = this.getBucket(this.entries, rpc, readProvider, true)!;
-    const key = this.getKey(rpc, address);
+    const key = address;
     if (bucket.has(key)) {
       bucket.delete(key);
     } else if (bucket.size >= this.maxEntries) {
@@ -137,7 +134,7 @@ export class ContractDefinitionCache {
     loader: () => Promise<LoadedContractDefinition>
   ): Promise<LoadedContractDefinition> {
     const inflightBucket = this.getBucket(this.inflight, rpc, readProvider, true)!;
-    const key = this.getKey(rpc, address);
+    const key = address;
     const existing = inflightBucket.get(key);
     if (existing) {
       return existing;

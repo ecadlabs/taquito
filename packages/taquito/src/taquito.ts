@@ -460,6 +460,17 @@ export class TezosToolkit {
   }
 
   /**
+   * Drop the contract code, entrypoints and parsed schemas that `contract.at()` and
+   * `wallet.at()` cache for `head` (see `config.cacheContractDefinitions`). A long-running
+   * process can call this after a protocol migration, which can rewrite contract code.
+   *
+   * @example Tezos.clearContractCache();
+   */
+  clearContractCache(): void {
+    this._context.clearContractCache();
+  }
+
+  /**
    * Allow to add a module to the TezosToolkit instance. This method adds the appropriate Providers(s) required by the module to the internal context.
    *
    * @param module extension to add to the TezosToolkit instance
