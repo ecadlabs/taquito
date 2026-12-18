@@ -121,8 +121,11 @@ const isFailoverEligibleRequest = (method: string | undefined, url: string) => {
   );
 };
 
-// Reads addressed by block hash, e.g. /chains/main/blocks/BL.../header
-const BLOCK_HASH_PATH = /^\/chains\/[^/]+\/blocks\/B[1-9A-HJ-NP-Za-km-z]{50}(\/|$)/;
+// Reads of the block itself, addressed by hash (e.g. /chains/main/blocks/BL.../header). These
+// return 404 only when the node does not know the block. A 404 under /context means the item
+// is missing and must not fail over.
+const BLOCK_HASH_PATH =
+  /^\/chains\/[^/]+\/blocks\/B[1-9A-HJ-NP-Za-km-z]{50}(\/(header(\/shell)?|hash|metadata|protocols|operation_hashes|operations))?$/;
 
 export interface FailoverHttpBackendOptions {
   timeout?: number;
@@ -227,7 +230,7 @@ export class FailoverHttpBackend extends HttpBackend {
       if ([502, 503, 504].includes(error.status)) {
         return true;
       }
-      // A block hash can come from another endpoint after a failover. A node that has not
+      // After a failover, a block hash can come from another endpoint. A node that has not
       // seen that block yet answers 404, so ask the other endpoints before failing.
       if (
         error.status === STATUS_CODE.NOT_FOUND &&

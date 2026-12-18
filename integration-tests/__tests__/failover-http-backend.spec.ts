@@ -161,6 +161,22 @@ describe('FailoverHttpBackend', () => {
     );
   });
 
+  it('does not fail over a 404 for a missing item in the context of a known block', async () => {
+    const hash = 'BLTmVfy4zN9wQyzbKsoqHH1SeQ7Toy1AXZuvwMm6MFJnHvBzRtp';
+    fetchMock.mockResolvedValueOnce(new Response('', { status: 404 }));
+
+    const backend = new FailoverHttpBackend('https://primary.example', [
+      'https://secondary.example',
+    ]);
+
+    await expect(
+      backend.createRequest({
+        url: `https://primary.example/chains/main/blocks/${hash}/context/big_maps/999999999`,
+      })
+    ).rejects.toMatchObject({ status: 404 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('fails over on HttpTimeoutError to secondary RPC', async () => {
     const backend = new FailoverHttpBackend('https://primary.example', [
       'https://secondary.example',
