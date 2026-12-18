@@ -148,6 +148,18 @@ describe('Parallel .at() loading and contract definition cache', () => {
     scriptDeferred.resolve({ script: SCRIPT });
     const [c1, c2] = await Promise.all([p1, p2]);
     expect(c1.schema).toBe(c2.schema);
+    c1.entrypoints.entrypoints.default.prim = 'nat';
+    c1.script.code.pop();
+    expect(c2.entrypoints).toEqual(ENTRYPOINTS);
+    expect(c2.script.code).toHaveLength(2);
+    const cached = await toolkit.contract.at(ADDRESS_1);
+    expect(cached.entrypoints.entrypoints.default.prim).toBe('unit');
+    expect(cached.script.code).toHaveLength(2);
+    cached.script.code.pop();
+    delete cached.entrypoints.entrypoints.default;
+    const pinned = await toolkit.wallet.atExactBlock(ADDRESS_1, undefined, 'BLockHash2');
+    expect(pinned.script.code).toHaveLength(2);
+    expect(pinned.entrypoints.entrypoints.default.prim).toBe('unit');
   });
 
   it('does not cache failed loads', async () => {

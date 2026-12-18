@@ -31,6 +31,20 @@ export function parseContractSchemas(script: ScriptedContracts): ContractSchemas
   };
 }
 
+// The public contract exposes mutable Micheline. Never hand a caller the cache's
+// copy, even on a cold load shared by concurrent contract and wallet requests.
+function forCaller({
+  script,
+  entrypoints,
+  schemas,
+}: LoadedContractDefinition): LoadedContractDefinition {
+  return {
+    script: { ...script, code: structuredClone(script.code) },
+    entrypoints: structuredClone(entrypoints),
+    schemas,
+  };
+}
+
 const DEFAULT_MAX_CACHE_ENTRIES = 256;
 
 export class ContractDefinitionCache {
@@ -225,14 +239,14 @@ export async function loadContractDefinitionForAt(
       }
     }
     return {
-      script: { code: cached.code, storage },
-      entrypoints: cached.entrypoints,
+      script: { code: structuredClone(cached.code), storage },
+      entrypoints: structuredClone(cached.entrypoints),
       schemas: cached.schemas,
     };
   }
 
   if (block === 'head') {
-    return cache.getOrLoad(rpc, readProvider, address, loadWithFallback);
+    return forCaller(await cache.getOrLoad(rpc, readProvider, address, loadWithFallback));
   }
 
   const clearGeneration = cache.getGeneration();
@@ -248,7 +262,7 @@ export async function loadContractDefinitionForAt(
     },
     clearGeneration
   );
-  return loaded;
+  return forCaller(loaded);
 }
 
 export async function loadContractDefinitionForExactBlock(
@@ -264,8 +278,8 @@ export async function loadContractDefinitionForExactBlock(
     if (cached) {
       const storage = await readProvider.getStorage(address, block);
       return {
-        script: { code: cached.code, storage },
-        entrypoints: cached.entrypoints,
+        script: { code: structuredClone(cached.code), storage },
+        entrypoints: structuredClone(cached.entrypoints),
         schemas: cached.schemas,
       };
     }
@@ -295,6 +309,7 @@ export async function loadContractDefinitionForExactBlock(
       },
       clearGeneration
     );
+    return forCaller(loaded);
   }
 
   return loaded;
