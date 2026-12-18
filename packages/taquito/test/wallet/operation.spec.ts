@@ -1,5 +1,6 @@
 import { TestScheduler } from 'rxjs/testing';
 import { concat, map, of, throwError, timer } from 'rxjs';
+import { HttpResponseError } from '@taquito/http-utils';
 import { BlockResponse } from '@taquito/rpc';
 import BigNumber from 'bignumber.js';
 import { Context } from '../../src/context';
@@ -530,5 +531,47 @@ describe('WalletOperation', () => {
         expect(included).toEqual([validBlockHashA, validBlockHashB]);
       }
     );
+
+    // A load-balanced RPC node behind the polled head answers 404 for blocks it has not seen.
+    const notFound = () =>
+      new HttpResponseError('Http error response: (404)', 404, 'Not Found', '', 'http://rpc');
+
+    it('retries the ancestor read when the RPC node has not seen the head yet', async () => {
+      const inclusion = chainBlock(validBlockHashA, 10, blockHash1, true);
+      const head = chainBlock(validBlockHashC, 12, validBlockHashB);
+      const readProvider = {
+        getBlock: vi.fn().mockResolvedValue(chainBlock(validBlockHashB, 11, validBlockHashA)),
+        getBlockHash: vi.fn().mockRejectedValueOnce(notFound()).mockResolvedValue(validBlockHashA),
+      };
+      const op = new WalletOperation(
+        opHash,
+        { config: {}, readProvider } as unknown as Context,
+        of(inclusion, head)
+      );
+
+      const result = await op.confirmation(3);
+
+      expect(result).toMatchObject({ block: head, currentConfirmation: 3, completed: true });
+      expect(readProvider.getBlockHash).toHaveBeenCalledTimes(2);
+    });
+
+    it('retries a predecessor read in the re-inclusion search', async () => {
+      const first = chainBlock(validBlockHashA, 10, blockHash1, true);
+      const replacement = chainBlock(validBlockHashB, 10, blockHash1, true);
+      const child = chainBlock(validBlockHashC, 11, validBlockHashB);
+      const readProvider = {
+        getBlock: vi.fn().mockRejectedValueOnce(notFound()).mockResolvedValue(replacement),
+      };
+      const op = new WalletOperation(
+        opHash,
+        { config: {}, readProvider } as unknown as Context,
+        of(first, child)
+      );
+
+      const result = await op.confirmation(2);
+
+      expect(result).toMatchObject({ block: child, currentConfirmation: 2, completed: true });
+      expect(readProvider.getBlock).toHaveBeenCalledTimes(2);
+    });
   });
 });
