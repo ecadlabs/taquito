@@ -30,6 +30,7 @@ import { ConfirmationTimeoutError, InvalidConfirmationCountError } from '../erro
 import { OperationReorgError } from '../operations/errors';
 import { ConfirmationUndefinedError, ObservableError } from './errors';
 import { InvalidOperationHashError } from '@taquito/core';
+import { retryOnNotFound } from '../contract/not-found-retry';
 
 export type OperationStatus = 'pending' | 'unknown' | OperationResultStatusEnum;
 
@@ -252,11 +253,15 @@ export class WalletOperation {
   }
 
   private async inclusionOnBranch(head: BlockResponse, inclusion: BlockResponse) {
+    const { readProvider } = this.context;
     const distance = head.header.level - inclusion.header.level;
     let ancestor = head.header.predecessor;
     if (distance > 1) {
-      if (!isBlockHashIdentifier(head.hash)) return inclusion;
-      ancestor = await this.context.readProvider.getBlockHash(`${head.hash}~${distance}`);
+      const headHash = head.hash;
+      if (!isBlockHashIdentifier(headHash)) return inclusion;
+      // Behind a load balancer, the node answering may not have seen the polled head yet and
+      // answers 404 for it and its new ancestors. Retry for up to 1.4 s before failing.
+      ancestor = await retryOnNotFound(() => readProvider.getBlockHash(`${headHash}~${distance}`));
     }
     if (ancestor === inclusion.hash) return inclusion;
 
@@ -266,7 +271,7 @@ export class WalletOperation {
     for (let i = 0; i < Math.min(distance, MAX_REINCLUSION_SEARCH); i++) {
       const hash = block.header.predecessor;
       if (!isBlockHashIdentifier(hash)) break;
-      const parent = await this.context.readProvider.getBlock(hash);
+      const parent = await retryOnNotFound(() => readProvider.getBlock(hash));
       if (parent.hash !== hash || parent.header.level !== block.header.level - 1) break;
       if (this.recordInclusion(parent)) return parent;
       block = parent;
@@ -322,6 +327,14 @@ export class WalletOperation {
     return of(inclusion);
   }
 
+  /**
+   * Emits for each new head once the operation is included, until `confirmations` is reached.
+   * `currentConfirmation` counts the blocks from the inclusion block to the head on the head's
+   * branch. When a reorg moves the inclusion to a later level, the count restarts from the new
+   * inclusion block and can be lower than in an earlier event.
+   *
+   * @param confirmations Number of confirmations to wait for, default `config.defaultConfirmationCount`
+   */
   confirmationObservable(confirmations?: number) {
     if (typeof confirmations !== 'undefined' && confirmations < 1) {
       throw new InvalidConfirmationCountError(confirmations);

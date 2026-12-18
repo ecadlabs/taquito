@@ -1,5 +1,6 @@
 import { TestScheduler } from 'rxjs/testing';
-import { concat, map, of, throwError, timer } from 'rxjs';
+import { concat, map, of, Subject, throwError, timer } from 'rxjs';
+import { HttpResponseError } from '@taquito/http-utils';
 import { BlockResponse } from '@taquito/rpc';
 import BigNumber from 'bignumber.js';
 import { Context } from '../../src/context';
@@ -427,6 +428,7 @@ describe('WalletOperation', () => {
     const validBlockHashC = 'BKjcGSmAbSoBvxvXkrzG7XZ722cW8sfQu6tyykT1e7tDcNJvj9m';
     const validBlockHashD = 'BKjC4cpfpHQhtMPRSzPcuNqshaHi3CouizZnNjDS4ei9cGFuwUj';
     const validBlockHashE = 'BKjCKsditsV3M8Xgk9H5RJMxovN49Ac3CKK32KNtuyhQoXrcbCS';
+    const validBlockHashF = 'BM6NRnbjdWqknmErSjMmkh49NjaVqq64TNmKTsdQRaWke5iqHpz';
 
     const chainBlock = (hash: string, level: number, predecessor: string, withOp = false) =>
       ({
@@ -530,5 +532,80 @@ describe('WalletOperation', () => {
         expect(included).toEqual([validBlockHashA, validBlockHashB]);
       }
     );
+
+    // A load-balanced RPC node behind the polled head answers 404 for blocks it has not seen.
+    const notFound = () =>
+      new HttpResponseError('Http error response: (404)', 404, 'Not Found', '', 'http://rpc');
+
+    it('retries the ancestor read when the RPC node has not seen the head yet', async () => {
+      const inclusion = chainBlock(validBlockHashA, 10, blockHash1, true);
+      const head = chainBlock(validBlockHashC, 12, validBlockHashB);
+      const readProvider = {
+        getBlock: vi.fn().mockResolvedValue(chainBlock(validBlockHashB, 11, validBlockHashA)),
+        getBlockHash: vi.fn().mockRejectedValueOnce(notFound()).mockResolvedValue(validBlockHashA),
+      };
+      const op = new WalletOperation(
+        opHash,
+        { config: {}, readProvider } as unknown as Context,
+        of(inclusion, head)
+      );
+
+      const result = await op.confirmation(3);
+
+      expect(result).toMatchObject({ block: head, currentConfirmation: 3, completed: true });
+      expect(readProvider.getBlockHash).toHaveBeenCalledTimes(2);
+    });
+
+    it('retries a predecessor read in the re-inclusion search', async () => {
+      const first = chainBlock(validBlockHashA, 10, blockHash1, true);
+      const replacement = chainBlock(validBlockHashB, 10, blockHash1, true);
+      const child = chainBlock(validBlockHashC, 11, validBlockHashB);
+      const readProvider = {
+        getBlock: vi.fn().mockRejectedValueOnce(notFound()).mockResolvedValue(replacement),
+      };
+      const op = new WalletOperation(
+        opHash,
+        { config: {}, readProvider } as unknown as Context,
+        of(first, child)
+      );
+
+      const result = await op.confirmation(2);
+
+      expect(result).toMatchObject({ block: child, currentConfirmation: 2, completed: true });
+      expect(readProvider.getBlock).toHaveBeenCalledTimes(2);
+    });
+
+    it('restarts the count when a reorg moves the inclusion to a later level', async () => {
+      const inclusion = chainBlock(validBlockHashA, 10, blockHash1, true);
+      const onInclusion = chainBlock(validBlockHashB, 11, validBlockHashA);
+      // Level 10 was replaced by a block without the operation; level 11 includes it again.
+      const reincluded = chainBlock(validBlockHashC, 11, validBlockHashD, true);
+      const second = chainBlock(validBlockHashE, 12, validBlockHashC);
+      const third = chainBlock(validBlockHashF, 13, validBlockHashE);
+      const readProvider = { getBlockHash: vi.fn().mockResolvedValue(validBlockHashC) };
+      const heads = new Subject<BlockResponse>();
+      const op = new WalletOperation(
+        opHash,
+        { config: {}, readProvider } as unknown as Context,
+        heads
+      );
+      const events: string[] = [];
+      const done = vi.fn();
+      op.confirmationObservable(3).subscribe({
+        next: ({ block, currentConfirmation }) =>
+          events.push(`${block.header.level}:${currentConfirmation}`),
+        complete: done,
+      });
+
+      for (const head of [inclusion, onInclusion, reincluded, second, third]) {
+        heads.next(head);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+
+      // Confirmations count blocks on top of the inclusion on the current branch.
+      expect(events).toEqual(['10:1', '11:2', '11:1', '12:2', '13:3']);
+      expect(done).toHaveBeenCalledOnce();
+      expect(readProvider.getBlockHash).toHaveBeenCalledWith(`${validBlockHashF}~2`);
+    });
   });
 });
