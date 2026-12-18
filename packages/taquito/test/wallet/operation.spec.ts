@@ -419,7 +419,7 @@ describe('WalletOperation', () => {
     });
   });
 
-  describe('reorg detection and bounded backfill', () => {
+  describe('reorg detection and backfill', () => {
     const opHash = 'ood2Y1FLHH9izvYghVcDGGAkvJFo1CgSEjPfWvGsaz3qypCmeUj';
     const blockHash1 = 'BLockGenesisGenesisGenesisGenesisGenesisGeneskvg68z';
     const validBlockHashA = 'BKiiym5cWWUEL6xzjK7FtMdP3RzHXYvGYGqmRLj5KvfhsCcaAQb';
@@ -438,7 +438,16 @@ describe('WalletOperation', () => {
         operations: [],
       } as unknown as BlockResponse;
 
-      const op = new WalletOperation(opHash, new Context('url'), of(inclusionBlock, reorgedNextBlock));
+      const readProvider = {
+        getBlock: vi
+          .fn()
+          .mockResolvedValue({ ...inclusionBlock, hash: validBlockHashB, operations: [] }),
+      };
+      const op = new WalletOperation(
+        opHash,
+        { config: {}, readProvider } as unknown as Context,
+        of(inclusionBlock, reorgedNextBlock)
+      );
       await expect(op.confirmation(2)).rejects.toThrow(OperationReorgError);
     });
 
@@ -492,35 +501,47 @@ describe('WalletOperation', () => {
       expect(await op.isInCurrentBranch('head')).toBe(false);
     });
 
-    it('caps missed-block backfill to at most 120 blocks forward from prevHead on large head jumps', async () => {
-      const block1 = {
-        hash: validBlockHashA,
-        header: { level: 10, predecessor: blockHash1 },
-        operations: [],
-      } as unknown as BlockResponse;
-      const block210 = {
-        hash: validBlockHashC,
-        header: { level: 210, predecessor: validBlockHashB },
-        operations: [[{ hash: opHash, contents: [] }]],
-      } as unknown as BlockResponse;
-
-      const getBlock = vi.fn().mockImplementation(async (level: number) => ({
-        hash: `block_hash_${level}`,
-        header: { level },
-        operations: [],
-      }));
-
+    it('finds an inclusion beyond the first 120 missed levels', async () => {
+      const getBlock = vi.fn(async (level: number) =>
+        createFakeBlock(level, level === 131 ? opHash : undefined)
+      );
       const op = new WalletOperation(
         opHash,
-        { config: { defaultConfirmationCount: 1 }, readProvider: { getBlock } } as any,
-        of(block1, block210)
+        { config: {}, readProvider: { getBlock } } as unknown as Context,
+        of(createFakeBlock(10), createFakeBlock(132))
       );
-
-      const res = await op.confirmation(1);
-      expect(res?.completed).toBe(true);
-      expect(getBlock).toHaveBeenCalledTimes(120);
-      expect(getBlock).toHaveBeenNthCalledWith(1, 11);
-      expect(getBlock).toHaveBeenNthCalledWith(120, 130);
+      expect((await op.confirmation(1))?.block.header.level).toBe(131);
+      expect(getBlock).toHaveBeenLastCalledWith(131);
     });
+
+    it.each(['same level', 'next level', 'unobserved replacement'])(
+      'counts confirmations on the replacement branch (%s)',
+      async (scenario) => {
+        const first = { ...createFakeBlock(10, opHash), hash: validBlockHashA };
+        const level = scenario === 'next level' ? 11 : 10;
+        const replacement = {
+          ...createFakeBlock(level, opHash),
+          hash: validBlockHashB,
+          header: { level, predecessor: blockHash1 },
+        };
+        const child = {
+          ...createFakeBlock(level + 1),
+          hash: validBlockHashC,
+          header: { level: level + 1, predecessor: validBlockHashB },
+        };
+        const readProvider = { getBlock: vi.fn().mockResolvedValue(replacement) };
+        const heads =
+          scenario === 'unobserved replacement' ? of(first, child) : of(first, replacement, child);
+        const op = new WalletOperation(
+          opHash,
+          { config: {}, readProvider } as unknown as Context,
+          heads
+        );
+        const result = await op.confirmation(2);
+        expect(result?.completed).toBe(true);
+        expect(result?.block.hash).toBe(child.hash);
+        expect(result?.currentConfirmation).toBe(2);
+      }
+    );
   });
 });

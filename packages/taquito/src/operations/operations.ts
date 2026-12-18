@@ -163,7 +163,7 @@ export class Operation {
               : newHead.header.level - 1;
           }).pipe(
             concatMap((prevHead) => {
-              const missed = Math.min(newHead.header.level - prevHead - 1, REINCLUSION_SEARCH_BLOCKS);
+              const missed = newHead.header.level - prevHead - 1;
               if (Number.isFinite(this._foundAt) || missed <= 0) {
                 return of(observed);
               }

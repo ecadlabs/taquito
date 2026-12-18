@@ -34,7 +34,7 @@ import { InvalidOperationHashError } from '@taquito/core';
 export type OperationStatus = 'pending' | 'unknown' | OperationResultStatusEnum;
 
 const MAX_BRANCH_ANCESTORS = 60;
-const MAX_BACKFILL_BLOCKS = 120;
+const MAX_REINCLUSION_SEARCH = 120;
 const env = typeof process !== 'undefined' ? process.env : undefined;
 const walletOpTraceEnabled = /^(1|true)$/i.test(env?.TAQUITO_OP_TRACE ?? '');
 const walletOpTraceVerbose = /^(1|true)$/i.test(env?.TAQUITO_OP_TRACE_VERBOSE ?? '');
@@ -95,10 +95,7 @@ export class WalletOperation {
     // Finish each backfill even when another head arrives before its reads complete.
     concatMap((newHead) => {
       const prevHead = this.lastHead?.header.level ?? newHead.header.level - 1;
-      const missed = Math.min(
-        Math.max(0, newHead.header.level - prevHead - 1),
-        MAX_BACKFILL_BLOCKS
-      );
+      const missed = Math.max(0, newHead.header.level - prevHead - 1);
       return range(prevHead + 1, missed).pipe(
         concatMap((level) => this.context.readProvider.getBlock(level)),
         endWith(newHead)
@@ -113,22 +110,24 @@ export class WalletOperation {
     })
   );
 
-  // Observable that emit once operation is seen in a block
-  private confirmed$ = this.newHead$.pipe(
-    map((head) => {
-      for (const opGroup of head.operations) {
-        for (const op of opGroup) {
-          if (op.hash === this.opHash) {
-            this._included = true;
-            this._includedInBlock.next(head);
-            this._operationResult.next(op.contents as OperationContentsAndResult[]);
+  private latestInclusion?: BlockResponse;
 
-            // Return the block where the operation was found
-            return head;
-          }
-        }
+  private recordInclusion(head: BlockResponse): BlockResponse | undefined {
+    if (this.latestInclusion?.hash === head.hash) return this.latestInclusion;
+    for (const group of head.operations) {
+      const match = group.find((op) => op.hash === this.opHash);
+      if (match) {
+        this._included = true;
+        this.latestInclusion = head;
+        this._operationResult.next(match.contents as OperationContentsAndResult[]);
+        this._includedInBlock.next(head);
+        return head;
       }
-    }),
+    }
+  }
+
+  private confirmed$ = this.newHead$.pipe(
+    map((head) => this.recordInclusion(head)),
     filter<BlockResponse | undefined, BlockResponse>((x): x is BlockResponse => {
       return typeof x !== 'undefined';
     }),
@@ -244,6 +243,30 @@ export class WalletOperation {
     return blocks.has(inclusionBlock.hash);
   }
 
+  private async inclusionOnBranch(head: BlockResponse, inclusion: BlockResponse) {
+    const distance = head.header.level - inclusion.header.level;
+    let ancestor = head.header.predecessor;
+    if (distance > 1) {
+      if (!isBlockHashIdentifier(head.hash)) return inclusion;
+      ancestor = await this.context.readProvider.getBlockHash(`${head.hash}~${distance}`);
+    }
+    if (ancestor === inclusion.hash) return inclusion;
+
+    // The branch changed without an observed replacement at the old inclusion
+    // level. Check the replacement blocks by hash before reporting a reorg.
+    let block = head;
+    for (let i = 0; i < Math.min(distance, MAX_REINCLUSION_SEARCH); i++) {
+      const hash = block.header.predecessor;
+      if (!isBlockHashIdentifier(hash)) break;
+      const parent = await this.context.readProvider.getBlock(hash);
+      if (parent.hash !== hash || parent.header.level !== block.header.level - 1) break;
+      const replacement = this.recordInclusion(parent);
+      if (replacement) return replacement;
+      block = parent;
+    }
+    throw new OperationReorgError(this.opHash, inclusion.hash, head.hash);
+  }
+
   confirmationObservable(confirmations?: number) {
     if (typeof confirmations !== 'undefined' && confirmations < 1) {
       throw new InvalidConfirmationCountError(confirmations);
@@ -264,7 +287,27 @@ export class WalletOperation {
       distinctUntilChanged(([, previousHead], [, newHead]) => {
         return previousHead.hash === newHead.hash;
       }),
-      map(([foundAtBlock, head]) => {
+      concatMap(([firstInclusion, head]) => {
+        const inclusion = this.recordInclusion(head) ?? this.latestInclusion ?? firstInclusion;
+        const distance = head.header.level - inclusion.header.level;
+        if (distance + 1 >= conf) {
+          if (distance === 0 && inclusion.hash !== head.hash) {
+            throw new OperationReorgError(this.opHash, inclusion.hash, head.hash);
+          }
+          if (
+            (distance === 1 &&
+              head.header.predecessor !== undefined &&
+              head.header.predecessor !== inclusion.hash) ||
+            distance > 1
+          ) {
+            return from(this.inclusionOnBranch(head, inclusion)).pipe(
+              map((foundAtBlock) => ({ foundAtBlock, head }))
+            );
+          }
+        }
+        return of({ foundAtBlock: inclusion, head });
+      }),
+      map(({ foundAtBlock, head }) => {
         return {
           block: head,
           expectedConfirmation: conf,
@@ -289,27 +332,6 @@ export class WalletOperation {
       const confirmationResult = await lastValueFrom(this.confirmationObservable(confirmations), {
         defaultValue: undefined,
       });
-      if (confirmationResult?.completed) {
-        const inclusionBlock = await this.getInclusionBlock();
-        const head = confirmationResult.block;
-        const distance = head.header.level - inclusionBlock.header.level;
-        if (distance === 0 && head.hash !== inclusionBlock.hash) {
-          throw new OperationReorgError(this.opHash, inclusionBlock.hash, head.hash);
-        }
-        if (
-          distance === 1 &&
-          head.header.predecessor !== undefined &&
-          head.header.predecessor !== inclusionBlock.hash
-        ) {
-          throw new OperationReorgError(this.opHash, inclusionBlock.hash, head.hash);
-        }
-        if (distance > 1 && isBlockHashIdentifier(head.hash)) {
-          const ancestor = await this.context.readProvider.getBlockHash(`${head.hash}~${distance}`);
-          if (ancestor !== inclusionBlock.hash) {
-            throw new OperationReorgError(this.opHash, inclusionBlock.hash, head.hash);
-          }
-        }
-      }
       const operationResults = await this.getOperationResultsIfIncluded();
       const summary = summarizeWalletOperationResults(operationResults);
       const nonAppliedStatuses = summary
