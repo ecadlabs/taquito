@@ -406,6 +406,7 @@ describe('RemoteSigner test', () => {
 
       const signed = await signer.sign(msg);
       expect(signed.prefixSig).toBe(blsSig);
+      expect(signed.sig).toBe(blsSig);
       expect(signed.bytes).toBe(msg);
       expect(signed.sbytes).toBe(
         msg +

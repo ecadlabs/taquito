@@ -152,7 +152,7 @@ export class RemoteSigner implements Signer {
       return {
         bytes,
         sig:
-          prefix === PrefixV2.MLDSA44Signature
+          prefix === PrefixV2.MLDSA44Signature || prefix === PrefixV2.BLS12_381Signature
             ? signature
             : b58Encode(decoded, PrefixV2.GenericSignature),
         prefixSig: signature,
