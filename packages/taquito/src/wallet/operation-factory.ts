@@ -15,10 +15,20 @@ import {
   SchedulerLike,
   throwError,
 } from 'rxjs';
-import { concatMap, mergeMap, share, startWith, switchMap, tap, timeout } from 'rxjs/operators';
+import {
+  concatMap,
+  map,
+  mergeMap,
+  share,
+  startWith,
+  switchMap,
+  tap,
+  timeout,
+} from 'rxjs/operators';
 import { Context } from '../context';
 import { BlockIdentifier } from '../read-provider/interface';
 import { createObservableFromSubscription } from '../subscribe/create-observable-from-subscription';
+import { canReadHeadSummaries, headStub, readBlockSummary } from './head-reader';
 import { BatchWalletOperation } from './batch-operation';
 import { DelegationWalletOperation } from './delegation-operation';
 import { IncreasePaidStorageWalletOperation } from './increase-paid-storage-operation';
@@ -67,7 +77,12 @@ export class OperationFactory {
 
   // Cache the last block for one second across all operations
   private sharedHeadObs = defer(() => {
-    return createObservableFromSubscription(this.context.stream.subscribeBlock('head'));
+    const { stream, readProvider } = this.context;
+    if (canReadHeadSummaries(stream, readProvider)) {
+      // Poll head hashes only; each operation reads the heads it needs, in full or as summaries.
+      return createObservableFromSubscription(stream.subscribe('head')).pipe(map(headStub));
+    }
+    return createObservableFromSubscription(stream.subscribeBlock('head'));
   });
 
   private async createNewHeadObservable() {
@@ -75,6 +90,11 @@ export class OperationFactory {
   }
 
   private createPastBlockWalker(startBlock: string, count = 1) {
+    const { stream, readProvider } = this.context;
+    if (count === 1 && canReadHeadSummaries(stream, readProvider)) {
+      // The operation reads the full block only if the summary contains the operation.
+      return from(readBlockSummary(readProvider, startBlock));
+    }
     return from(this.context.readProvider.getBlock(startBlock as BlockIdentifier)).pipe(
       switchMap((block) => {
         if (count === 1) {

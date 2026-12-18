@@ -26,6 +26,7 @@ import { Context } from '../context';
 import { Receipt, receiptFromOperation } from './receipt';
 import { validateOperation, ValidationResult } from '@taquito/utils';
 import { BlockIdentifier } from '../read-provider/interface';
+import { isBlockSummary, isHeadStub, readBlockForOperation, readFullBlock } from './head-reader';
 import { InvalidConfirmationCountError } from '../errors';
 import { ConfirmationUndefinedError, ObservableError } from './errors';
 import { InvalidOperationHashError } from '@taquito/core';
@@ -89,15 +90,29 @@ export class WalletOperation {
   protected _included = false;
 
   private lastHead: BlockResponse | undefined;
+  // The head stream announces heads by hash, or the start block as a summary (see
+  // OperationFactory). This operation then reads blocks itself, as summaries until included.
+  private readsSummaries = false;
   protected newHead$: Observable<BlockResponse> = this._newHead$.pipe(
+    concatMap((head) => {
+      if (!isHeadStub(head) && !isBlockSummary(head)) return of(head);
+      this.readsSummaries = true;
+      return from(this.readBlock(head.hash as BlockIdentifier));
+    }),
     // Finish each backfill even when another head arrives before its reads complete.
     concatMap((newHead) => {
       const prevHead = this.lastHead?.header.level ?? newHead.header.level - 1;
       return range(prevHead + 1, Math.max(0, newHead.header.level - prevHead - 1)).pipe(
-        concatMap((level) => this.context.readProvider.getBlock(level)),
+        concatMap((level) => this.readBlock(level)),
         endWith(newHead)
       );
     }),
+    // Confirmations publish full blocks, also for a head read before the inclusion was seen.
+    concatMap((head) =>
+      this._included && isBlockSummary(head)
+        ? from(readFullBlock(this.context.readProvider, head.hash))
+        : of(head)
+    ),
     tap((newHead) => (this.lastHead = newHead)),
     share({
       connector: () => new ReplaySubject(1),
@@ -134,6 +149,17 @@ export class WalletOperation {
       resetOnRefCountZero: true,
     })
   );
+
+  // Until the operation is found, a block without it is only needed for its hash, level and
+  // operation hashes.
+  private readBlock(block: BlockIdentifier | number) {
+    const readProvider = this.context.readProvider;
+    const id = block as BlockIdentifier;
+    if (!this.readsSummaries) return readProvider.getBlock(id);
+    return this._included
+      ? readFullBlock(readProvider, id)
+      : readBlockForOperation(readProvider, id, this.opHash);
+  }
 
   async operationResults() {
     return firstValueFrom(this._operationResult.pipe(first()), { defaultValue: undefined });
@@ -254,6 +280,8 @@ export class WalletOperation {
       defer(() => (this._included ? this._includedInBlock : this.confirmed$)),
       this.newHead$,
     ]).pipe(
+      // A head before the inclusion may only have been read as a summary; publish full blocks.
+      filter(([, head]) => !isBlockSummary(head)),
       distinctUntilChanged(([, previousHead], [, newHead]) => {
         return previousHead.hash === newHead.hash;
       }),

@@ -1,6 +1,7 @@
 import { BlockResponse, OpKind, RpcClient } from '@taquito/rpc';
 import { Context } from '../../src/context';
 import { ConfirmationTimeoutError } from '../../src/errors';
+import { BlockIdentifier } from '../../src/read-provider/interface';
 import { PollingSubscribeProvider } from '../../src/subscribe/polling-subcribe-provider';
 import { Wallet, WalletOperation } from '../../src/wallet';
 import { blockResponse } from '../read-provider/data';
@@ -131,6 +132,24 @@ describe('Wallet confirmation', () => {
     vi.spyOn(rpc, 'getBlockHash').mockImplementation(
       async ({ block } = {}) => getBlock(block).hash
     );
+    vi.spyOn(rpc, 'getBlockHeaderShell').mockImplementation(
+      async ({ block } = { block: 'head' }) => {
+        const { header } = getBlock(block);
+        return {
+          level: header.level,
+          proto: header.proto,
+          predecessor: header.predecessor,
+          timestamp: String(header.timestamp),
+          validation_pass: header.validation_pass,
+          operations_hash: header.operations_hash,
+          fitness: header.fitness,
+          context: header.context,
+        };
+      }
+    );
+    vi.spyOn(rpc, 'getOperationHashes').mockImplementation(async ({ block } = { block: 'head' }) =>
+      getBlock(block).operations.map((pass) => pass.map((op) => op.hash))
+    );
     context = new Context(rpc);
     vi.spyOn(context.readProvider, 'getBlockLevel').mockImplementation(
       async (identifier) => getBlock(String(identifier)).header.level
@@ -145,6 +164,25 @@ describe('Wallet confirmation', () => {
       return operationHash;
     });
   });
+
+  // Blocks are read as summaries until the inclusion and in full after it; intercept both.
+  function interceptBlockReads(
+    intercept: (block: string) => void | Promise<void> = () => undefined
+  ) {
+    const reads: string[] = [];
+    const readProvider = context.readProvider;
+    for (const method of ['getBlock', 'getBlockConfirmationSummary'] as const) {
+      const read = readProvider[method]!.bind(readProvider) as (
+        block: BlockIdentifier
+      ) => Promise<never>;
+      vi.spyOn(readProvider, method).mockImplementation(async (block: BlockIdentifier) => {
+        reads.push(String(block));
+        await intercept(String(block));
+        return read(block);
+      });
+    }
+    return reads;
+  }
 
   afterEach(async () => {
     // Dispose polling even when a regression assertion fails before confirmation settles.
@@ -206,13 +244,64 @@ describe('Wallet confirmation', () => {
     expect(resolved).toHaveBeenCalledWith(expect.objectContaining({ block: blocks[4] }));
   });
 
+  it('reads heads without the operation as summaries and publishes full blocks', async () => {
+    const operation = await context.operationFactory.createTransactionOperation(operationHash);
+    const events: { level: number; confirmation: number; full: boolean }[] = [];
+    const done = vi.fn();
+    operation.confirmationObservable(2).subscribe({
+      next: ({ block, currentConfirmation }) =>
+        events.push({
+          level: block.header.level,
+          confirmation: currentConfirmation,
+          full: block.metadata !== undefined,
+        }),
+      complete: done,
+    });
+
+    await vi.advanceTimersByTimeAsync(100);
+    head = blocks[1];
+    await vi.advanceTimersByTimeAsync(100);
+    head = blocks[2];
+    await vi.advanceTimersByTimeAsync(100);
+
+    expect(done).toHaveBeenCalledOnce();
+    expect(events).toEqual([
+      { level: 101, confirmation: 1, full: true },
+      { level: 102, confirmation: 2, full: true },
+    ]);
+    expect(await operation.operationResults()).toEqual(blocks[1].operations[3][0].contents);
+    expect(vi.mocked(rpc.getOperationHashes).mock.calls.map(([options]) => options?.block)).toEqual(
+      ['block-100', 'block-101']
+    );
+    // Heads after the inclusion are read in full directly.
+    expect(vi.mocked(rpc.getBlock).mock.calls.map(([options]) => options?.block)).toEqual([
+      'block-101',
+      'block-102',
+    ]);
+  });
+
+  it('keeps full head blocks for a polling provider that overrides subscribeBlock', async () => {
+    class CustomBlocks extends PollingSubscribeProvider {
+      subscribeBlock(filter: 'head') {
+        return super.subscribeBlock(filter);
+      }
+    }
+    context.stream = new CustomBlocks(context, { pollingIntervalMilliseconds: 100 });
+    head = blocks[1];
+    const operation = await context.operationFactory.createTransactionOperation(operationHash);
+    const resolved = vi.fn();
+    void operation.confirmation(1).then(resolved, vi.fn());
+    await vi.advanceTimersByTimeAsync(100);
+
+    expect(resolved).toHaveBeenCalledWith(expect.objectContaining({ block: blocks[1] }));
+    expect(rpc.getOperationHashes).not.toHaveBeenCalled();
+  });
+
   it('finishes a slow historical read while newer heads keep arriving', async () => {
-    const getBlock = context.readProvider.getBlock.bind(context.readProvider);
-    vi.spyOn(context.readProvider, 'getBlock').mockImplementation(async (identifier) => {
-      if (identifier === 101) {
+    interceptBlockReads(async (identifier) => {
+      if (identifier === '101') {
         await new Promise<void>((resolve) => setTimeout(resolve, 250));
       }
-      return getBlock(identifier);
     });
     // An explicit reference isolates backfill cancellation from the wallet-send regression.
     head = blocks[2];
@@ -237,7 +326,7 @@ describe('Wallet confirmation', () => {
   it.each([false, true])(
     'does not rewind confirmations when monitoring resumes (prior confirmation call: %s)',
     async (confirmFirst) => {
-      const getBlock = vi.spyOn(context.readProvider, 'getBlock');
+      const reads = interceptBlockReads();
       const operation = await context.wallet.transfer({ to: address, amount: 1 }).send();
       const first = confirmFirst ? operation.confirmation(1) : undefined;
       await vi.advanceTimersByTimeAsync(100);
@@ -263,7 +352,7 @@ describe('Wallet confirmation', () => {
         expect(confirmations).toEqual([2, 3]);
         expect(completed).toHaveBeenCalledOnce();
         expect(failed).not.toHaveBeenCalled();
-        expect(getBlock.mock.calls.filter(([identifier]) => identifier === 101)).toHaveLength(1);
+        expect(reads.filter((identifier) => identifier === '101')).toHaveLength(1);
       } finally {
         subscription.unsubscribe();
       }
@@ -316,12 +405,10 @@ describe('Wallet confirmation', () => {
 
   it('surfaces a historical read failure through confirmation', async () => {
     const error = new Error('Historical block unavailable');
-    const getBlock = context.readProvider.getBlock.bind(context.readProvider);
-    vi.spyOn(context.readProvider, 'getBlock').mockImplementation(async (identifier) => {
-      if (identifier === 101) {
+    interceptBlockReads((identifier) => {
+      if (identifier === '101') {
         throw error;
       }
-      return getBlock(identifier);
     });
     const operation = await context.wallet.transfer({ to: address, amount: 1 }).send();
     const rejected = vi.fn();
@@ -333,13 +420,11 @@ describe('Wallet confirmation', () => {
 
   it('allows retrying confirmation on the same WalletOperation after a transient historical read failure', async () => {
     const error = new Error('Historical block temporarily unavailable');
-    const getBlock = context.readProvider.getBlock.bind(context.readProvider);
     let failBlock101 = true;
-    vi.spyOn(context.readProvider, 'getBlock').mockImplementation(async (identifier) => {
-      if (identifier === 101 && failBlock101) {
+    interceptBlockReads((identifier) => {
+      if (identifier === '101' && failBlock101) {
         throw error;
       }
-      return getBlock(identifier);
     });
 
     const operation = await context.wallet.transfer({ to: address, amount: 1 }).send();
@@ -361,13 +446,11 @@ describe('Wallet confirmation', () => {
 
   it('allows retrying confirmation on the same WalletOperation after reference block lookup fails', async () => {
     const error = new Error('Reference block 100 temporarily unavailable');
-    const getBlock = context.readProvider.getBlock.bind(context.readProvider);
     let failReferenceBlock = true;
-    vi.spyOn(context.readProvider, 'getBlock').mockImplementation(async (identifier) => {
-      if (String(identifier) === '100' && failReferenceBlock) {
+    interceptBlockReads((identifier) => {
+      if (identifier === '100' && failReferenceBlock) {
         throw error;
       }
-      return getBlock(identifier);
     });
 
     const operation = await context.wallet.transfer({ to: address, amount: 1 }).send();
@@ -390,12 +473,20 @@ describe('Wallet confirmation', () => {
   it('allows retrying confirmation on the same WalletOperation after a live head stream error', async () => {
     const streamError = new Error('Live head RPC failed');
     const baseGetBlock = vi.mocked(rpc.getBlock).getMockImplementation()!;
+    const baseGetOperationHashes = vi.mocked(rpc.getOperationHashes!).getMockImplementation()!;
     let failHead = false;
-    vi.spyOn(rpc, 'getBlock').mockImplementation(async (args = { block: 'head' }) => {
+    const failLiveHead = (args: { block: string }) => {
       if ((args.block === 'head' || args.block === head.hash) && failHead) {
         throw streamError;
       }
+    };
+    vi.spyOn(rpc, 'getBlock').mockImplementation(async (args = { block: 'head' }) => {
+      failLiveHead(args);
       return baseGetBlock(args);
+    });
+    vi.spyOn(rpc, 'getOperationHashes').mockImplementation(async (args = { block: 'head' }) => {
+      failLiveHead(args);
+      return baseGetOperationHashes(args);
     });
 
     // Inclusion happens in block 102 after send() when head advances
@@ -425,13 +516,9 @@ describe('Wallet confirmation', () => {
   });
 
   it('times out with ConfirmationTimeoutError when the initial reference block lookup hangs', async () => {
-    const getBlock = context.readProvider.getBlock.bind(context.readProvider);
-    vi.spyOn(context.readProvider, 'getBlock').mockImplementation((identifier) => {
-      if (String(identifier) === '100') {
-        return new Promise<BlockResponse>(() => {});
-      }
-      return getBlock(identifier);
-    });
+    interceptBlockReads((identifier) =>
+      identifier === '100' ? new Promise<void>(() => undefined) : undefined
+    );
 
     const operation = await context.wallet.transfer({ to: address, amount: 1 }).send();
     const rejected = vi.fn();

@@ -84,6 +84,9 @@ function setup(contents: OperationContentsAndResult[] = []) {
   });
   vi.spyOn(rpc, 'getBlockHash').mockResolvedValue(block.hash);
   vi.spyOn(rpc, 'getBlock').mockResolvedValue(block);
+  vi.spyOn(rpc, 'getOperationHashes').mockResolvedValue(
+    block.operations.map((pass) => pass.map((op) => op.hash))
+  );
   return { tezos, provider, rpc };
 }
 
@@ -275,7 +278,8 @@ it('defers mapping until send and anchors before submission', async () => {
   expect(vi.mocked(rpc.getBlockHeaderShell).mock.invocationCallOrder[0]).toBeLessThan(
     vi.mocked(provider.sendOperations).mock.invocationCallOrder[0]
   );
-  expect(rpc.getBlock).toHaveBeenCalledWith({ block: '100' });
+  // Monitoring starts at the level read before submission.
+  expect(rpc.getBlockHash).toHaveBeenCalledWith({ block: '100' });
 });
 
 it.each(['fluent', 'array'])('preserves mixed batch order through the %s route', async (route) => {
