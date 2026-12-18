@@ -101,6 +101,10 @@ interface OperationLimitsOptions {
   explicitGasLimitTotal?: BigNumber;
 }
 
+import { TzReadProvider } from '../read-provider/interface';
+
+type ProtocolConstants = Awaited<ReturnType<TzReadProvider['getProtocolConstants']>>;
+
 const mergeLimits = (
   userDefinedLimit: Limits,
   defaultLimits: Required<Limits>
@@ -116,11 +120,17 @@ const mergeLimits = (
  * PrepareProvider is a utility class to output the prepared format of an operation
  */
 export class PrepareProvider extends Provider implements PreparationProvider {
+  private preparedConstants = new WeakMap<PreparedOperation, ProtocolConstants>();
+
   constructor(
     context: Context,
     private readonly identity?: Readonly<DetachedIdentity>
   ) {
     super(context);
+  }
+
+  getProtocolConstantsForPrepared(prepared: PreparedOperation): ProtocolConstants | undefined {
+    return this.preparedConstants.get(prepared);
   }
 
   private async revealProof(): Promise<string> {
@@ -203,12 +213,15 @@ export class PrepareProvider extends Provider implements PreparationProvider {
   ) {
     const revealNeeded = await this.isRevealOpNeeded([{ kind } as RPCOperation], publicKeyHash);
 
-    return this.getOperationLimits(constants, {
-      opsNeedingGasLimitPatch: typeof gasLimit === 'undefined' ? 1 : 0,
-      explicitGasLimitTotal: revealNeeded
-        ? new BigNumber(getRevealGasLimit(publicKeyHash))
-        : undefined,
-    });
+    return {
+      ...this.getOperationLimits(constants, {
+        opsNeedingGasLimitPatch: typeof gasLimit === 'undefined' ? 1 : 0,
+        explicitGasLimitTotal: revealNeeded
+          ? new BigNumber(getRevealGasLimit(publicKeyHash))
+          : undefined,
+      }),
+      revealNeeded,
+    };
   }
 
   private getFee(op: RPCOpWithFee, counter: number) {
@@ -258,11 +271,15 @@ export class PrepareProvider extends Provider implements PreparationProvider {
     ).suggestedFeeMutez;
   }
 
-  private async addRevealOperationIfNeeded(operation: RPCOperation, publicKeyHash: string) {
+  private async addRevealOperationIfNeeded(
+    operation: RPCOperation,
+    publicKeyHash: string,
+    revealNeeded?: boolean
+  ) {
     if (isOpRequireReveal(operation)) {
       const ops: RPCOperation[] = [operation];
       const { publicKey, pkh } = await this.getKeys();
-      if (await this.isAccountRevealRequired(publicKeyHash)) {
+      if (revealNeeded ?? (await this.isAccountRevealRequired(publicKeyHash))) {
         if (!publicKey) {
           throw new PublicKeyNotFoundError(pkh);
         }
@@ -323,8 +340,12 @@ export class PrepareProvider extends Provider implements PreparationProvider {
 
   private withSimulationMetadata(
     preparedOperation: PreparedOperation,
-    simulation?: PreparedOperation['simulation']
+    simulation?: PreparedOperation['simulation'],
+    protocolConstants?: ProtocolConstants
   ): PreparedOperation {
+    if (protocolConstants) {
+      this.preparedConstants.set(preparedOperation, protocolConstants);
+    }
     if (!simulation) {
       return preparedOperation;
     }
@@ -546,7 +567,7 @@ export class PrepareProvider extends Provider implements PreparationProvider {
       })
     );
 
-    const operation = await this.addRevealOperationIfNeeded(op, pkh);
+    const operation = await this.addRevealOperationIfNeeded(op, pkh, DEFAULT_PARAMS.revealNeeded);
     const ops = this.convertIntoArray(operation);
 
     const hash = await this.getBlockHash();
@@ -567,7 +588,8 @@ export class PrepareProvider extends Provider implements PreparationProvider {
 
     return this.withSimulationMetadata(
       preparedOperation,
-      this.getSingleManagerOperationSimulation(ops, gasLimit)
+      this.getSingleManagerOperationSimulation(ops, gasLimit),
+      protocolConstants
     );
   }
 
@@ -596,7 +618,7 @@ export class PrepareProvider extends Provider implements PreparationProvider {
       ...mergeLimits({ fee, storageLimit, gasLimit }, DEFAULT_PARAMS),
     });
 
-    const operation = await this.addRevealOperationIfNeeded(op, pkh);
+    const operation = await this.addRevealOperationIfNeeded(op, pkh, DEFAULT_PARAMS.revealNeeded);
     const ops = this.convertIntoArray(operation);
 
     const hash = await this.getBlockHash();
@@ -617,7 +639,8 @@ export class PrepareProvider extends Provider implements PreparationProvider {
 
     return this.withSimulationMetadata(
       preparedOperation,
-      this.getSingleManagerOperationSimulation(ops, gasLimit)
+      this.getSingleManagerOperationSimulation(ops, gasLimit),
+      protocolConstants
     );
   }
 
@@ -648,7 +671,7 @@ export class PrepareProvider extends Provider implements PreparationProvider {
       },
     });
 
-    const operation = await this.addRevealOperationIfNeeded(op, pkh);
+    const operation = await this.addRevealOperationIfNeeded(op, pkh, DEFAULT_PARAMS.revealNeeded);
     const ops = this.convertIntoArray(operation);
 
     const hash = await this.getBlockHash();
@@ -668,7 +691,8 @@ export class PrepareProvider extends Provider implements PreparationProvider {
 
     return this.withSimulationMetadata(
       preparedOperation,
-      this.getSingleManagerOperationSimulation(ops, gasLimit)
+      this.getSingleManagerOperationSimulation(ops, gasLimit),
+      protocolConstants
     );
   }
 
@@ -702,7 +726,7 @@ export class PrepareProvider extends Provider implements PreparationProvider {
       },
     });
 
-    const operation = await this.addRevealOperationIfNeeded(op, pkh);
+    const operation = await this.addRevealOperationIfNeeded(op, pkh, DEFAULT_PARAMS.revealNeeded);
     const ops = this.convertIntoArray(operation);
 
     const hash = await this.getBlockHash();
@@ -722,7 +746,8 @@ export class PrepareProvider extends Provider implements PreparationProvider {
 
     return this.withSimulationMetadata(
       preparedOperation,
-      this.getSingleManagerOperationSimulation(ops, gasLimit)
+      this.getSingleManagerOperationSimulation(ops, gasLimit),
+      protocolConstants
     );
   }
 
@@ -758,7 +783,7 @@ export class PrepareProvider extends Provider implements PreparationProvider {
       },
     });
 
-    const operation = await this.addRevealOperationIfNeeded(op, pkh);
+    const operation = await this.addRevealOperationIfNeeded(op, pkh, DEFAULT_PARAMS.revealNeeded);
     const ops = this.convertIntoArray(operation);
 
     const hash = await this.getBlockHash();
@@ -778,7 +803,8 @@ export class PrepareProvider extends Provider implements PreparationProvider {
 
     return this.withSimulationMetadata(
       preparedOperation,
-      this.getSingleManagerOperationSimulation(ops, gasLimit)
+      this.getSingleManagerOperationSimulation(ops, gasLimit),
+      protocolConstants
     );
   }
 
@@ -808,7 +834,7 @@ export class PrepareProvider extends Provider implements PreparationProvider {
       ...mergeLimits({ fee, storageLimit, gasLimit }, DEFAULT_PARAMS),
     });
 
-    const operation = await this.addRevealOperationIfNeeded(op, pkh);
+    const operation = await this.addRevealOperationIfNeeded(op, pkh, DEFAULT_PARAMS.revealNeeded);
     const ops = this.convertIntoArray(operation);
 
     const hash = await this.getBlockHash();
@@ -829,7 +855,8 @@ export class PrepareProvider extends Provider implements PreparationProvider {
 
     return this.withSimulationMetadata(
       preparedOperation,
-      this.getSingleManagerOperationSimulation(ops, gasLimit)
+      this.getSingleManagerOperationSimulation(ops, gasLimit),
+      protocolConstants
     );
   }
 
@@ -863,7 +890,7 @@ export class PrepareProvider extends Provider implements PreparationProvider {
       pkh
     );
 
-    const operation = await this.addRevealOperationIfNeeded(op, pkh);
+    const operation = await this.addRevealOperationIfNeeded(op, pkh, DEFAULT_PARAMS.revealNeeded);
     const ops = this.convertIntoArray(operation);
 
     const hash = await this.getBlockHash();
@@ -884,7 +911,8 @@ export class PrepareProvider extends Provider implements PreparationProvider {
 
     return this.withSimulationMetadata(
       preparedOperation,
-      this.getSingleManagerOperationSimulation(ops, gasLimit)
+      this.getSingleManagerOperationSimulation(ops, gasLimit),
+      protocolConstants
     );
   }
 
@@ -914,7 +942,7 @@ export class PrepareProvider extends Provider implements PreparationProvider {
       ...mergeLimits({ fee, storageLimit, gasLimit }, DEFAULT_PARAMS),
     });
 
-    const operation = await this.addRevealOperationIfNeeded(op, pkh);
+    const operation = await this.addRevealOperationIfNeeded(op, pkh, DEFAULT_PARAMS.revealNeeded);
     const ops = this.convertIntoArray(operation);
 
     const hash = await this.getBlockHash();
@@ -935,7 +963,8 @@ export class PrepareProvider extends Provider implements PreparationProvider {
 
     return this.withSimulationMetadata(
       preparedOperation,
-      this.getSingleManagerOperationSimulation(ops, gasLimit)
+      this.getSingleManagerOperationSimulation(ops, gasLimit),
+      protocolConstants
     );
   }
 
@@ -976,7 +1005,7 @@ export class PrepareProvider extends Provider implements PreparationProvider {
       ...mergeLimits({ fee, storageLimit, gasLimit }, DEFAULT_PARAMS),
     });
 
-    const operation = await this.addRevealOperationIfNeeded(op, pkh);
+    const operation = await this.addRevealOperationIfNeeded(op, pkh, DEFAULT_PARAMS.revealNeeded);
     const ops = this.convertIntoArray(operation);
 
     const hash = await this.getBlockHash();
@@ -997,7 +1026,8 @@ export class PrepareProvider extends Provider implements PreparationProvider {
 
     return this.withSimulationMetadata(
       preparedOperation,
-      this.getSingleManagerOperationSimulation(ops, gasLimit)
+      this.getSingleManagerOperationSimulation(ops, gasLimit),
+      protocolConstants
     );
   }
 
@@ -1033,7 +1063,7 @@ export class PrepareProvider extends Provider implements PreparationProvider {
       ...mergeLimits({ fee, storageLimit, gasLimit }, DEFAULT_PARAMS),
     });
 
-    const operation = await this.addRevealOperationIfNeeded(op, pkh);
+    const operation = await this.addRevealOperationIfNeeded(op, pkh, DEFAULT_PARAMS.revealNeeded);
     const ops = this.convertIntoArray(operation);
 
     const hash = await this.getBlockHash();
@@ -1054,7 +1084,8 @@ export class PrepareProvider extends Provider implements PreparationProvider {
 
     return this.withSimulationMetadata(
       preparedOperation,
-      this.getSingleManagerOperationSimulation(ops, gasLimit)
+      this.getSingleManagerOperationSimulation(ops, gasLimit),
+      protocolConstants
     );
   }
 
@@ -1084,7 +1115,7 @@ export class PrepareProvider extends Provider implements PreparationProvider {
       ...mergeLimits({ fee, storageLimit, gasLimit }, DEFAULT_PARAMS),
     });
 
-    const operation = await this.addRevealOperationIfNeeded(op, pkh);
+    const operation = await this.addRevealOperationIfNeeded(op, pkh, DEFAULT_PARAMS.revealNeeded);
     const ops = this.convertIntoArray(operation);
 
     const hash = await this.getBlockHash();
@@ -1105,7 +1136,8 @@ export class PrepareProvider extends Provider implements PreparationProvider {
 
     return this.withSimulationMetadata(
       preparedOperation,
-      this.getSingleManagerOperationSimulation(ops, gasLimit)
+      this.getSingleManagerOperationSimulation(ops, gasLimit),
+      protocolConstants
     );
   }
 
@@ -1264,7 +1296,7 @@ export class PrepareProvider extends Provider implements PreparationProvider {
       ...mergeLimits({ fee, storageLimit, gasLimit }, DEFAULT_PARAMS),
     });
 
-    const operation = await this.addRevealOperationIfNeeded(op, pkh);
+    const operation = await this.addRevealOperationIfNeeded(op, pkh, DEFAULT_PARAMS.revealNeeded);
     const ops = this.convertIntoArray(operation);
 
     const hash = await this.getBlockHash();
@@ -1285,7 +1317,8 @@ export class PrepareProvider extends Provider implements PreparationProvider {
 
     return this.withSimulationMetadata(
       preparedOperation,
-      this.getSingleManagerOperationSimulation(ops, gasLimit)
+      this.getSingleManagerOperationSimulation(ops, gasLimit),
+      protocolConstants
     );
   }
 
@@ -1315,7 +1348,7 @@ export class PrepareProvider extends Provider implements PreparationProvider {
       ...mergeLimits({ fee, storageLimit, gasLimit }, DEFAULT_PARAMS),
     });
 
-    const operation = await this.addRevealOperationIfNeeded(op, pkh);
+    const operation = await this.addRevealOperationIfNeeded(op, pkh, DEFAULT_PARAMS.revealNeeded);
     const ops = this.convertIntoArray(operation);
 
     const hash = await this.getBlockHash();
@@ -1335,7 +1368,8 @@ export class PrepareProvider extends Provider implements PreparationProvider {
 
     return this.withSimulationMetadata(
       preparedOperation,
-      this.getSingleManagerOperationSimulation(ops, gasLimit)
+      this.getSingleManagerOperationSimulation(ops, gasLimit),
+      protocolConstants
     );
   }
 
@@ -1365,7 +1399,7 @@ export class PrepareProvider extends Provider implements PreparationProvider {
       ...rest,
     });
 
-    const operation = await this.addRevealOperationIfNeeded(op, pkh);
+    const operation = await this.addRevealOperationIfNeeded(op, pkh, DEFAULT_PARAMS.revealNeeded);
     const ops = this.convertIntoArray(operation);
 
     const hash = await this.getBlockHash();
@@ -1385,7 +1419,8 @@ export class PrepareProvider extends Provider implements PreparationProvider {
 
     return this.withSimulationMetadata(
       preparedOperation,
-      this.getSingleManagerOperationSimulation(ops, gasLimit)
+      this.getSingleManagerOperationSimulation(ops, gasLimit),
+      protocolConstants
     );
   }
 
@@ -1415,7 +1450,7 @@ export class PrepareProvider extends Provider implements PreparationProvider {
       ...mergeLimits({ fee, storageLimit, gasLimit }, DEFAULT_PARAMS),
     });
 
-    const operation = await this.addRevealOperationIfNeeded(op, pkh);
+    const operation = await this.addRevealOperationIfNeeded(op, pkh, DEFAULT_PARAMS.revealNeeded);
     const ops = this.convertIntoArray(operation);
 
     const hash = await this.getBlockHash();
@@ -1435,7 +1470,8 @@ export class PrepareProvider extends Provider implements PreparationProvider {
 
     return this.withSimulationMetadata(
       preparedOperation,
-      this.getSingleManagerOperationSimulation(ops, gasLimit)
+      this.getSingleManagerOperationSimulation(ops, gasLimit),
+      protocolConstants
     );
   }
 
@@ -1524,7 +1560,7 @@ export class PrepareProvider extends Provider implements PreparationProvider {
     const gasLimitPatchableIndexes = gasLimitPatchableFlags.flatMap((isPatchable, index) =>
       isPatchable ? [index] : []
     );
-    return {
+    const preparedOperation: PreparedOperation = {
       opOb: {
         branch: hash,
         contents,
@@ -1538,6 +1574,8 @@ export class PrepareProvider extends Provider implements PreparationProvider {
             }
           : undefined,
     };
+    this.preparedConstants.set(preparedOperation, protocolConstants);
+    return preparedOperation;
   }
 
   /**
@@ -1585,7 +1623,7 @@ export class PrepareProvider extends Provider implements PreparationProvider {
       parameters: params.parameter,
     } as RPCOperation;
 
-    const operation = await this.addRevealOperationIfNeeded(op, pkh);
+    const operation = await this.addRevealOperationIfNeeded(op, pkh, DEFAULT_PARAMS.revealNeeded);
     const ops = this.convertIntoArray(operation);
 
     const contents = this.constructOpContents(ops, headCounter, pkh);
@@ -1601,7 +1639,8 @@ export class PrepareProvider extends Provider implements PreparationProvider {
 
     return this.withSimulationMetadata(
       preparedOperation,
-      this.getSingleManagerOperationSimulation(ops, params.gasLimit)
+      this.getSingleManagerOperationSimulation(ops, params.gasLimit),
+      protocolConstants
     );
   }
 

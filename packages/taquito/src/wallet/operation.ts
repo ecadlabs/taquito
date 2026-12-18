@@ -196,10 +196,16 @@ export class WalletOperation {
       return 0;
     }
 
+    const headLevel$ = from(
+      typeof this.context.readProvider.getBlockLevel === 'function'
+        ? this.context.readProvider.getBlockLevel('head')
+        : this.context.readProvider.getBlock('head').then((head) => head.header.level)
+    );
+
     return firstValueFrom(
-      combineLatest([this._includedInBlock, from(this.context.readProvider.getBlock('head'))]).pipe(
-        map(([foundAtBlock, head]) => {
-          return head.header.level - foundAtBlock.header.level + 1;
+      combineLatest([this._includedInBlock, headLevel$]).pipe(
+        map(([foundAtBlock, headLevel]) => {
+          return headLevel - foundAtBlock.header.level + 1;
         }),
         first()
       ),

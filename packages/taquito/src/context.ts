@@ -15,7 +15,7 @@ import { Wallet, LegacyWalletProvider, WalletProvider } from './wallet';
 import { ParserProvider } from './parser/interface';
 import { MichelCodecParser } from './parser/michel-codec-parser';
 import { Packer } from './packer/interface';
-import { RpcPacker } from './packer/rpc-packer';
+import { MichelCodecPacker } from './packer/michel-codec-packer';
 import { BehaviorSubject } from 'rxjs';
 import { GlobalConstantsProvider } from './global-constants/interface-global-constants-provider';
 import { NoopGlobalConstantsProvider } from './global-constants/noop-global-constants-provider';
@@ -122,7 +122,7 @@ export class Context {
     this.operationFactory = new OperationFactory(this);
     this._walletProvider = wallet ? wallet : new LegacyWalletProvider(this);
     this._parser = parser ? parser : new MichelCodecParser(this);
-    this._packer = packer ? packer : new RpcPacker(this);
+    this._packer = packer ? packer : new MichelCodecPacker();
     this._globalConstantsProvider = globalConstantsProvider
       ? globalConstantsProvider
       : new NoopGlobalConstantsProvider();
