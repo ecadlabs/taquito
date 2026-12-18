@@ -8,6 +8,21 @@
 // --root   checkout whose built packages are measured (default: this repo). Run `npm run build` first.
 // --cache  also run flows 1-4 and 6 through RpcClientCache ("both"), or only one mode.
 // --label  free text stored in the output.
+// --replay the RPC is replay.js serve: confirmation flows take their operation from it, the
+//          chain restarts before each run and polling runs every 100 ms.
+//
+// Repeatable runs without network access or keys, against Shadownet responses recorded in
+// fixtures/ (compare two checkouts, then print the table):
+//
+//   node scripts/wire-bench/replay.js serve --fixture scripts/wire-bench/fixtures/shadownet-replay.json \
+//     --chain scripts/wire-bench/fixtures/shadownet-chain.json.gz --block-ms 300 --latency 50 &
+//   node scripts/wire-bench/bench.js --replay --rpc http://127.0.0.1:18731 --runs 7 --out main.json
+//   node scripts/wire-bench/bench.js --replay --rpc http://127.0.0.1:18731 --runs 7 \
+//     --root ../other-checkout --out branch.json
+//   node scripts/wire-bench/report.js main.json branch.json
+//
+// Flows 6 and 7 read off-chain metadata and Sapling state and are not in the fixtures. A
+// request that a change adds needs recording first (replay.js record, see its header).
 //
 // For every run a fresh TezosToolkit is created, so no state carries over between runs. One
 // warm-up request opens the connection first; connection setup is not part of the numbers.
@@ -38,6 +53,7 @@ function parseArgs(argv) {
     else if (k === '--cache') ((args.cache = v), i++);
     else if (k === '--out') ((args.out = v), i++);
     else if (k === '--label') ((args.label = v), i++);
+    else if (k === '--replay') args.replay = true;
     else throw new Error(`unknown argument ${k}`);
   }
   return args;
@@ -57,18 +73,22 @@ function loadTaquito(root) {
 const CACHEABLE = new Set([
   '1-balance-delegate',
   '2-contract-read',
+  '2a-at-storage',
   '3a-estimate-transfer',
   '3b-estimate-call',
   '3c-estimate-batch5',
   '4a-transfer-to-sign',
   '4b-call-to-sign',
+  '4c-batch3-to-sign',
   '6-token-metadata',
 ]);
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const T = loadTaquito(args.root);
-  const names = args.flows || Object.keys(flows);
+  // Replay fixtures do not cover the live-only flows (off-chain metadata, Sapling state).
+  const names =
+    args.flows || Object.keys(flows).filter((name) => !(args.replay && flows[name].liveOnly));
   const modes = args.cache === 'both' ? [false, true] : [args.cache === 'on'];
   const recorder = new Recorder();
   const results = [];
@@ -82,13 +102,20 @@ async function main() {
     for (const cache of modes) {
       if (cache && !CACHEABLE.has(name)) continue;
       for (let run = 0; run < args.runs; run++) {
-        const setup = flow.pending ? await pendingOperation(args.rpc) : undefined;
+        let setup;
+        if (flow.pending && args.replay) {
+          setup = await fetch(`${args.rpc}/__bench/chain`).then((r) => r.json());
+          await fetch(`${args.rpc}/__bench/reset?chain=1`, { method: 'POST' });
+        } else if (flow.pending) {
+          setup = await pendingOperation(args.rpc);
+        }
         recorder.start();
         const t0 = performance.now();
         let outcome;
         let error;
         try {
-          outcome = await flow.run({ T, rpcUrl: args.rpc, fx: defaults, cache, setup });
+          const pollMs = args.replay ? 100 : undefined;
+          outcome = await flow.run({ T, rpcUrl: args.rpc, fx: defaults, cache, setup, pollMs });
         } catch (e) {
           error = e && e.stack ? e.stack.split('\n').slice(0, 3).join(' | ') : String(e);
         }
@@ -97,6 +124,11 @@ async function main() {
         await new Promise((r) => setTimeout(r, 50));
         const records = recorder.stop();
         const summary = summarise(records);
+        if (args.replay) {
+          const misses = await fetch(`${args.rpc}/__bench/misses`).then((r) => r.json());
+          if (misses.length) error = `${error ? error + ' | ' : ''}not recorded: ${misses[0][0]}`;
+          await fetch(`${args.rpc}/__bench/reset`, { method: 'POST' });
+        }
         // Transport bytes on the sockets (HTTP/2 frames with HPACK headers, or HTTP/1.1), new connections included.
         summary.socketUp = recorder.lastSocket.written;
         summary.socketDown = recorder.lastSocket.read;

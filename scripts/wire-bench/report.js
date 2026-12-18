@@ -119,8 +119,8 @@ function single(data, showEndpoints) {
 function compare(files) {
   const [base, ...cands] = files.map((f) => byFlow(JSON.parse(fs.readFileSync(f, 'utf8'))));
   const lines = [
-    '| flow | requests | round trips | full blocks read | bytes total | change | socket bytes | wall ms median (min-max) |',
-    '|---|---|---|---|---|---|---|---|',
+    '| flow | failed runs | requests | round trips | full blocks read | bytes total | change | socket bytes | wall ms median (min-max) |',
+    '|---|---|---|---|---|---|---|---|---|',
   ];
   const totals = [0, ...cands.map(() => 0)];
   const sockets = [0, ...cands.map(() => 0)];
@@ -134,11 +134,11 @@ function compare(files) {
     }
     const col = (get) => [b, ...cs].map((x) => (x ? get(x) : '-')).join(' → ');
     lines.push(
-      `| ${k} | ${col((x) => x.requests)} | ${col((x) => x.roundTrips)} | ${col((x) => x.fullBlocks)} | ${col((x) => fmt(x.total))} | ${cs.map((c) => (c ? pct(b.total, c.total) : '-')).join(', ')} | ${col((x) => fmt(x.socket))} | ${col((x) => `${fmt(x.wall)} (${fmt(x.wallMin)}-${fmt(x.wallMax)})`)} |`
+      `| ${k} | ${col((x) => x.failed)} | ${col((x) => x.requests)} | ${col((x) => x.roundTrips)} | ${col((x) => x.fullBlocks)} | ${col((x) => fmt(x.total))} | ${cs.map((c) => (c ? pct(b.total, c.total) : '-')).join(', ')} | ${col((x) => fmt(x.socket))} | ${col((x) => `${fmt(x.wall)} (${fmt(x.wallMin)}-${fmt(x.wallMax)})`)} |`
     );
   }
   lines.push(
-    `| **suite** | | | | ${totals.map(fmt).join(' → ')} | ${totals
+    `| **suite** | | | | | ${totals.map(fmt).join(' → ')} | ${totals
       .slice(1)
       .map((t) => pct(totals[0], t))
       .join(', ')} | ${sockets.map(fmt).join(' → ')} | |`

@@ -65,6 +65,17 @@ function withSigner(T, tezos, fx) {
   return tezos;
 }
 
+// Poll the head every pollMs instead of a third of the block time (replay runs fast blocks).
+function withPolling(T, tezos, pollMs) {
+  if (pollMs) {
+    const { PollingSubscribeProvider } = T.taquito;
+    tezos.setStreamProvider(
+      tezos.getFactory(PollingSubscribeProvider)({ pollingIntervalMilliseconds: pollMs })
+    );
+  }
+  return tezos;
+}
+
 function updateOperator(fx, operator) {
   return [{ add_operator: { owner: fx.sourcePkh, operator, token_id: 0 } }];
 }
@@ -88,6 +99,14 @@ const flows = {
       await storage.ledger.getMultipleValues(keys);
       const v = await tezos.contract.at(fx.viewContract);
       await v.contractViews.add(1).executeView({ viewCaller: fx.fa2 });
+    },
+  },
+  '2a-at-storage': {
+    async run({ T, rpcUrl, fx, cache }) {
+      const tezos = makeToolkit(T, rpcUrl, { cache });
+      const c = await tezos.contract.at(fx.fa2);
+      await c.storage();
+      await c.storage();
     },
   },
   '3a-estimate-transfer': {
@@ -132,20 +151,45 @@ const flows = {
       );
     },
   },
+  '4c-batch3-to-sign': {
+    async run({ T, rpcUrl, fx, cache }) {
+      const tezos = withSigner(T, makeToolkit(T, rpcUrl, { cache }), fx);
+      const c = await tezos.contract.at(fx.fa2);
+      const batch = tezos.contract
+        .batch()
+        .withTransfer({ to: fx.recipient, amount: 1, mutez: true })
+        .withTransfer({ to: fx.operators[1], amount: 1, mutez: true })
+        .withContractCall(c.methodsObject.update_operators(updateOperator(fx, fx.operators[0])));
+      return untilSigning(batch.send());
+    },
+  },
   '5a-wallet-confirm3': {
     pending: true,
-    async run({ T, rpcUrl, setup }) {
-      const tezos = makeToolkit(T, rpcUrl);
+    async run({ T, rpcUrl, setup, pollMs }) {
+      const tezos = withPolling(T, makeToolkit(T, rpcUrl), pollMs);
       tezos.setProvider({ config: { confirmationPollingTimeoutSecond: 60 } });
       const op = await tezos.operation.createOperation(setup.opHash);
       const res = await op.confirmation(3);
       return { blocks: res && res.block ? res.block.header.level - setup.headLevel : undefined };
     },
   },
+  // As after wallet.transfer().send(): monitoring starts at the head level read before sending.
+  '5c-wallet-send-confirm1': {
+    pending: true,
+    async run({ T, rpcUrl, setup, pollMs }) {
+      const tezos = withPolling(T, makeToolkit(T, rpcUrl), pollMs);
+      tezos.setProvider({ config: { confirmationPollingTimeoutSecond: 60 } });
+      const op = await tezos.operation.createOperation(setup.opHash, {
+        blockIdentifier: String(setup.headLevel),
+      });
+      const res = await op.confirmation(1);
+      return { blocks: res && res.block ? res.block.header.level - setup.headLevel : undefined };
+    },
+  },
   '5b-contract-confirm3': {
     pending: true,
-    async run({ T, rpcUrl, setup }) {
-      const tezos = makeToolkit(T, rpcUrl);
+    async run({ T, rpcUrl, setup, pollMs }) {
+      const tezos = withPolling(T, makeToolkit(T, rpcUrl), pollMs);
       const op = new T.taquito.Operation(
         setup.opHash,
         { opbytes: '', opOb: { branch: setup.branch, contents: [] } },
@@ -157,6 +201,7 @@ const flows = {
     },
   },
   '6-token-metadata': {
+    liveOnly: true,
     async run({ T, rpcUrl, fx, cache }) {
       const tezos = makeToolkit(T, rpcUrl, { cache });
       tezos.addExtension(new T.tzip16.Tzip16Module());
@@ -168,6 +213,7 @@ const flows = {
     },
   },
   '7-sapling-scan': {
+    liveOnly: true,
     async run({ T, rpcUrl, fx }) {
       const tezos = makeToolkit(T, rpcUrl);
       const sk = await T.sapling.InMemorySpendingKey.fromMnemonic(fx.saplingMnemonic);
