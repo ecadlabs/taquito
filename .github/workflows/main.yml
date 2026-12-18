@@ -217,7 +217,6 @@ jobs:
           # doubling delays from 1 s wait about two minutes before a read fails.
           TAQUITO_HTTP_RETRY_COUNT: '7'
           TAQUITO_HTTP_RETRY_BASE_MS: '1000'
-          TAQUITO_HTTP_RETRY_TRANSIENT_500: '1'
           TAQUITO_DIAG_BALANCE_WARN_MUTEZ: '9000000'
       - name: Upload timing artifact
         if: always()
@@ -284,7 +283,6 @@ jobs:
           # doubling delays from 1 s wait about two minutes before a read fails.
           TAQUITO_HTTP_RETRY_COUNT: '7'
           TAQUITO_HTTP_RETRY_BASE_MS: '1000'
-          TAQUITO_HTTP_RETRY_TRANSIENT_500: '1'
           TAQUITO_DIAG_BALANCE_WARN_MUTEZ: '9000000'
       - name: Upload timing artifact
         if: always()
