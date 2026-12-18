@@ -22,6 +22,7 @@ import {
   BigMapKey,
   BigMapResponse,
   BlockHeaderResponse,
+  BlockHeaderShellResponse,
   BlockMetadata,
   BlockResponse,
   ConstantsResponse,
@@ -541,6 +542,32 @@ export class RpcClientCache implements RpcClientInterface {
   }
 
   /**
+   * @param address address from which we want to retrieve the counter
+   * @param options contains generic configuration for rpc calls to specified block (default to head)
+   * Access the counter of a contract, if any.
+   */
+  async getCounter(
+    address: string,
+    { block }: { block: string } = defaultRPCOptions
+  ): Promise<string> {
+    this.validateAddress(address);
+    const key = this.formatCacheKey(this.rpcClient.getRpcUrl(), RPCMethodName.GET_COUNTER, [
+      block,
+      address,
+    ]);
+    if (this.has(key)) {
+      return this.get(key);
+    } else {
+      const response =
+        typeof this.rpcClient.getCounter === 'function'
+          ? this.rpcClient.getCounter(address, { block })
+          : this.rpcClient.getContract(address, { block }).then(({ counter }) => counter || '0');
+      this.put(key, response);
+      return response;
+    }
+  }
+
+  /**
    * @param address contract address from which we want to retrieve the manager
    * @param options contains generic configuration for rpc calls to specified block (default to head)
    * Access the manager of an implicit contract
@@ -765,6 +792,63 @@ export class RpcClientCache implements RpcClientInterface {
       return this.get(key);
     } else {
       const response = this.rpcClient.getBlockHeader({ block });
+      this.put(key, response);
+      return response;
+    }
+  }
+
+  /**
+   * @param options contains generic configuration for rpc calls to specified block (default to head)
+   * The shell header of the block
+   */
+  async getBlockHeaderShell({
+    block,
+  }: RPCOptions = defaultRPCOptions): Promise<BlockHeaderShellResponse> {
+    const key = this.formatCacheKey(
+      this.rpcClient.getRpcUrl(),
+      RPCMethodName.GET_BLOCK_HEADER_SHELL,
+      [block]
+    );
+    if (this.has(key)) {
+      return this.get(key);
+    } else {
+      const response =
+        typeof this.rpcClient.getBlockHeaderShell === 'function'
+          ? this.rpcClient.getBlockHeaderShell({ block })
+          : this.getBlockHeader({ block }).then((header) => ({
+              level: header.level,
+              proto: header.proto,
+              predecessor: header.predecessor,
+              timestamp: header.timestamp,
+              validation_pass: header.validation_pass,
+              operations_hash: header.operations_hash,
+              fitness: header.fitness,
+              context: header.context,
+            }));
+      this.put(key, response);
+      return response;
+    }
+  }
+
+  /**
+   * @param options contains generic configuration for rpc calls to specified block (default to head)
+   * List of operation hashes included in the block, grouped by validation pass.
+   */
+  async getOperationHashes({ block }: RPCOptions = defaultRPCOptions): Promise<string[][]> {
+    const key = this.formatCacheKey(
+      this.rpcClient.getRpcUrl(),
+      RPCMethodName.GET_OPERATION_HASHES,
+      [block]
+    );
+    if (this.has(key)) {
+      return this.get(key);
+    } else {
+      const response =
+        typeof this.rpcClient.getOperationHashes === 'function'
+          ? this.rpcClient.getOperationHashes({ block })
+          : this.getBlock({ block }).then((fullBlock) =>
+              fullBlock.operations.map((pass) => pass.map((op) => op.hash))
+            );
       this.put(key, response);
       return response;
     }

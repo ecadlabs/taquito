@@ -43,7 +43,10 @@ describe('RpcContractProvider test', () => {
       getBigMapExpr: vi.fn(),
       getEntrypoints: vi.fn(),
       getBlock: vi.fn(),
-      getScript: vi.fn(),
+      getScript: vi.fn(async (address: string, options?: any) => {
+        const contract = await mockRpcClient.getContract(address, options);
+        return contract?.script;
+      }),
       getManagerKey: vi.fn(),
       getStorage: vi.fn(),
       getBlockHeader: vi.fn(),

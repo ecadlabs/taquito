@@ -32,7 +32,11 @@ import { validateOperation, ValidationResult } from '@taquito/utils';
 import { createObservableFromSubscription } from '../subscribe/create-observable-from-subscription';
 import { ConfirmationTimeoutError, InvalidConfirmationCountError } from '../errors';
 import { InvalidOperationHashError } from '@taquito/core';
-import { isBlockHashIdentifier } from '../read-provider/interface';
+import {
+  BlockConfirmationSummary,
+  BlockIdentifier,
+  isBlockHashIdentifier,
+} from '../read-provider/interface';
 import { OperationReorgError } from './errors';
 
 const env = typeof process !== 'undefined' ? process.env : undefined;
@@ -108,13 +112,34 @@ const traceOperation = (payload: Record<string, unknown>) => {
 // Limit the work performed for one mismatched head, including for old operation objects.
 const REINCLUSION_SEARCH_BLOCKS = 120;
 
+type ConfirmationBlock = BlockConfirmationSummary | BlockResponse;
+
+const hasBlockOperationHash = (block: ConfirmationBlock, opHash: string): boolean => {
+  if ('operationHashes' in block) {
+    for (let i = block.operationHashes.length - 1; i >= 0; i--) {
+      if (block.operationHashes[i].includes(opHash)) {
+        return true;
+      }
+    }
+    return false;
+  }
+  for (let i = block.operations.length - 1; i >= 0; i--) {
+    for (const op of block.operations[i]) {
+      if (op.hash === opHash) {
+        return true;
+      }
+    }
+  }
+  return false;
+};
+
 // A head and the inclusion block that its branch was checked against.
 interface BranchEvidence {
-  head: BlockResponse;
-  inclusion: BlockResponse;
+  head: ConfirmationBlock;
+  inclusion: ConfirmationBlock;
 }
 
-const isSameOrChildOf = (head: BlockResponse, previous: BlockResponse | undefined) =>
+const isSameOrChildOf = (head: ConfirmationBlock, previous: ConfirmationBlock | undefined) =>
   previous !== undefined &&
   (head.hash === previous.hash || head.header.predecessor === previous.hash);
 
@@ -128,9 +153,16 @@ interface PollingConfig {
  */
 export class Operation {
   private _pollingConfig$ = new ReplaySubject<PollingConfig>(1);
-  private lastHead: BlockResponse | undefined;
+  private lastHead: ConfirmationBlock | undefined;
   private lastObservedHeadHash: string | undefined;
-  protected _includedInBlock = new ReplaySubject<BlockResponse>(1);
+  protected _includedInBlock = new ReplaySubject<ConfirmationBlock>(1);
+
+  private fetchConfirmationBlock(block: BlockIdentifier): Promise<ConfirmationBlock> {
+    if (typeof this.context.readProvider.getBlockConfirmationSummary === 'function') {
+      return this.context.readProvider.getBlockConfirmationSummary(block);
+    }
+    return this.context.readProvider.getBlock(block);
+  }
 
   private currentHead$ = this._pollingConfig$.pipe(
     switchMap((config) => {
@@ -143,9 +175,21 @@ export class Operation {
       );
     }),
     switchMap(() => {
-      return defer(() =>
-        createObservableFromSubscription(this.context.stream.subscribeBlock('head'))
-      ).pipe(
+      const headBlock$ =
+        typeof this.context.readProvider.getBlockConfirmationSummary === 'function' &&
+        typeof this.context.stream.subscribe === 'function'
+          ? defer(() =>
+              createObservableFromSubscription(this.context.stream.subscribe('head'))
+            ).pipe(
+              concatMap((hash) =>
+                this.fetchConfirmationBlock(hash as BlockIdentifier)
+              )
+            )
+          : defer(() =>
+              createObservableFromSubscription(this.context.stream.subscribeBlock('head'))
+            );
+
+      return headBlock$.pipe(
         tap((head) => (this.lastObservedHeadHash = head.hash)),
         // Finish each backfill before handling another head, even when reads take longer than a block.
         concatMap((newHead) => {
@@ -173,7 +217,7 @@ export class Operation {
               }
               return range(prevHead + 1, missed).pipe(
                 concatMap((level) =>
-                  this.context.readProvider.getBlock(`${hash}~${newHead.header.level - level}`)
+                  this.fetchConfirmationBlock(`${hash}~${newHead.header.level - level}`)
                 ),
                 map((block) => ({ block, observed: false })),
                 endWith(observed)
@@ -195,14 +239,10 @@ export class Operation {
   // Observable that emit once operation is seen in a block
   private confirmed$ = this.currentHead$.pipe(
     map(({ block: head }) => {
-      for (let i = head.operations.length - 1; i >= 0; i--) {
-        for (const op of head.operations[i]) {
-          if (op.hash === this.hash) {
-            this._foundAt = head.header.level;
-            this._includedInBlock.next(head);
-            return this._foundAt;
-          }
-        }
+      if (hasBlockOperationHash(head, this.hash)) {
+        this._foundAt = head.header.level;
+        this._includedInBlock.next(head);
+        return this._foundAt;
       }
 
       if (head.header.level - this._foundAt >= 0) {
@@ -230,18 +270,18 @@ export class Operation {
     return inclusionBlock;
   }
 
-  private includesOperation(block: BlockResponse) {
-    return block.operations.some((pass) => pass.some((operation) => operation.hash === this.hash));
+  private includesOperation(block: ConfirmationBlock) {
+    return hasBlockOperationHash(block, this.hash);
   }
 
   // Finds the inclusion on the head's branch. Without one, `searchedToBranch` says whether the
   // walk reached the forged branch block, which proves that the whole branch omits the operation.
   private async findConfirmationInclusion(
-    head: BlockResponse,
-    recordedInclusion: BlockResponse
-  ): Promise<{ inclusion?: BlockResponse; searchedToBranch: boolean }> {
+    head: ConfirmationBlock,
+    recordedInclusion: ConfirmationBlock
+  ): Promise<{ inclusion?: ConfirmationBlock; searchedToBranch: boolean }> {
     const distance = head.header.level - recordedInclusion.header.level;
-    const found = (inclusion: BlockResponse) => ({ inclusion, searchedToBranch: true });
+    const found = (inclusion: ConfirmationBlock) => ({ inclusion, searchedToBranch: true });
     if (distance === 0 && head.hash === recordedInclusion.hash) return found(recordedInclusion);
     if (distance === 1 && head.header.predecessor === recordedInclusion.hash) {
       return found(recordedInclusion);
@@ -265,7 +305,7 @@ export class Operation {
       if (!isBlockHashIdentifier(predecessor)) {
         throw new Error('Cannot verify confirmation with an invalid predecessor block hash');
       }
-      const parent = await this.context.readProvider.getBlock(predecessor);
+      const parent = await this.fetchConfirmationBlock(predecessor);
       if (parent.hash !== predecessor || parent.header.level !== block.header.level - 1) {
         throw new Error('The read provider returned an inconsistent predecessor block');
       }
@@ -371,8 +411,8 @@ export class Operation {
               return undefined;
             }
             try {
-              let inclusion: BlockResponse | undefined;
-              let recordedInclusion: BlockResponse;
+              let inclusion: ConfirmationBlock | undefined;
+              let recordedInclusion: ConfirmationBlock;
               let searchedToBranch = true;
               if (verified !== undefined && extendsVerifiedHead) {
                 inclusion = verified.inclusion;
