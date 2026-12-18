@@ -327,6 +327,14 @@ export class WalletOperation {
     return of(inclusion);
   }
 
+  /**
+   * Emits for each new head once the operation is included, until `confirmations` is reached.
+   * `currentConfirmation` counts the blocks from the inclusion block to the head on the head's
+   * branch. When a reorg moves the inclusion to a later level, the count restarts from the new
+   * inclusion block and can be lower than in an earlier event.
+   *
+   * @param confirmations Number of confirmations to wait for, default `config.defaultConfirmationCount`
+   */
   confirmationObservable(confirmations?: number) {
     if (typeof confirmations !== 'undefined' && confirmations < 1) {
       throw new InvalidConfirmationCountError(confirmations);

@@ -52,3 +52,6 @@ Finally, when the Observable reaches the number of confirmations required, the w
 
 >[!NOTE]
 > The length of the `evts` array is equal to `n confirmations + 1` because the Observable sends a `confirmation 0` value with the block level at which the operation was injected.
+
+>[!NOTE]
+> `currentConfirmation` counts the blocks from the block that includes the operation to the current head, on the head's branch. If a reorg removes the inclusion block and the operation is included again at a later level, the count restarts from the new inclusion block, so an event can carry a lower `currentConfirmation` than the one before it, and `evts` gets longer.
