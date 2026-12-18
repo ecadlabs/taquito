@@ -782,7 +782,7 @@ const configurePollingInterval = (
 
 const isLoopbackRpc = (rpc: string) => /^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/i.test(rpc);
 
-const configureRpcCache = (rpc: string, rpcCacheMilliseconds: string, networkName?: string) => {
+const configureRpcCache = (rpc: string, rpcCacheMilliseconds: string, networkName: string) => {
   const failoverUrls =
     networkName === 'SHADOWNET' && !isLoopbackRpc(rpc)
       ? resolveShadownetRpcFailoverUrls(rpc)
@@ -947,7 +947,7 @@ export const CONFIGS = () => {
             });
           },
           createAddress: async (prefix: PrefixV2 = PrefixV2.P256SecretKey) => {
-            const tezos = configureRpcCache(rpc, rpcCacheMilliseconds);
+            const tezos = configureRpcCache(rpc, rpcCacheMilliseconds, networkName);
             tezos.setProvider({ protocol });
             setupForger(tezos, forger);
             configurePollingInterval(tezos, pollingIntervalMilliseconds);
