@@ -53,6 +53,7 @@ import { BatchGasLimitExceededError, RevealEstimateError } from './errors';
 import { ContractMethodObject, ContractProvider } from '../contract';
 import { Provider } from '../provider';
 import { PrepareProvider } from '../prepare/prepare-provider';
+import { settleInOrder } from '../settle-in-order';
 import { getRevealOperationSize } from '../constants';
 import { PreparedOperation } from '../prepare';
 import {
@@ -381,27 +382,33 @@ export class RPCEstimateProvider extends Provider implements EstimationProvider 
       | 'hard_gas_limit_per_block'
     >
   ) {
-    let feeParams: FeeParams = DEFAULT_FEE_PARAMS;
-    try {
+    // These reads do not depend on each other; start them together.
+    const [feeParams, forgedOperation, chainId] = await settleInOrder([
       // Tezos X / Tezlink nodes expose the current fee acceptance thresholds through
       // `mempool/filter`. On L1 these values are usually close to Taquito's historical
       // defaults, but on Tezos X the byte fee is higher and the gas-price component is
       // dynamic, so hardcoded L1 constants can underprice operations.
-      feeParams = feeParamsFromMempoolFilter(
-        await this.rpc.getMempoolFilter({ include_default: true })
-      );
-    } catch {
-      // Fall back to L1 defaults when the endpoint is missing or unavailable.
-    }
+      (async (): Promise<FeeParams> => {
+        try {
+          return feeParamsFromMempoolFilter(
+            await this.rpc.getMempoolFilter({ include_default: true })
+          );
+        } catch {
+          // Fall back to L1 defaults when the endpoint is missing or unavailable.
+          return DEFAULT_FEE_PARAMS;
+        }
+      })(),
+      this.forge(op),
+      this.context.readProvider.getChainId(),
+    ]);
 
-    const forgedOperation = await this.forge(op);
     const {
       opbytes: initialOpBytes,
       opOb: { branch, contents },
     } = forgedOperation;
     const operation: RPCSimulateOperationParam = {
       operation: { branch, contents, signature: STUB_SIGNATURE },
-      chain_id: await this.context.readProvider.getChainId(),
+      chain_id: chainId,
     };
 
     let currentOperation = operation;
