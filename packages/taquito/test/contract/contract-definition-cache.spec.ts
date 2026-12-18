@@ -230,4 +230,26 @@ describe('Parallel .at() loading and contract definition cache', () => {
     cache.clear();
     expect(cache.get(rpc, readProvider, ADDRESS_1)).toBeUndefined();
   });
+
+  it('does not repopulate the cache when clearContractCache() runs during an in-flight lookup', async () => {
+    const firstScriptDeferred = createDeferred<{ script: typeof SCRIPT }>();
+    const mockRpc = createMockRpc();
+    mockRpc.getContract
+      .mockReturnValueOnce(firstScriptDeferred.promise)
+      .mockResolvedValueOnce({ script: SCRIPT });
+
+    const toolkit = new TezosToolkit(mockRpc as any);
+    const pending = toolkit.contract.at(ADDRESS_1);
+
+    await Promise.resolve();
+    (toolkit as any)._context.clearContractCache();
+
+    firstScriptDeferred.resolve({ script: SCRIPT });
+    const first = await pending;
+
+    const second = await toolkit.contract.at(ADDRESS_1);
+    expect(mockRpc.getContract).toHaveBeenCalledTimes(2);
+    expect(mockRpc.getEntrypoints).toHaveBeenCalledTimes(2);
+    expect(second.schema).not.toBe(first.schema);
+  });
 });

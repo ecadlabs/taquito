@@ -42,8 +42,13 @@ export class ContractDefinitionCache {
     TzReadProvider,
     WeakMap<RpcClientInterface, Map<string, Promise<LoadedContractDefinition>>>
   >();
+  private generation = 0;
 
   constructor(private readonly maxEntries: number = DEFAULT_MAX_CACHE_ENTRIES) {}
+
+  getGeneration(): number {
+    return this.generation;
+  }
 
   private getKey(rpc: RpcClientInterface, address: string): string {
     const rpcUrl = typeof rpc.getRpcUrl === 'function' ? rpc.getRpcUrl() : '';
@@ -92,8 +97,12 @@ export class ContractDefinitionCache {
     rpc: RpcClientInterface,
     readProvider: TzReadProvider,
     address: string,
-    definition: CachedContractDefinition
+    definition: CachedContractDefinition,
+    expectedGeneration?: number
   ): void {
+    if (expectedGeneration !== undefined && expectedGeneration !== this.generation) {
+      return;
+    }
     const bucket = this.getBucket(this.entries, rpc, readProvider, true)!;
     const key = this.getKey(rpc, address);
     if (bucket.has(key)) {
@@ -120,13 +129,20 @@ export class ContractDefinitionCache {
       return existing;
     }
 
+    const clearGeneration = this.generation;
     const pending = loader()
       .then((loaded) => {
-        this.set(rpc, readProvider, address, {
-          code: loaded.script.code,
-          entrypoints: loaded.entrypoints,
-          schemas: loaded.schemas,
-        });
+        this.set(
+          rpc,
+          readProvider,
+          address,
+          {
+            code: loaded.script.code,
+            entrypoints: loaded.entrypoints,
+            schemas: loaded.schemas,
+          },
+          clearGeneration
+        );
         return loaded;
       })
       .finally(() => {
@@ -140,6 +156,7 @@ export class ContractDefinitionCache {
   }
 
   clear(): void {
+    this.generation += 1;
     this.entries = new WeakMap();
     this.inflight = new WeakMap();
   }
@@ -218,12 +235,19 @@ export async function loadContractDefinitionForAt(
     return cache.getOrLoad(rpc, readProvider, address, loadWithFallback);
   }
 
+  const clearGeneration = cache.getGeneration();
   const loaded = await loadWithFallback();
-  cache.set(rpc, readProvider, address, {
-    code: loaded.script.code,
-    entrypoints: loaded.entrypoints,
-    schemas: loaded.schemas,
-  });
+  cache.set(
+    rpc,
+    readProvider,
+    address,
+    {
+      code: loaded.script.code,
+      entrypoints: loaded.entrypoints,
+      schemas: loaded.schemas,
+    },
+    clearGeneration
+  );
   return loaded;
 }
 
@@ -247,6 +271,7 @@ export async function loadContractDefinitionForExactBlock(
     }
   }
 
+  const clearGeneration = cache.getGeneration();
   const [script, entrypoints] = await Promise.all([
     readProvider.getScript(address, block),
     rpc.getEntrypoints(address, { block: String(block) }),
@@ -259,11 +284,17 @@ export async function loadContractDefinitionForExactBlock(
   };
 
   if (useCache) {
-    cache.set(rpc, readProvider, address, {
-      code: loaded.script.code,
-      entrypoints: loaded.entrypoints,
-      schemas: loaded.schemas,
-    });
+    cache.set(
+      rpc,
+      readProvider,
+      address,
+      {
+        code: loaded.script.code,
+        entrypoints: loaded.entrypoints,
+        schemas: loaded.schemas,
+      },
+      clearGeneration
+    );
   }
 
   return loaded;
