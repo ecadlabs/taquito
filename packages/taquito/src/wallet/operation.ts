@@ -26,7 +26,7 @@ import { Context } from '../context';
 import { Receipt, receiptFromOperation } from './receipt';
 import { validateOperation, ValidationResult } from '@taquito/utils';
 import { BlockIdentifier, isBlockHashIdentifier } from '../read-provider/interface';
-import { InvalidConfirmationCountError } from '../errors';
+import { ConfirmationTimeoutError, InvalidConfirmationCountError } from '../errors';
 import { OperationReorgError } from '../operations/errors';
 import { ConfirmationUndefinedError, ObservableError } from './errors';
 import { InvalidOperationHashError } from '@taquito/core';
@@ -111,6 +111,8 @@ export class WalletOperation {
   );
 
   private latestInclusion?: BlockResponse;
+  // Set while a reorg has removed the inclusion block from the observed branch.
+  private orphaned?: { inclusion: BlockResponse; head: BlockResponse };
 
   private recordInclusion(head: BlockResponse): BlockResponse | undefined {
     if (this.latestInclusion?.hash === head.hash) return this.latestInclusion;
@@ -260,11 +262,58 @@ export class WalletOperation {
       if (!isBlockHashIdentifier(hash)) break;
       const parent = await this.context.readProvider.getBlock(hash);
       if (parent.hash !== hash || parent.header.level !== block.header.level - 1) break;
-      const replacement = this.recordInclusion(parent);
-      if (replacement) return replacement;
+      if (this.recordInclusion(parent)) return parent;
       block = parent;
     }
-    throw new OperationReorgError(this.opHash, inclusion.hash, head.hash);
+  }
+
+  // Wait for re-inclusion. The head observable's timeout still bounds the wait.
+  private orphan(inclusion: BlockResponse, head: BlockResponse) {
+    this.latestInclusion = undefined;
+    this.orphaned = { inclusion, head };
+    return undefined;
+  }
+
+  private verifyOnBranch(head: BlockResponse, inclusion: BlockResponse) {
+    return from(this.inclusionOnBranch(head, inclusion)).pipe(
+      map((found) => {
+        if (!found) return this.orphan(inclusion, head);
+        this.orphaned = undefined;
+        return this.recordInclusion(found);
+      })
+    );
+  }
+
+  private confirmationInclusion(
+    head: BlockResponse,
+    firstInclusion: BlockResponse,
+    conf: number
+  ): Observable<BlockResponse | undefined> {
+    if (this.recordInclusion(head)) {
+      this.orphaned = undefined;
+      return of(head);
+    }
+    if (this.orphaned) {
+      // A head on top of the checked branch can only add the operation itself.
+      if (head.header.predecessor === this.orphaned.head.hash) {
+        this.orphaned.head = head;
+        return of(undefined);
+      }
+      return this.verifyOnBranch(head, this.orphaned.inclusion);
+    }
+    const inclusion = this.latestInclusion ?? firstInclusion;
+    const distance = head.header.level - inclusion.header.level;
+    if (distance + 1 < conf) return of(inclusion);
+    if (distance === 0 && inclusion.hash !== head.hash) return of(this.orphan(inclusion, head));
+    if (
+      (distance === 1 &&
+        head.header.predecessor !== undefined &&
+        head.header.predecessor !== inclusion.hash) ||
+      distance > 1
+    ) {
+      return this.verifyOnBranch(head, inclusion);
+    }
+    return of(inclusion);
   }
 
   confirmationObservable(confirmations?: number) {
@@ -287,26 +336,12 @@ export class WalletOperation {
       distinctUntilChanged(([, previousHead], [, newHead]) => {
         return previousHead.hash === newHead.hash;
       }),
-      concatMap(([firstInclusion, head]) => {
-        const inclusion = this.recordInclusion(head) ?? this.latestInclusion ?? firstInclusion;
-        const distance = head.header.level - inclusion.header.level;
-        if (distance + 1 >= conf) {
-          if (distance === 0 && inclusion.hash !== head.hash) {
-            throw new OperationReorgError(this.opHash, inclusion.hash, head.hash);
-          }
-          if (
-            (distance === 1 &&
-              head.header.predecessor !== undefined &&
-              head.header.predecessor !== inclusion.hash) ||
-            distance > 1
-          ) {
-            return from(this.inclusionOnBranch(head, inclusion)).pipe(
-              map((foundAtBlock) => ({ foundAtBlock, head }))
-            );
-          }
-        }
-        return of({ foundAtBlock: inclusion, head });
-      }),
+      concatMap(([firstInclusion, head]) =>
+        this.confirmationInclusion(head, firstInclusion, conf).pipe(
+          filter((foundAtBlock): foundAtBlock is BlockResponse => foundAtBlock !== undefined),
+          map((foundAtBlock) => ({ foundAtBlock, head }))
+        )
+      ),
       map(({ foundAtBlock, head }) => {
         return {
           block: head,
@@ -316,7 +351,15 @@ export class WalletOperation {
           isInCurrentBranch: () => this.isInCurrentBranch(head.hash as BlockIdentifier),
         };
       }),
-      takeWhile(({ completed }) => !completed, true)
+      takeWhile(({ completed }) => !completed, true),
+      catchError((error: unknown) => {
+        // As in the contract API, a timeout while the inclusion is off the branch is a reorg.
+        if (error instanceof ConfirmationTimeoutError && this.orphaned) {
+          const { inclusion, head } = this.orphaned;
+          throw new OperationReorgError(this.opHash, inclusion.hash, head.hash);
+        }
+        throw error;
+      })
     );
   }
 

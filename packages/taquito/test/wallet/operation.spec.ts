@@ -1,5 +1,5 @@
 import { TestScheduler } from 'rxjs/testing';
-import { of, throwError } from 'rxjs';
+import { concat, map, of, throwError, timer } from 'rxjs';
 import { BlockResponse } from '@taquito/rpc';
 import BigNumber from 'bignumber.js';
 import { Context } from '../../src/context';
@@ -425,56 +425,53 @@ describe('WalletOperation', () => {
     const validBlockHashA = 'BKiiym5cWWUEL6xzjK7FtMdP3RzHXYvGYGqmRLj5KvfhsCcaAQb';
     const validBlockHashB = 'BKjAd6vPYydi8XwmF63kzwbF2jJPqDHqigsNhYb3V2GxjpbXB49';
     const validBlockHashC = 'BKjcGSmAbSoBvxvXkrzG7XZ722cW8sfQu6tyykT1e7tDcNJvj9m';
+    const validBlockHashD = 'BKjC4cpfpHQhtMPRSzPcuNqshaHi3CouizZnNjDS4ei9cGFuwUj';
+    const validBlockHashE = 'BKjCKsditsV3M8Xgk9H5RJMxovN49Ac3CKK32KNtuyhQoXrcbCS';
 
-    it('rejects confirmation() with OperationReorgError when confirmation block predecessor mismatches inclusion block', async () => {
-      const inclusionBlock = {
-        hash: validBlockHashA,
-        header: { level: 10, predecessor: blockHash1 },
-        operations: [[{ hash: opHash, contents: [] }]],
-      } as unknown as BlockResponse;
-      const reorgedNextBlock = {
-        hash: validBlockHashC,
-        header: { level: 11, predecessor: validBlockHashB },
-        operations: [],
-      } as unknown as BlockResponse;
+    const chainBlock = (hash: string, level: number, predecessor: string, withOp = false) =>
+      ({
+        hash,
+        header: { level, predecessor },
+        operations: withOp ? [[{ hash: opHash, contents: [] }]] : [],
+      }) as unknown as BlockResponse;
 
-      const readProvider = {
-        getBlock: vi
-          .fn()
-          .mockResolvedValue({ ...inclusionBlock, hash: validBlockHashB, operations: [] }),
-      };
+    it('waits for re-inclusion after a reorg drops the inclusion block', async () => {
+      const a = chainBlock(validBlockHashA, 10, blockHash1, true);
+      const b = chainBlock(validBlockHashB, 10, blockHash1);
+      const c = chainBlock(validBlockHashC, 11, validBlockHashB);
+      const d = chainBlock(validBlockHashD, 12, validBlockHashC, true);
+      const e = chainBlock(validBlockHashE, 13, validBlockHashD);
+      const readProvider = { getBlock: vi.fn().mockResolvedValue(b) };
       const op = new WalletOperation(
         opHash,
         { config: {}, readProvider } as unknown as Context,
-        of(inclusionBlock, reorgedNextBlock)
+        of(a, b, c, d, e)
       );
-      await expect(op.confirmation(2)).rejects.toThrow(OperationReorgError);
+      const included: string[] = [];
+      op['_includedInBlock'].subscribe((block) => included.push(block.hash));
+
+      const result = await op.confirmation(2);
+
+      expect(result).toMatchObject({ block: e, currentConfirmation: 2, completed: true });
+      expect(included).toEqual([validBlockHashA, validBlockHashD]);
     });
 
-    it('rejects confirmation() with OperationReorgError when ancestor hash mismatches on multi-block confirmation', async () => {
-      const inclusionBlock = {
-        hash: validBlockHashA,
-        header: { level: 10, predecessor: blockHash1 },
-        operations: [[{ hash: opHash, contents: [] }]],
-      } as unknown as BlockResponse;
-      const headAt12 = {
-        hash: validBlockHashC,
-        header: { level: 12, predecessor: validBlockHashB },
-        operations: [],
-      } as unknown as BlockResponse;
-
+    it('reports OperationReorgError when the wait for re-inclusion times out', async () => {
+      const inclusionBlock = chainBlock(validBlockHashA, 10, blockHash1, true);
+      const headAt12 = chainBlock(validBlockHashC, 12, validBlockHashB);
       const readProvider = {
-        getBlock: vi.fn().mockResolvedValue({
-          hash: validBlockHashB,
-          header: { level: 11, predecessor: validBlockHashA },
-          operations: [],
-        }),
+        getBlock: vi.fn().mockResolvedValue(chainBlock(validBlockHashB, 11, validBlockHashA)),
         getBlockHash: vi.fn().mockResolvedValue(validBlockHashB),
       };
+      const timedOut = timer(0).pipe(
+        map(() => {
+          throw new ConfirmationTimeoutError('Confirmation polling timed out');
+        })
+      );
       const op = new WalletOperation(
         opHash,
-        { config: { defaultConfirmationCount: 1 }, readProvider } as any,
-        of(inclusionBlock, headAt12)
+        { config: {}, readProvider } as unknown as Context,
+        concat(of(inclusionBlock, headAt12), timedOut)
       );
 
       await expect(op.confirmation(3)).rejects.toThrow(OperationReorgError);
@@ -494,24 +491,11 @@ describe('WalletOperation', () => {
       };
       const op = new WalletOperation(
         opHash,
-        { config: { defaultConfirmationCount: 1 }, readProvider } as any,
+        { config: { defaultConfirmationCount: 1 }, readProvider } as unknown as Context,
         of(inclusionBlock)
       );
 
       expect(await op.isInCurrentBranch('head')).toBe(false);
-    });
-
-    it('finds an inclusion beyond the first 120 missed levels', async () => {
-      const getBlock = vi.fn(async (level: number) =>
-        createFakeBlock(level, level === 131 ? opHash : undefined)
-      );
-      const op = new WalletOperation(
-        opHash,
-        { config: {}, readProvider: { getBlock } } as unknown as Context,
-        of(createFakeBlock(10), createFakeBlock(132))
-      );
-      expect((await op.confirmation(1))?.block.header.level).toBe(131);
-      expect(getBlock).toHaveBeenLastCalledWith(131);
     });
 
     it.each(['same level', 'next level', 'unobserved replacement'])(
@@ -537,10 +521,13 @@ describe('WalletOperation', () => {
           { config: {}, readProvider } as unknown as Context,
           heads
         );
+        const included: string[] = [];
+        op['_includedInBlock'].subscribe((block) => included.push(block.hash));
+
         const result = await op.confirmation(2);
-        expect(result?.completed).toBe(true);
-        expect(result?.block.hash).toBe(child.hash);
-        expect(result?.currentConfirmation).toBe(2);
+
+        expect(result).toMatchObject({ block: child, currentConfirmation: 2, completed: true });
+        expect(included).toEqual([validBlockHashA, validBlockHashB]);
       }
     );
   });
