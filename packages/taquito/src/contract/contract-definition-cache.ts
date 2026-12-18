@@ -222,22 +222,15 @@ export async function loadContractDefinitionForAt(
     };
   };
 
-  if (!useCache) {
+  // Only head reads use the cache, so code and storage always come from the same block.
+  // A script read at an older block may predate a protocol migration that rewrote it.
+  if (!useCache || block !== 'head') {
     return loadWithFallback();
   }
 
   const cached = cache.get(rpc, readProvider, address);
   if (cached) {
-    let storage;
-    try {
-      storage = await readProvider.getStorage(address, block);
-    } catch (error) {
-      if (block !== 'head' && isNotFoundError(error)) {
-        storage = await retryOnNotFound(() => readProvider.getStorage(address, 'head'));
-      } else {
-        throw error;
-      }
-    }
+    const storage = await readProvider.getStorage(address, 'head');
     return {
       script: { code: structuredClone(cached.code), storage },
       entrypoints: structuredClone(cached.entrypoints),
@@ -245,24 +238,7 @@ export async function loadContractDefinitionForAt(
     };
   }
 
-  if (block === 'head') {
-    return forCaller(await cache.getOrLoad(rpc, readProvider, address, loadWithFallback));
-  }
-
-  const clearGeneration = cache.getGeneration();
-  const loaded = await loadWithFallback();
-  cache.set(
-    rpc,
-    readProvider,
-    address,
-    {
-      code: loaded.script.code,
-      entrypoints: loaded.entrypoints,
-      schemas: loaded.schemas,
-    },
-    clearGeneration
-  );
-  return forCaller(loaded);
+  return forCaller(await cache.getOrLoad(rpc, readProvider, address, loadWithFallback));
 }
 
 export async function loadContractDefinitionForExactBlock(
@@ -273,7 +249,8 @@ export async function loadContractDefinitionForExactBlock(
   cache: ContractDefinitionCache,
   useCache: boolean
 ): Promise<LoadedContractDefinition> {
-  if (useCache) {
+  const cacheable = useCache && block === 'head';
+  if (cacheable) {
     const cached = cache.get(rpc, readProvider, address);
     if (cached) {
       const storage = await readProvider.getStorage(address, block);
@@ -297,7 +274,7 @@ export async function loadContractDefinitionForExactBlock(
     schemas: parseContractSchemas(script),
   };
 
-  if (useCache) {
+  if (cacheable) {
     cache.set(
       rpc,
       readProvider,

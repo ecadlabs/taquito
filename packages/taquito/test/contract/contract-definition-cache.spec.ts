@@ -98,7 +98,7 @@ describe('Parallel .at() loading and contract definition cache', () => {
     expect(walletContract.schema).toBe(first.schema);
   });
 
-  it('fetches fresh head storage on cached .at() calls after storage changes or historical lookups', async () => {
+  it('fetches fresh head storage on cached .at() calls and keeps historical reads out of the cache', async () => {
     const historicalStorage = {
       prim: 'Pair',
       args: [
@@ -125,10 +125,15 @@ describe('Parallel .at() loading and contract definition cache', () => {
     expect(historical.script.storage).toEqual(historicalStorage);
 
     const head = await toolkit.contract.at(ADDRESS_1);
-    expect(head.script.storage).toEqual(updatedHeadStorage);
-    expect(head.schema).toBe(historical.schema);
-    expect(mockRpc.getContract).toHaveBeenCalledTimes(1);
-    expect(mockRpc.getEntrypoints).toHaveBeenCalledTimes(1);
+    expect(head.script.storage).toEqual(SCRIPT.storage);
+    // A historical read must not seed the head cache: its code may predate a protocol migration.
+    expect(mockRpc.getContract).toHaveBeenCalledTimes(2);
+    expect(mockRpc.getContract).toHaveBeenLastCalledWith(ADDRESS_1, { block: 'head' });
+
+    const cachedHead = await toolkit.contract.at(ADDRESS_1);
+    expect(cachedHead.script.storage).toEqual(updatedHeadStorage);
+    expect(cachedHead.schema).toBe(head.schema);
+    expect(mockRpc.getContract).toHaveBeenCalledTimes(2);
     expect(mockRpc.getStorage).toHaveBeenCalledWith(ADDRESS_1, { block: 'head' });
   });
 
@@ -176,7 +181,7 @@ describe('Parallel .at() loading and contract definition cache', () => {
     expect(mockRpc.getContract).toHaveBeenCalledTimes(2);
   });
 
-  it('reuses cached code and fetches only storage on subsequent atExactBlock() calls', async () => {
+  it('reads code, entrypoints and storage from the requested block in atExactBlock() even when head is cached', async () => {
     const mockRpc = createMockRpc();
     const blockStorage = {
       prim: 'Pair',
@@ -191,11 +196,12 @@ describe('Parallel .at() loading and contract definition cache', () => {
     const first = await toolkit.contract.at(ADDRESS_1);
     const pinned = await (toolkit.contract as any).atExactBlock(ADDRESS_1, undefined, 'BLockHash2');
 
-    expect(mockRpc.getContract).toHaveBeenCalledTimes(1);
-    expect(mockRpc.getEntrypoints).toHaveBeenCalledTimes(1);
-    expect(mockRpc.getStorage).toHaveBeenCalledWith(ADDRESS_1, { block: 'BLockHash2' });
-    expect(pinned.schema).toBe(first.schema);
-    expect(pinned.script.storage).toEqual(blockStorage);
+    expect(first.script.storage).toEqual(SCRIPT.storage);
+    expect(mockRpc.getContract).toHaveBeenCalledTimes(2);
+    expect(mockRpc.getContract).toHaveBeenLastCalledWith(ADDRESS_1, { block: 'BLockHash2' });
+    expect(mockRpc.getEntrypoints).toHaveBeenLastCalledWith(ADDRESS_1, { block: 'BLockHash2' });
+    expect(pinned.schema).not.toBe(first.schema);
+    expect(pinned.script).toEqual(SCRIPT);
   });
 
   it('isolates cache entries when switching RPC providers', async () => {
