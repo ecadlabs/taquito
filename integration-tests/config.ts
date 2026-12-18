@@ -16,6 +16,11 @@ import * as nodeCrypto from 'crypto';
 import { AsyncPrefetchBuffer } from './async-prefetch-buffer';
 import { KnownContracts } from './known-contracts';
 import { knownContractsShadownet } from './known-contracts-shadownet';
+import {
+  FailoverHttpBackend,
+  isTransientHttp500Body,
+  resolveShadownetRpcFailoverUrls,
+} from './failover-http-backend';
 import { knownContractsWeeklynet } from './known-contracts-weeklynet';
 import { knownContractsTezlinkshadownet } from './known-contracts-tezlinkshadownet';
 
@@ -183,7 +188,9 @@ interface SignerStateSnapshot {
 }
 
 const isTransientSignerStateError = (error: unknown) =>
-  (error instanceof HttpResponseError && [502, 503, 504].includes(error.status)) ||
+  (error instanceof HttpResponseError &&
+    ([502, 503, 504].includes(error.status) ||
+      (error.status === 500 && isTransientHttp500Body(error.body)))) ||
   (error instanceof HttpRequestFailed &&
     error.transportError !== undefined &&
     ['dns', 'connect', 'socket', 'timeout', 'network'].includes(error.transportError.kind));
@@ -600,11 +607,20 @@ const setupSignerWithFreshKey = async (
     try {
       candidate = await freshKeyPool.take();
     } catch (error) {
-      if (
-        !(error instanceof HttpResponseError) ||
-        ![502, 503, 504].includes(error.status) ||
-        attempt === options.maxAttempts
-      ) {
+      if (error instanceof HttpResponseError && error.status === 500) {
+        diagnosticsLog({
+          stage: 'http-500-body',
+          service: 'keygen',
+          url: v2FreshKeyUrl,
+          transient: isTransientHttp500Body(error.body),
+          bodyPreview: error.body.slice(0, 300),
+        });
+      }
+      const isTransientKeygenStatus =
+        error instanceof HttpResponseError &&
+        ([502, 503, 504].includes(error.status) ||
+          (error.status === 500 && isTransientHttp500Body(error.body)));
+      if (!isTransientKeygenStatus || attempt === options.maxAttempts) {
         throw error;
       }
 
@@ -764,11 +780,28 @@ const configurePollingInterval = (
   Tezos.setStreamProvider(Tezos.getFactory(PollingSubscribeProvider)(streamConfig));
 };
 
-const configureRpcCache = (rpc: string, rpcCacheMilliseconds: string) => {
+const isLoopbackRpc = (rpc: string) => /^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/i.test(rpc);
+
+const configureRpcCache = (rpc: string, rpcCacheMilliseconds: string, networkName?: string) => {
+  const failoverUrls =
+    networkName === 'SHADOWNET' && !isLoopbackRpc(rpc)
+      ? resolveShadownetRpcFailoverUrls(rpc)
+      : [rpc];
+  const rpcClient =
+    failoverUrls.length > 1
+      ? new RpcClient(
+          rpc,
+          'main',
+          new FailoverHttpBackend(rpc, failoverUrls.slice(1), {
+            onDiagnostic: diagnosticsLog,
+          })
+        )
+      : new RpcClient(rpc);
+
   if (rpcCacheMilliseconds === '0') {
-    return new TezosToolkit(rpc);
+    return new TezosToolkit(rpcClient);
   } else {
-    return new TezosToolkit(new RpcClientCache(new RpcClient(rpc), Number(rpcCacheMilliseconds)));
+    return new TezosToolkit(new RpcClientCache(rpcClient, Number(rpcCacheMilliseconds)));
   }
 };
 
@@ -831,7 +864,7 @@ export const CONFIGS = () => {
         signerConfig,
         networkType,
       }) => {
-        const Tezos = configureRpcCache(rpc, rpcCacheMilliseconds);
+        const Tezos = configureRpcCache(rpc, rpcCacheMilliseconds, networkName);
 
         Tezos.setProvider({ config: { confirmationPollingTimeoutSecond: 320 }, protocol });
 

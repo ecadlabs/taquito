@@ -172,6 +172,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          stagger_seconds=$(( (SHARD_INDEX - 1) * 15 ))
+          if [ "$stagger_seconds" -gt 0 ]; then
+            echo "Staggering shard ${SHARD_INDEX}/${SHARD_TOTAL} startup by ${stagger_seconds}s to reduce public RPC/keygen burst load"
+            sleep "$stagger_seconds"
+          fi
           start_epoch="$(date +%s)"
           start_iso="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
 
@@ -212,6 +217,7 @@ jobs:
           # doubling delays from 1 s wait about two minutes before a read fails.
           TAQUITO_HTTP_RETRY_COUNT: '7'
           TAQUITO_HTTP_RETRY_BASE_MS: '1000'
+          TAQUITO_HTTP_RETRY_TRANSIENT_500: '1'
           TAQUITO_DIAG_BALANCE_WARN_MUTEZ: '9000000'
       - name: Upload timing artifact
         if: always()
@@ -278,6 +284,7 @@ jobs:
           # doubling delays from 1 s wait about two minutes before a read fails.
           TAQUITO_HTTP_RETRY_COUNT: '7'
           TAQUITO_HTTP_RETRY_BASE_MS: '1000'
+          TAQUITO_HTTP_RETRY_TRANSIENT_500: '1'
           TAQUITO_DIAG_BALANCE_WARN_MUTEZ: '9000000'
       - name: Upload timing artifact
         if: always()

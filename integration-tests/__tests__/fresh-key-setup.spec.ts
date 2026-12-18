@@ -277,7 +277,7 @@ describe('fresh-key setup with local HTTP fixtures', () => {
       }
     );
 
-    it.each([400, 401, 403, 404, 500])('does not retry a required HTTP %i read', async (status) => {
+    it.each([400, 401, 403, 404])('does not retry a required HTTP %i read', async (status) => {
       balanceReplies = [{ status }];
       const selected = await config();
       await expect(
@@ -285,6 +285,29 @@ describe('fresh-key setup with local HTTP fixtures', () => {
       ).rejects.toMatchObject({ status });
       expect(keyRequests).toBe(1);
       expect(rpcRequests).toBe(2);
+    });
+
+    it('does not retry a required HTTP 500 read with a Tezos protocol error body', async () => {
+      balanceReplies = [
+        {
+          status: 500,
+          value: [{ kind: 'permanent', id: 'proto.025.contract.balance_too_low' }],
+        },
+      ];
+      const selected = await config();
+      await expect(
+        selected.setup({ preferFreshKey: true, minBalanceMutez: 5000000 })
+      ).rejects.toMatchObject({ status: 500 });
+      expect(keyRequests).toBe(1);
+      expect(rpcRequests).toBe(2);
+    });
+
+    it('retries a required HTTP 500 read with a transient non-protocol body', async () => {
+      balanceReplies = [{ status: 500, value: { error: 'upstream proxy failure' } }];
+      const selected = await config();
+      await selected.setup({ preferFreshKey: true, minBalanceMutez: 5000000 });
+      expect(keyRequests).toBe(1);
+      expect(rpcRequests).toBe(3);
     });
 
     it.each(['not-a-balance', 'NaN', '-1', '1.5', 'Infinity'])(
@@ -443,7 +466,7 @@ describe('fresh-key setup with local HTTP fixtures', () => {
       expect(await selected.lib.signer.publicKeyHash()).toBe(pkh);
     });
 
-    it.each([400, 401, 403, 404, 500])(
+    it.each([400, 401, 403, 404])(
       'does not retry HTTP %i outside the selected transient statuses',
       async (status) => {
         replies = [status, 200];
@@ -458,6 +481,13 @@ describe('fresh-key setup with local HTTP fixtures', () => {
         expect(rpcRequests).toBe(0);
       }
     );
+
+    it('retries transient non-protocol HTTP 500 from keygen within attempt budget', async () => {
+      replies = [500, 200];
+      const selected = await config();
+      await selected.setup({ preferFreshKey: true, maxAttempts: 3 });
+      expect(keyRequests).toBe(2);
+    });
 
     it('does not retry a malformed successful response', async () => {
       replies = ['malformed', 200];
