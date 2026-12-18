@@ -492,7 +492,7 @@ describe('WalletOperation', () => {
       expect(await op.isInCurrentBranch('head')).toBe(false);
     });
 
-    it('caps missed-block backfill to at most 60 blocks on large head jumps', async () => {
+    it('caps missed-block backfill to at most 120 blocks forward from prevHead on large head jumps', async () => {
       const block1 = {
         hash: validBlockHashA,
         header: { level: 10, predecessor: blockHash1 },
@@ -518,9 +518,9 @@ describe('WalletOperation', () => {
 
       const res = await op.confirmation(1);
       expect(res?.completed).toBe(true);
-      expect(getBlock).toHaveBeenCalledTimes(60);
-      expect(getBlock).toHaveBeenNthCalledWith(1, 150);
-      expect(getBlock).toHaveBeenNthCalledWith(60, 209);
+      expect(getBlock).toHaveBeenCalledTimes(120);
+      expect(getBlock).toHaveBeenNthCalledWith(1, 11);
+      expect(getBlock).toHaveBeenNthCalledWith(120, 130);
     });
   });
 });

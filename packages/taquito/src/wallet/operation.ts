@@ -34,6 +34,7 @@ import { InvalidOperationHashError } from '@taquito/core';
 export type OperationStatus = 'pending' | 'unknown' | OperationResultStatusEnum;
 
 const MAX_BRANCH_ANCESTORS = 60;
+const MAX_BACKFILL_BLOCKS = 120;
 const env = typeof process !== 'undefined' ? process.env : undefined;
 const walletOpTraceEnabled = /^(1|true)$/i.test(env?.TAQUITO_OP_TRACE ?? '');
 const walletOpTraceVerbose = /^(1|true)$/i.test(env?.TAQUITO_OP_TRACE_VERBOSE ?? '');
@@ -96,9 +97,9 @@ export class WalletOperation {
       const prevHead = this.lastHead?.header.level ?? newHead.header.level - 1;
       const missed = Math.min(
         Math.max(0, newHead.header.level - prevHead - 1),
-        MAX_BRANCH_ANCESTORS
+        MAX_BACKFILL_BLOCKS
       );
-      return range(newHead.header.level - missed, missed).pipe(
+      return range(prevHead + 1, missed).pipe(
         concatMap((level) => this.context.readProvider.getBlock(level)),
         endWith(newHead)
       );
@@ -218,7 +219,10 @@ export class WalletOperation {
       return true;
     }
 
-    const tipBlockHeaderLevel = await this.context.readProvider.getBlockLevel(tipBlockIdentifier);
+    const tipBlockHash = await this.context.readProvider.getBlockHash(tipBlockIdentifier);
+    const tipBlockHeaderLevel = await this.context.readProvider.getBlockLevel(
+      tipBlockHash as BlockIdentifier
+    );
     const inclusionBlock = await this.getInclusionBlock();
     const levelDiff = (tipBlockHeaderLevel - inclusionBlock.header.level) as number;
 
@@ -228,7 +232,6 @@ export class WalletOperation {
     }
 
     if (levelDiff === 0) {
-      const tipBlockHash = await this.context.readProvider.getBlockHash(tipBlockIdentifier);
       return tipBlockHash === inclusionBlock.hash;
     }
 

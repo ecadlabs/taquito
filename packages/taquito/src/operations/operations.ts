@@ -171,7 +171,7 @@ export class Operation {
               if (!isBlockHashIdentifier(hash)) {
                 throw new Error('Cannot backfill confirmation with an invalid head block hash');
               }
-              return range(newHead.header.level - missed, missed).pipe(
+              return range(prevHead + 1, missed).pipe(
                 concatMap((level) =>
                   this.context.readProvider.getBlock(`${hash}~${newHead.header.level - level}`)
                 ),
