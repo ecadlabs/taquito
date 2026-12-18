@@ -9,7 +9,7 @@ it.each(fixtures.members)(
     const proof = await signer.provePossession(fixtures.aggregate.public_key);
     expect(proof).toEqual({
       prefixSig: member.overrideProof,
-      sig: member.overrideProofGeneric,
+      sig: member.overrideProof,
       rawSignature: Uint8Array.from(Buffer.from(member.overrideProofRawHex, 'hex')),
     });
     expect(proof.prefixSig).not.toBe(member.selfProof);
