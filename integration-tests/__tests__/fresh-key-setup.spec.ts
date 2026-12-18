@@ -12,7 +12,7 @@ describe('fresh-key setup with local HTTP fixtures', () => {
   let replies: Array<number | 'malformed' | 'invalid-key'>;
   let balance: string;
   let rpcStatus: number;
-  let balanceReplies: Array<{ status: number; value?: string }>;
+  let balanceReplies: Array<{ status: number; value?: unknown }>;
   let managerReplies: Array<{ status: number; value?: unknown }>;
   let revealed: boolean;
   let requests: Array<{ method: string; path: string; body: unknown }>;

@@ -145,7 +145,7 @@ describe('FailoverHttpBackend', () => {
     ]);
     const superSpy = vi
       .spyOn(Object.getPrototypeOf(FailoverHttpBackend.prototype), 'createRequest')
-      .mockRejectedValueOnce(new HttpTimeoutError('timed out', 'https://primary.example/head', 1000))
+      .mockRejectedValueOnce(new HttpTimeoutError(1000, 'https://primary.example/head'))
       .mockResolvedValueOnce({ level: 99 });
 
     const result = await backend.createRequest({
