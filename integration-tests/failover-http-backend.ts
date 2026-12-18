@@ -133,7 +133,7 @@ const BLOCK_HASH_PATH =
  * `attemptsPerEndpoint` times each. Passes repeat with growing pauses until `budgetMs` runs out.
  */
 export interface FailoverSchedule {
-  /** Attempts on one endpoint in a pass. Only 429, 502-504 and transport errors get more than one. */
+  /** Attempts on one endpoint in a pass. Only 502-504 and transport errors get more than one. */
   attemptsPerEndpoint: number;
   /** Pause between attempts on the same endpoint. */
   endpointRetryDelayMs: number;
@@ -163,7 +163,8 @@ export interface FailoverHttpBackendOptions {
 
 // How a failed attempt affects the rest of the request.
 // - unavailable: retry this endpoint, then the next one, then another pass
-// - failed: next endpoint, then another pass
+// - failed: next endpoint, then another pass (429 included: a quick retry would hit the limit
+//   again, and the other endpoints have their own limits)
 // - block-unknown: next endpoint; on its own it does not start another pass
 // - final: throw
 type FailureKind = 'unavailable' | 'failed' | 'block-unknown' | 'final';
@@ -247,6 +248,11 @@ export class FailoverHttpBackend extends HttpBackend {
     let passes = 0;
 
     const giveUp = () => {
+      if (lastError === undefined) {
+        return new Error(
+          `RPC failover made no attempt on ${method} ${path}: schedule.budgetMs is ${budgetMs}`
+        );
+      }
       const seconds = ((Date.now() - startedAt) / 1000).toFixed(1);
       const tried = this.endpoints
         .map((endpoint) => `${endpoint} (${lastFailure.get(endpoint) ?? 'not tried'})`)
@@ -400,8 +406,11 @@ export class FailoverHttpBackend extends HttpBackend {
 
   private classifyFailure(error: unknown, method: string, path: string): FailureKind {
     if (error instanceof HttpResponseError) {
-      if ([429, 502, 503, 504].includes(error.status)) {
+      if ([502, 503, 504].includes(error.status)) {
         return 'unavailable';
+      }
+      if (error.status === STATUS_CODE.TOO_MANY_REQUESTS) {
+        return 'failed';
       }
       // After a failover, a block hash can come from another endpoint. A node that has not
       // seen that block yet answers 404, so ask the other endpoints before failing.

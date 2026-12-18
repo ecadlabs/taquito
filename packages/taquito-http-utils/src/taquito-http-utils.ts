@@ -362,13 +362,15 @@ export interface HttpBackendOptions {
  * safe RPC `POST` endpoints) with exponential backoff and jitter. Requests that fail
  * with {@link HttpTimeoutError} are not retried. GET 429 responses also use bounded Retry-After handling.
  * Configure retries with {@link HttpBackendOptions}. Options left out fall back to environment
- * variables read when the module loads (Node.js only):
+ * variables (Node.js only):
  *
- * - `TAQUITO_HTTP_RETRY_COUNT` - max retries (default `1`)
- * - `TAQUITO_HTTP_RETRY_BASE_MS` - base delay in ms (default `100`)
- * - `TAQUITO_HTTP_RETRY_TRANSIENT_500` - retry transient non-protocol HTTP 500s when `true` or `1`
- * - `TAQUITO_HTTP_TRACE` - emit JSON request logs when `true` or `1`. Each `request-retry`
- *   record has a `reason`: `rate-limit`, `gateway-error`, `transient-500` or `transport-error`.
+ * - `TAQUITO_HTTP_RETRY_COUNT` - max retries (default `1`), read when the module loads
+ * - `TAQUITO_HTTP_RETRY_BASE_MS` - base delay in ms (default `100`), read when the module loads
+ * - `TAQUITO_HTTP_RETRY_TRANSIENT_500` - retry transient non-protocol HTTP 500s when `true` or
+ *   `1`, read on each request
+ * - `TAQUITO_HTTP_TRACE` - emit JSON request logs when `true` or `1`, read on each request. Each
+ *   `request-retry` record has a `reason`: `rate-limit`, `gateway-error`, `transient-500` or
+ *   `transport-error`.
  */
 export class HttpBackend {
   /**
