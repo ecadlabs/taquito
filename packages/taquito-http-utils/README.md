@@ -45,9 +45,7 @@ For diagnostics, you can emit request timing logs with:
 
 `TAQUITO_HTTP_TRACE=true`
 
-Optionally adjust the slow-request threshold (milliseconds):
-
-`TAQUITO_HTTP_TRACE_SLOW_MS=1500`
+Each `request-retry` record includes a `reason`: `rate-limit`, `gateway-error`, `transient-500` or `transport-error`.
 
 See the top-level https://github.com/ecadlabs/taquito file for details on reporting issues, contributing, and versioning.
 
@@ -58,6 +56,31 @@ After receiving an HTTP 429 response, `HttpBackend` can retry GET requests. Stat
 `Retry-After` can contain integer seconds or an HTTP date. A valid delay up to 30 seconds is honored. A longer delay returns the original HTTP error instead of retrying early. Missing or invalid headers use the existing exponential backoff and jitter. Browsers can read this header only when the server exposes it through CORS. Past dates retry without a delay.
 
 `HttpBackend` discards the unused 429 response body in the background so a quick response can leave the connection open for reuse. It cancels the read if the read reaches 10 ms or consumes more than 64 KiB. This does not delay the retry. If the response ends the retry sequence, `HttpResponseError` still includes the body when it can be read. The timeout applies to each attempt. An external abort cancels any retry wait, including gateway and transport backoff.
+
+## Transient HTTP 500 retries (opt-in)
+
+Octez reports protocol and operation errors as HTTP 500 with a JSON array of errors, for example `[{"kind":"temporary","id":"proto.026-PtUSHuai.michelson_v1.script_rejected",...}]`. `HttpBackend` therefore does not retry HTTP 500 by default.
+
+To retry HTTP 500 responses that come from a proxy or a briefly unavailable node, pass `retryTransient500: true`, or set `TAQUITO_HTTP_RETRY_TRANSIENT_500` to `true` or `1`. The constructor option takes precedence, and the variable is read on each request.
+
+```ts
+import { HttpBackend } from '@taquito/http-utils';
+import { RpcClient } from '@taquito/rpc';
+import { TezosToolkit } from '@taquito/taquito';
+
+const httpBackend = new HttpBackend(30000, { retryTransient500: true });
+const Tezos = new TezosToolkit(
+  new RpcClient('https://YOUR_PREFERRED_RPC_URL', 'main', httpBackend)
+);
+```
+
+`isTransientHttp500Body` decides which bodies are transient, and it is exported for callers that need the same rule:
+
+- An empty, HTML or plain-text body, a JSON value that is not an array, or an empty array is transient. Load balancers and proxies send these.
+- An Octez error array is transient only if no entry has `kind: "permanent"` and every `id` is one of `store.missing_key`, `store.block_not_found`, `store.inconsistent_block_hash`, `RPC_context.Not_found`, `node.prevalidator.pending_operations_version_error`, `unix.error`, `exn.Lwt.Canceled` or `exn.Unix.Unix_error`. An id may also end with `.` and one of these names.
+- Any other Octez error array is returned to the caller at once, including protocol errors with `kind: "temporary"` or `kind: "branch"`.
+
+The retry applies only to requests that are already retried after HTTP 502, 503 and 504: GET, and POST to `helpers/forge/operations`, `helpers/preapply/operations` and the `helpers/scripts` endpoints `simulate_operation`, `run_operation`, `run_code`, `run_view`, `run_script_view` and `pack_data`. It never applies to `/injection/operation`. It uses the shared `TAQUITO_HTTP_RETRY_COUNT` budget.
 
 ## Disclaimer
 
