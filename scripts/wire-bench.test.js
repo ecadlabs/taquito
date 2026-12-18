@@ -7,10 +7,9 @@ const { spawn } = require('node:child_process');
 const path = require('node:path');
 
 const dir = path.join(__dirname, 'wire-bench');
-const BLOCK_MS = 150;
 
-async function serve(t) {
-  const port = 19000 + Math.floor(Math.random() * 500);
+// Starts replay.js on a free port. With blockMs 0 the head only moves on advance().
+async function serve(t, blockMs = 0) {
   const child = spawn(process.execPath, [
     path.join(dir, 'replay.js'),
     'serve',
@@ -19,21 +18,29 @@ async function serve(t) {
     '--chain',
     path.join(dir, 'fixtures', 'shadownet-chain.json.gz'),
     '--block-ms',
-    String(BLOCK_MS),
+    String(blockMs),
     '--port',
-    String(port),
+    '0',
   ]);
   t.after(() => child.kill());
-  await new Promise((resolve, reject) => {
-    child.stderr.on('data', (chunk) => String(chunk).includes('serve on') && resolve());
-    child.on('exit', (code) => reject(new Error(`replay.js exited with ${code}`)));
+  const url = await new Promise((resolve, reject) => {
+    let stderr = '';
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk;
+      const m = /serve on (http:\/\/\S+)/.exec(stderr);
+      if (m) resolve(m[1]);
+    });
+    child.on('exit', (code) => reject(new Error(`replay.js exited with ${code}: ${stderr}`)));
   });
-  const url = `http://127.0.0.1:${port}`;
   return {
     get: (p) => fetch(url + p).then(async (r) => ({ status: r.status, body: await r.json() })),
     reset: (chain) => fetch(`${url}/__bench/reset${chain ? '?chain=1' : ''}`, { method: 'POST' }),
+    advance: () => fetch(`${url}/__bench/advance`, { method: 'POST' }).then((r) => r.json()),
   };
 }
+
+const headLevel = async (rpc) =>
+  (await rpc.get('/chains/main/blocks/head/header/shell')).body.level;
 
 test('replays recorded responses and lists requests that were not recorded', async (t) => {
   const rpc = await serve(t);
@@ -54,22 +61,41 @@ test('moves the head through the captured blocks for chain runs', async (t) => {
   const { body: chain } = await rpc.get('/__bench/chain');
   await rpc.reset(true);
 
-  const first = await rpc.get('/chains/main/blocks/head/header/shell');
-  assert.strictEqual(first.body.level, chain.headLevel);
+  assert.strictEqual(await headLevel(rpc), chain.headLevel);
   // The block with the operation does not exist yet.
   assert.strictEqual((await rpc.get(`/chains/main/blocks/${chain.level}/hash`)).status, 404);
 
-  await new Promise((resolve) =>
-    setTimeout(resolve, (chain.level - chain.headLevel + 0.5) * BLOCK_MS)
-  );
+  for (let level = chain.headLevel + 1; level <= chain.level; level++) {
+    assert.deepStrictEqual(await rpc.advance(), { level });
+  }
   const included = await rpc.get(`/chains/main/blocks/${chain.level}/operation_hashes`);
   assert.ok(included.body.flat().includes(chain.opHash));
-  const head = await rpc.get('/chains/main/blocks/head/header/shell');
-  assert.strictEqual(head.body.level, chain.level);
+  assert.strictEqual(await headLevel(rpc), chain.level);
+
+  // A new chain run starts from the first head again.
+  await rpc.reset(true);
+  assert.strictEqual(await headLevel(rpc), chain.headLevel);
 
   // Without a chain run, block reads come from the static recording again.
   await rpc.reset(false);
   const constants = await rpc.get('/chains/main/blocks/head/context/constants');
   assert.strictEqual(constants.status, 200);
   assert.strictEqual((await rpc.get('/chains/main/blocks/head/header/shell')).status, 599);
+});
+
+test('moves the head on its own with --block-ms', async (t) => {
+  const rpc = await serve(t, 10);
+  const { body: chain } = await rpc.get('/__bench/chain');
+  await rpc.reset(true);
+  // Poll like a confirmation would. Only the order of levels is checked, not the timing.
+  const deadline = Date.now() + 10_000;
+  let level = await headLevel(rpc);
+  assert.ok(level >= chain.headLevel);
+  while (level < chain.level) {
+    assert.ok(Date.now() < deadline, `head stuck at ${level}`);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const next = await headLevel(rpc);
+    assert.ok(next >= level, `head went back from ${level} to ${next}`);
+    level = next;
+  }
 });

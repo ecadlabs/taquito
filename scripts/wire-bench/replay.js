@@ -15,9 +15,11 @@
 // With --chain (from capture-chain.js), block reads are served from a window of real
 // consecutive blocks, for runs started with POST /__bench/reset?chain=1. The head starts two
 // blocks before the one with the operation and moves to the next block every --block-ms.
+// With --block-ms 0 the head only moves on POST /__bench/advance, one block per call.
 // GET /__bench/chain returns the operation to wait for. POST /__bench/reset without the
 // query serves block reads from the fixture again.
 //
+// --port 0 picks a free port; the "serve on <url>" line on stderr shows the one in use.
 // Responses are sent without content encoding, so byte counts are JSON sizes.
 
 const http = require('node:http');
@@ -71,7 +73,8 @@ function send(res, status, body, contentType = 'application/json') {
   res.end(body);
 }
 
-// A window of consecutive blocks, oldest first. The head advances with time.
+// A window of consecutive blocks, oldest first. The head advances with time, or on
+// advance() calls when blockMs is 0.
 class Chain {
   constructor(data, blockMs) {
     this.data = data;
@@ -83,11 +86,18 @@ class Chain {
 
   reset() {
     this.t0 = Date.now();
+    this.advanced = 0;
+  }
+
+  advance() {
+    this.advanced++;
+    return this.data.blocks[this.headIndex()].level;
   }
 
   headIndex() {
-    const i = (this.data.start || 0) + Math.floor((Date.now() - this.t0) / this.blockMs);
-    return Math.min(i, this.data.blocks.length - 1);
+    const moved =
+      this.blockMs > 0 ? Math.floor((Date.now() - this.t0) / this.blockMs) : this.advanced;
+    return Math.min((this.data.start || 0) + moved, this.data.blocks.length - 1);
   }
 
   // Index of a block id such as head, head~2, <hash>, <hash>~1 or <level>; undefined if unknown.
@@ -162,6 +172,10 @@ async function main() {
       misses.clear();
       return send(res, 200, '{}');
     }
+    if (path === '/__bench/advance') {
+      if (!chain || chain.blockMs > 0) return send(res, 409, '{"error":"needs --block-ms 0"}');
+      return send(res, 200, JSON.stringify({ level: chain.advance() }));
+    }
     if (path === '/__bench/misses') return send(res, 200, JSON.stringify([...misses.entries()]));
     if (path === '/__bench/chain') {
       if (!chain) return send(res, 404, '{}');
@@ -205,7 +219,7 @@ async function main() {
   });
 
   server.listen(args.port, '127.0.0.1', () => {
-    console.error(`${args.mode} on http://127.0.0.1:${args.port}`);
+    console.error(`${args.mode} on http://127.0.0.1:${server.address().port}`);
   });
 }
 
