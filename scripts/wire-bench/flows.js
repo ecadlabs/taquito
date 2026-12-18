@@ -132,6 +132,7 @@ const flows = {
     pending: true,
     async run({ T, rpcUrl, setup }) {
       const tezos = makeToolkit(T, rpcUrl);
+      tezos.setProvider({ config: { confirmationPollingTimeoutSecond: 60 } });
       const op = await tezos.operation.createOperation(setup.opHash);
       const res = await op.confirmation(3);
       return { blocks: res && res.block ? res.block.header.level - setup.headLevel : undefined };
@@ -147,7 +148,7 @@ const flows = {
         [],
         tezos.operation['context']
       );
-      const level = await op.confirmation(3);
+      const level = await op.confirmation(3, 60);
       return { blocks: level - setup.headLevel };
     },
   },
@@ -180,24 +181,27 @@ const flows = {
  */
 async function pendingOperation(rpcUrl) {
   const get = (p) => fetch(rpcUrl + p).then((r) => r.json());
-  // Start right after a new block, so the operation lands in a later block than the first one
-  // the flow observes, as after an injection.
+  const managerOps = async () => {
+    const { validated = [] } = await get('/chains/main/mempool/pending_operations?validated=true');
+    return validated.filter((o) => o.contents && o.contents[0] && o.contents[0].counter !== undefined);
+  };
+  // Operations that stay in the mempool across blocks (for example failing outbox executions)
+  // may never be included. Wait for a new block and take a manager operation that arrived
+  // after it, so polling starts before the operation lands, as after an injection.
+  const stale = new Set((await managerOps()).map((o) => o.hash));
   const start = (await get('/chains/main/blocks/head/header')).level;
   let header;
   for (let i = 0; i < 60; i++) {
-    await new Promise((r) => setTimeout(r, 500));
+    await new Promise((r) => setTimeout(r, 250));
     header = await get('/chains/main/blocks/head/header');
     if (header.level !== start) break;
   }
   let pick;
-  for (let i = 0; i < 20 && !pick; i++) {
+  for (let i = 0; i < 40 && !pick; i++) {
     if (i > 0) await new Promise((r) => setTimeout(r, 250));
-    const mempool = await get('/chains/main/mempool/pending_operations?validated=true');
-    const validated = mempool.validated || [];
-    const manager = validated.filter((o) => o.contents && o.contents[0] && o.contents[0].counter !== undefined);
-    pick = manager[0] || validated[0];
+    pick = (await managerOps()).find((o) => !stale.has(o.hash));
   }
-  if (!pick) throw new Error('no pending operation in mempool');
+  if (!pick) throw new Error('no fresh pending operation in mempool');
   return { opHash: pick.hash, branch: pick.branch, headLevel: header.level };
 }
 
