@@ -167,5 +167,8 @@ describe('FailoverHttpBackend', () => {
         JSON.stringify([{ kind: 'branch', id: 'proto.025.contract.counter_in_the_past' }])
       )
     ).toBe(false);
+    expect(
+      isTransientHttp500Body(JSON.stringify([{ id: 'proto.025.gas_exhausted.operation' }]))
+    ).toBe(false);
   });
 });
