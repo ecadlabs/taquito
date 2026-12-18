@@ -25,8 +25,9 @@ import {
 import { Context } from '../context';
 import { Receipt, receiptFromOperation } from './receipt';
 import { validateOperation, ValidationResult } from '@taquito/utils';
-import { BlockIdentifier } from '../read-provider/interface';
+import { BlockIdentifier, isBlockHashIdentifier } from '../read-provider/interface';
 import { InvalidConfirmationCountError } from '../errors';
+import { OperationReorgError } from '../operations/errors';
 import { ConfirmationUndefinedError, ObservableError } from './errors';
 import { InvalidOperationHashError } from '@taquito/core';
 
@@ -93,7 +94,11 @@ export class WalletOperation {
     // Finish each backfill even when another head arrives before its reads complete.
     concatMap((newHead) => {
       const prevHead = this.lastHead?.header.level ?? newHead.header.level - 1;
-      return range(prevHead + 1, Math.max(0, newHead.header.level - prevHead - 1)).pipe(
+      const missed = Math.min(
+        Math.max(0, newHead.header.level - prevHead - 1),
+        MAX_BRANCH_ANCESTORS
+      );
+      return range(newHead.header.level - missed, missed).pipe(
         concatMap((level) => this.context.readProvider.getBlock(level)),
         endWith(newHead)
       );
@@ -218,8 +223,13 @@ export class WalletOperation {
     const levelDiff = (tipBlockHeaderLevel - inclusionBlock.header.level) as number;
 
     // Block produced before the operation is included are assumed to be part of the current branch
-    if (levelDiff <= 0) {
+    if (levelDiff < 0) {
       return true;
+    }
+
+    if (levelDiff === 0) {
+      const tipBlockHash = await this.context.readProvider.getBlockHash(tipBlockIdentifier);
+      return tipBlockHash === inclusionBlock.hash;
     }
 
     const tipBlockLevel = Math.min(
@@ -276,6 +286,27 @@ export class WalletOperation {
       const confirmationResult = await lastValueFrom(this.confirmationObservable(confirmations), {
         defaultValue: undefined,
       });
+      if (confirmationResult?.completed) {
+        const inclusionBlock = await this.getInclusionBlock();
+        const head = confirmationResult.block;
+        const distance = head.header.level - inclusionBlock.header.level;
+        if (distance === 0 && head.hash !== inclusionBlock.hash) {
+          throw new OperationReorgError(this.opHash, inclusionBlock.hash, head.hash);
+        }
+        if (
+          distance === 1 &&
+          head.header.predecessor !== undefined &&
+          head.header.predecessor !== inclusionBlock.hash
+        ) {
+          throw new OperationReorgError(this.opHash, inclusionBlock.hash, head.hash);
+        }
+        if (distance > 1 && isBlockHashIdentifier(head.hash)) {
+          const ancestor = await this.context.readProvider.getBlockHash(`${head.hash}~${distance}`);
+          if (ancestor !== inclusionBlock.hash) {
+            throw new OperationReorgError(this.opHash, inclusionBlock.hash, head.hash);
+          }
+        }
+      }
       const operationResults = await this.getOperationResultsIfIncluded();
       const summary = summarizeWalletOperationResults(operationResults);
       const nonAppliedStatuses = summary

@@ -163,7 +163,7 @@ export class Operation {
               : newHead.header.level - 1;
           }).pipe(
             concatMap((prevHead) => {
-              const missed = newHead.header.level - prevHead - 1;
+              const missed = Math.min(newHead.header.level - prevHead - 1, REINCLUSION_SEARCH_BLOCKS);
               if (Number.isFinite(this._foundAt) || missed <= 0) {
                 return of(observed);
               }
@@ -171,7 +171,7 @@ export class Operation {
               if (!isBlockHashIdentifier(hash)) {
                 throw new Error('Cannot backfill confirmation with an invalid head block hash');
               }
-              return range(prevHead + 1, missed).pipe(
+              return range(newHead.header.level - missed, missed).pipe(
                 concatMap((level) =>
                   this.context.readProvider.getBlock(`${hash}~${newHead.header.level - level}`)
                 ),
