@@ -95,22 +95,26 @@ type RpcMethodParam =
   | AttestationRightsQueryArguments;
 
 const defaultTtl = 1000;
+const defaultMaxEntries = 10000;
 
-/***
+/**
  * RpcClientCache acts as a decorator over the RpcClient instance by caching responses for the period defined by the ttl.
  */
 export class RpcClientCache implements RpcClientInterface {
   private _cache: CachedDataInterface = {};
+  private _size = 0;
   /**
    *
    * @param rpcClient rpcClient responsible of the interaction with Tezos network through an rpc node
    * @param ttl number representing the time to live (default 1000 milliseconds)
+   * @param maxEntries maximum number of cached entries before oldest entries are evicted (default 10000)
    *
    * @example new RpcClientCache(new RpcClient('https://mainnet.tezos.ecadinfra.com/'))
    */
   constructor(
     private rpcClient: RpcClientInterface,
-    private ttl = defaultTtl
+    private ttl = defaultTtl,
+    private maxEntries = defaultMaxEntries
   ) {}
 
   getAllCachedData() {
@@ -154,11 +158,25 @@ export class RpcClientCache implements RpcClientInterface {
 
   private put<T>(key: string, response: Promise<T>) {
     this.remove(key);
+    if (this.maxEntries <= 0) {
+      return;
+    }
+    while (this._size >= this.maxEntries) {
+      const oldestKey = Object.keys(this._cache)[0];
+      if (oldestKey === undefined) {
+        break;
+      }
+      this.remove(oldestKey);
+    }
     const handle = setTimeout(() => {
       return this.remove(key);
     }, this.ttl);
+    if (typeof (handle as { unref?: () => void }).unref === 'function') {
+      (handle as { unref: () => void }).unref();
+    }
 
     this._cache[key] = { handle, response };
+    this._size++;
     Promise.resolve(response).catch(() => {
       if (this._cache[key]?.response === response) {
         this.remove(key);
@@ -170,6 +188,7 @@ export class RpcClientCache implements RpcClientInterface {
     if (key in this._cache) {
       clearTimeout(this._cache[key].handle);
       delete this._cache[key];
+      this._size--;
     }
   }
 
