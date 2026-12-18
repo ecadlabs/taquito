@@ -172,6 +172,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          stagger_seconds=$(( (SHARD_INDEX - 1) * 15 ))
+          if [ "$stagger_seconds" -gt 0 ]; then
+            echo "Staggering shard ${SHARD_INDEX}/${SHARD_TOTAL} startup by ${stagger_seconds}s to reduce public RPC/keygen burst load"
+            sleep "$stagger_seconds"
+          fi
           start_epoch="$(date +%s)"
           start_iso="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
 
