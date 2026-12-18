@@ -9,6 +9,7 @@ const ALL_SHARDS = [1, 2, 3, 4];
 
 const HTTP_UTILS_PATTERNS = [
   /^packages\/taquito-http-utils\//,
+  /^packages\/taquito-core\//,
   /^package\.json$/,
   /^package-lock\.json$/,
   /^nx\.json$/,
@@ -21,7 +22,7 @@ const BROWSER_SMOKE_PATTERNS = [
   /^packages\//,
   /^browser-tests\//,
   /^scripts\/(check-esm-imports|test-synthetic-hash-consumers)\./,
-  /^tsconfig\.tezosx-tests\.json$/,
+  /^tsconfig.*\.json$/,
   /^package\.json$/,
   /^package-lock\.json$/,
   /^nx\.json$/,

@@ -14,14 +14,29 @@ test('ci-route: PR touching only packages/taquito-rpc skips http-utils-test', ()
   assert.equal(res.run_expensive, true);
 });
 
-test('ci-route: PR touching packages/taquito-http-utils runs http-utils-test', () => {
+test('ci-route: PR touching packages/taquito-http-utils or packages/taquito-core runs http-utils-test', () => {
+  for (const file of [
+    'packages/taquito-http-utils/src/taquito-http-utils.ts',
+    'packages/taquito-core/src/errors.ts',
+  ]) {
+    const res = routeCi({
+      eventName: 'pull_request',
+      changedFiles: [file],
+      runExpensiveDefault: true,
+    });
+    assert.equal(res.run_http_utils, true, `expected run_http_utils for ${file}`);
+    assert.equal(res.run_browser_smoke, true, `expected run_browser_smoke for ${file}`);
+  }
+});
+
+test('ci-route: PR touching shared tsconfig runs browser-package-smoke', () => {
   const res = routeCi({
     eventName: 'pull_request',
-    changedFiles: ['packages/taquito-http-utils/src/taquito-http-utils.ts'],
+    changedFiles: ['tsconfig.prod.json'],
     runExpensiveDefault: true,
   });
-  assert.equal(res.run_http_utils, true);
   assert.equal(res.run_browser_smoke, true);
+  assert.equal(res.run_http_utils, true);
 });
 
 test('ci-route: PR touching only integration-tests skips browser-package-smoke and http-utils', () => {
