@@ -655,4 +655,18 @@ describe('RpcClientCache test', () => {
     expect(mockRpcClient.getBlockHash).toHaveBeenCalledTimes(1);
     rpcCache.deleteAllCachedData();
   });
+
+  it('evicts the oldest entry when maxEntries is exceeded', async () => {
+    const boundedCache = new RpcClientCache(mockRpcClient, 10000, 2);
+    await boundedCache.getBlockHash({ block: '1' });
+    await boundedCache.getBlockHash({ block: '2' });
+    await boundedCache.getBlockHash({ block: '3' });
+
+    const keys = Object.keys(boundedCache.getAllCachedData());
+    expect(keys).toHaveLength(2);
+    expect(keys.some((k) => k.endsWith('/1/'))).toBe(false);
+    expect(keys.some((k) => k.endsWith('/2/'))).toBe(true);
+    expect(keys.some((k) => k.endsWith('/3/'))).toBe(true);
+    boundedCache.deleteAllCachedData();
+  });
 });
