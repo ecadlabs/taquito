@@ -5,7 +5,7 @@ const { appendFileSync } = require('node:fs');
 const path = require('node:path');
 
 const ALL_NODES = ['lts/Jod', '24', '26'];
-const ALL_SHARDS = [1, 2, 3, 4];
+const ALL_SHARDS = [1, 2, 3, 4, 5, 6];
 
 const HTTP_UTILS_PATTERNS = [
   /^packages\/taquito-http-utils\//,
