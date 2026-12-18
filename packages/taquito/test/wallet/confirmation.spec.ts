@@ -245,49 +245,64 @@ describe('Wallet confirmation', () => {
     expect(resolved).toHaveBeenCalledWith(expect.objectContaining({ block: blocks[4] }));
   });
 
-  it('reads heads without the operation as summaries and publishes full blocks', async () => {
-    const operation = await context.operationFactory.createTransactionOperation(operationHash);
-    const events: { level: number; confirmation: number; full: boolean }[] = [];
+  // A polling provider that overrides subscribeBlock keeps wallet operations on full head blocks.
+  class FullHeadBlocks extends PollingSubscribeProvider {
+    subscribeBlock(filter: 'head') {
+      return super.subscribeBlock(filter);
+    }
+  }
+
+  // Heads 100, 101 (the inclusion) and 102; events are `level:confirmation`.
+  async function confirmTwice(operation: WalletOperation) {
+    const events: string[] = [];
     const done = vi.fn();
     operation.confirmationObservable(2).subscribe({
       next: ({ block, currentConfirmation }) =>
-        events.push({
-          level: block.header.level,
-          confirmation: currentConfirmation,
-          full: block.metadata !== undefined,
-        }),
+        events.push(
+          `${block.header.level}:${currentConfirmation}${block.metadata ? '' : ' (summary)'}`
+        ),
       complete: done,
     });
-
-    await vi.advanceTimersByTimeAsync(100);
-    head = blocks[1];
-    await vi.advanceTimersByTimeAsync(100);
-    head = blocks[2];
-    await vi.advanceTimersByTimeAsync(100);
-
+    for (const next of [blocks[1], blocks[2], undefined]) {
+      await vi.advanceTimersByTimeAsync(100);
+      if (next) head = next;
+    }
     expect(done).toHaveBeenCalledOnce();
-    expect(events).toEqual([
-      { level: 101, confirmation: 1, full: true },
-      { level: 102, confirmation: 2, full: true },
-    ]);
+    return events;
+  }
+
+  it.each([
+    { heads: 'head hashes and summaries', stream: () => context.stream },
+    {
+      heads: 'full head blocks',
+      stream: () => new FullHeadBlocks(context, { pollingIntervalMilliseconds: 100 }),
+    },
+  ])('publishes confirmation 0 to n with full blocks from $heads', async ({ stream }) => {
+    context.stream = stream();
+    const operation = await context.operationFactory.createTransactionOperation(operationHash);
+
+    // n + 1 events: confirmation 0 carries the last head before the inclusion.
+    expect(await confirmTwice(operation)).toEqual(['100:0', '101:1', '102:2']);
     expect(await operation.operationResults()).toEqual(blocks[1].operations[3][0].contents);
+  });
+
+  it('reads heads before the inclusion as summaries', async () => {
+    const operation = await context.operationFactory.createTransactionOperation(operationHash);
+    await confirmTwice(operation);
+
     expect(vi.mocked(rpc.getOperationHashes).mock.calls.map(([options]) => options?.block)).toEqual(
       ['block-100', 'block-101']
     );
-    // Heads after the inclusion are read in full directly.
+    // The inclusion block, the head before it for confirmation 0, then each new head.
     expect(vi.mocked(rpc.getBlock).mock.calls.map(([options]) => options?.block)).toEqual([
       'block-101',
+      'block-100',
       'block-102',
     ]);
   });
 
   it('keeps full head blocks for a polling provider that overrides subscribeBlock', async () => {
-    class CustomBlocks extends PollingSubscribeProvider {
-      subscribeBlock(filter: 'head') {
-        return super.subscribeBlock(filter);
-      }
-    }
-    context.stream = new CustomBlocks(context, { pollingIntervalMilliseconds: 100 });
+    context.stream = new FullHeadBlocks(context, { pollingIntervalMilliseconds: 100 });
     head = blocks[1];
     const operation = await context.operationFactory.createTransactionOperation(operationHash);
     const resolved = vi.fn();

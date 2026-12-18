@@ -365,8 +365,15 @@ export class WalletOperation {
       defer(() => (this._included ? this._includedInBlock : this.confirmed$)),
       this.newHead$,
     ]).pipe(
-      // A head before the inclusion may only have been read as a summary; publish full blocks.
-      filter(([, head]) => !isBlockSummary(head)),
+      // Confirmation 0 carries the head before the inclusion, which may have been read as a
+      // summary only. Publish it as a full block, as with a stream of full head blocks.
+      concatMap(([inclusion, head]) =>
+        isBlockSummary(head)
+          ? from(readFullBlock(this.context.readProvider, head.hash)).pipe(
+              map((full): [BlockResponse, BlockResponse] => [inclusion, full])
+            )
+          : of<[BlockResponse, BlockResponse]>([inclusion, head])
+      ),
       distinctUntilChanged(([, previousHead], [, newHead]) => {
         return previousHead.hash === newHead.hash;
       }),
