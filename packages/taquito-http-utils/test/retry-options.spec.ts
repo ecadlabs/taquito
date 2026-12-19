@@ -82,21 +82,33 @@ it.each([
   expect(() => new HttpBackend(30000, options)).toThrow(RangeError);
 });
 
-// setTimeout fires delays of 2^31 ms or more after 1 ms, so a large backoff would retry at once.
-it.each([
-  { retryCount: 1, retryBaseMs: 2 ** 31, waits: [30000] },
-  { retryCount: 2, retryBaseMs: 20000, waits: [20000, 30000] },
-])('caps each backoff at 30 seconds (%o)', async ({ waits, ...options }) => {
-  vi.spyOn(Math, 'random').mockReturnValue(0);
-  const fetch = unavailable();
+// Returns the time between consecutive requests, with Math.random returning `draws` in turn.
+const delaysBetweenRequests = async (
+  options: { retryCount: number; retryBaseMs: number },
+  draws: number[]
+) => {
+  vi.spyOn(Math, 'random').mockImplementation(() => draws.shift() ?? 0);
+  const sentAt: number[] = [];
+  unavailable().mockImplementation(async () => {
+    sentAt.push(Date.now());
+    return new Response('down', { status: 503 });
+  });
   const HttpBackend = await load();
-  const pending = new HttpBackend(30000, options).createRequest(read);
-  const checked = expect(pending).rejects.toMatchObject({ status: 503 });
-  for (const [retry, wait] of waits.entries()) {
-    await vi.advanceTimersByTimeAsync(wait - 1);
-    expect(fetch).toHaveBeenCalledTimes(retry + 1);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(fetch).toHaveBeenCalledTimes(retry + 2);
-  }
-  await checked;
+  await settle(new HttpBackend(30000, options).createRequest(read));
+  return sentAt.slice(1).map((time, index) => time - sentAt[index]);
+};
+
+// setTimeout fires delays of 2^31 ms or more after 1 ms, so a large backoff would retry at once.
+// Capped backoffs keep their jitter so that clients do not retry in lockstep.
+it.each([
+  { retryCount: 1, retryBaseMs: 2 ** 31, draws: [0], delays: [15000] },
+  { retryCount: 1, retryBaseMs: 2 ** 31, draws: [0.9999], delays: [29998] },
+  {
+    retryCount: 6,
+    retryBaseMs: 5000,
+    draws: [0, 0.5, 0.99, 0.25, 0.75, 0.1],
+    delays: [5000, 12500, 24950, 26250, 28750, 25500],
+  },
+])('keeps each backoff under 30 seconds (%o)', async ({ draws, delays, ...options }) => {
+  expect(await delaysBetweenRequests(options, [...draws])).toEqual(delays);
 });

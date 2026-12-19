@@ -169,11 +169,12 @@ export function isTransientHttp500Body(body: string): boolean {
 // Also the longest backoff between retries.
 const MAX_RETRY_AFTER_MS = 30000;
 
-// setTimeout runs delays above 2^31 - 1 ms after 1 ms, so the backoff is capped.
+// setTimeout runs delays above 2^31 - 1 ms after 1 ms, so the backoff stays below 30 s. The
+// exponential term is capped first, leaving room for the jitter, so capped retries still spread.
 const computeRetryDelayMs = (attempt: number, baseMs: number) => {
-  const exponential = baseMs * Math.pow(2, attempt);
-  const jitter = Math.floor(Math.random() * baseMs);
-  return Math.min(exponential + jitter, MAX_RETRY_AFTER_MS);
+  const jitterRange = Math.min(baseMs, MAX_RETRY_AFTER_MS / 2);
+  const exponential = Math.min(baseMs * Math.pow(2, attempt), MAX_RETRY_AFTER_MS - jitterRange);
+  return exponential + Math.floor(Math.random() * jitterRange);
 };
 const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
