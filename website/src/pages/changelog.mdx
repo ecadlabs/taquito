@@ -48,7 +48,7 @@ layout: ../layouts/MarkdownLayout.astro
 
 ### Origination storage types
 
-- Originating with a JavaScript `storage` value now checks the script's storage type before encoding it, in both `MichelCodecParser` and the operation builder. A missing storage section, a section without exactly one type, or a malformed type rejects with `InvalidCodeParameter`. Malformed types include wrong argument counts, literals in place of types, unknown primitives and nodes that mix Micheline kinds. Sequence-form pairs, global constants, and `None` for an option over an unresolved constant still encode.
+- Originating with a JavaScript `storage` value now checks the script's storage type before encoding it, in both `MichelCodecParser` and the operation builder. A missing storage section, a section without exactly one type, or a malformed type rejects with `InvalidCodeParameter`. Malformed types include wrong argument counts, literals in place of types, unknown primitives, nodes that mix Micheline kinds, and `set`, `map` or `big_map` keys and `ticket` contents whose type is not comparable, such as `set (list nat)`. Sequence-form pairs, global constants, and `None` for an option over an unresolved constant still encode.
 - Falsy storage values such as `0` now get global constant expansion like other values. Before, `MichelCodecParser` skipped the expansion for them.
 
 ### Node.js 26 LTS support

@@ -1,5 +1,22 @@
-import { Expr, isMichelsonType } from '@taquito/michel-codec';
+import { Expr, assertMichelsonComparableType, isMichelsonType } from '@taquito/michel-codec';
 import { InvalidCodeParameter } from './errors';
+
+// A global constant is not expanded yet, so it counts as comparable here. MichelCodecParser
+// checks the type again after it expands constants.
+function withConstantsAsUnit(node: Expr): Expr {
+  if (Array.isArray(node)) return node.map(withConstantsAsUnit);
+  if (!('prim' in node)) return node;
+  if (node.prim === 'constant') return { prim: 'unit' };
+  return node.args === undefined ? node : { ...node, args: node.args.map(withConstantsAsUnit) };
+}
+
+function isComparableType(node: Expr): boolean {
+  try {
+    return assertMichelsonComparableType(withConstantsAsUnit(node));
+  } catch {
+    return false;
+  }
+}
 
 function isPairArgs(args: unknown[]): boolean {
   if (args.length < 2) return false;
@@ -64,15 +81,19 @@ function isStorageType(node: unknown): node is Expr {
       return isPairArgs(args);
     case 'map':
     case 'big_map':
+      return (
+        count === 2 && isStorageType(args[0]) && isComparableType(args[0]) && isStorageType(args[1])
+      );
     case 'or':
     case 'lambda':
       return count === 2 && isStorageType(args[0]) && isStorageType(args[1]);
-    case 'option':
-    case 'list':
     case 'set':
-    case 'contract':
     case 'ticket':
     case 'ticket_deprecated':
+      return count === 1 && isStorageType(args[0]) && isComparableType(args[0]);
+    case 'option':
+    case 'list':
+    case 'contract':
       return count === 1 && isStorageType(args[0]);
     default:
       return count === 0 && isMichelsonType({ prim: node.prim });

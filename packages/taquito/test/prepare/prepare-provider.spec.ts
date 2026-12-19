@@ -8,6 +8,8 @@ import { preparedOriginationOpWithReveal, preparedOriginationOpNoReveal } from '
 
 import { TransferTicketParams, OpKind } from '../../src/operations/types';
 import { PvmKind } from '@taquito/rpc';
+import { Expr, emitMicheline } from '@taquito/michel-codec';
+import { MichelsonMap } from '@taquito/michelson-encoder';
 import { preparedTransactionMock } from '../helpers';
 import { PreparedOperation } from '../../src/prepare';
 
@@ -209,6 +211,126 @@ describe('PrepareProvider test', () => {
           storage: {},
         })
       ).rejects.toBeInstanceOf(InvalidCodeParameter);
+    });
+
+    describe('comparable keys', () => {
+      const nat = { prim: 'nat' };
+      const constant = {
+        prim: 'constant',
+        args: [{ string: 'expruu5BTdW7ajqJ9XPTF3kgcV78pRiaBW3Gq31mgp3WSYjjUBYxre' }],
+      };
+
+      // Each type that needs a comparable argument, with an empty value that encodes.
+      const holders = (key: Expr) => [
+        { type: { prim: 'set', args: [key] }, storage: () => [], init: [] },
+        { type: { prim: 'map', args: [key, nat] }, storage: () => new MichelsonMap(), init: [] },
+        {
+          type: { prim: 'big_map', args: [key, nat] },
+          storage: () => new MichelsonMap(),
+          init: [],
+        },
+        {
+          type: { prim: 'option', args: [{ prim: 'ticket', args: [key] }] },
+          storage: () => null,
+          init: { prim: 'None' },
+        },
+      ];
+      const cases = (keys: Expr[]) =>
+        keys.flatMap(holders).map((c) => ({ ...c, name: emitMicheline(c.type) }));
+
+      const nonComparableKeys: Expr[] = [
+        { prim: 'list', args: [nat] },
+        { prim: 'set', args: [nat] },
+        { prim: 'map', args: [nat, nat] },
+        { prim: 'big_map', args: [nat, nat] },
+        { prim: 'lambda', args: [nat, nat] },
+        { prim: 'operation' },
+        { prim: 'contract', args: [{ prim: 'unit' }] },
+        { prim: 'ticket', args: [nat] },
+        { prim: 'sapling_state', args: [{ int: '8' }] },
+        { prim: 'sapling_transaction', args: [{ int: '8' }] },
+        { prim: 'bls12_381_fr' },
+        { prim: 'chest_key' },
+        { prim: 'pair', args: [nat, { prim: 'list', args: [nat] }] },
+        [nat, { prim: 'set', args: [nat] }],
+        { prim: 'option', args: [{ prim: 'lambda', args: [nat, nat] }] },
+        { prim: 'or', args: [nat, { prim: 'operation' }] },
+        {
+          prim: 'pair',
+          args: [nat, { prim: 'option', args: [{ prim: 'contract', args: [nat] }] }],
+        },
+      ];
+
+      const comparableKeys: Expr[] = [
+        ...[
+          'unit',
+          'never',
+          'bool',
+          'int',
+          'nat',
+          'string',
+          'chain_id',
+          'bytes',
+          'mutez',
+          'key_hash',
+          'key',
+          'signature',
+          'timestamp',
+          'address',
+        ].map((prim) => ({ prim })),
+        { prim: 'pair', args: [nat, { prim: 'string' }] },
+        [nat, { prim: 'string' }],
+        { prim: 'option', args: [{ prim: 'address' }] },
+        { prim: 'or', args: [{ prim: 'int' }, { prim: 'string' }] },
+        {
+          prim: 'pair',
+          args: [
+            { prim: 'option', args: [{ prim: 'or', args: [nat, { prim: 'bytes' }] }] },
+            { prim: 'timestamp' },
+            { prim: 'key_hash' },
+          ],
+        },
+        {
+          prim: 'pair',
+          args: [
+            { ...nat, annots: ['%id'] },
+            { prim: 'string', annots: ['%name'] },
+          ],
+        },
+        // The operation builder does not expand constants.
+        constant,
+      ];
+
+      it.each([{ storage: [] }, { storage: [[1]] }])(
+        'rejects set (list nat) with storage $storage',
+        async ({ storage }) => {
+          const code = [
+            { prim: 'storage', args: [{ prim: 'set', args: [{ prim: 'list', args: [nat] }] }] },
+          ];
+          await expect(prepareProvider.originate({ code, storage })).rejects.toBeInstanceOf(
+            InvalidCodeParameter
+          );
+          await expect(createOriginationOperation({ code, storage })).rejects.toBeInstanceOf(
+            InvalidCodeParameter
+          );
+        }
+      );
+
+      it.each(cases(nonComparableKeys))('rejects $name', async ({ type, storage }) => {
+        const code = [{ prim: 'storage', args: [type] }];
+        await expect(
+          prepareProvider.originate({ code, storage: storage() })
+        ).rejects.toBeInstanceOf(InvalidCodeParameter);
+        await expect(
+          createOriginationOperation({ code, storage: storage() })
+        ).rejects.toBeInstanceOf(InvalidCodeParameter);
+      });
+
+      it.each(cases(comparableKeys))('encodes $name', async ({ type, storage, init }) => {
+        const code = [{ prim: 'storage', args: [type] }];
+        const op = await createOriginationOperation({ code, storage: storage() });
+        expect(op.script).toEqual({ code, storage: init });
+      });
     });
 
     it('preserves a global constant in a Sapling memo size', async () => {

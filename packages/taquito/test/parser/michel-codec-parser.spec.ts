@@ -180,6 +180,46 @@ describe('MichelCodec parser', () => {
       ).rejects.toBeInstanceOf(InvalidCodeParameter);
     });
 
+    describe('a set key given as a global constant', () => {
+      const code = [
+        {
+          prim: 'storage',
+          args: [
+            {
+              prim: 'set',
+              args: [
+                {
+                  prim: 'constant',
+                  args: [{ string: 'expruu5BTdW7ajqJ9XPTF3kgcV78pRiaBW3Gq31mgp3WSYjjUBYxre' }],
+                },
+              ],
+            },
+          ],
+        },
+      ];
+      const parserFor = (expanded: object) => {
+        const context = new Context(mockRpcClient as any);
+        context.globalConstantsProvider = mockGlobalConstantsProvider;
+        mockGlobalConstantsProvider.getGlobalConstantByHash.mockResolvedValue(expanded);
+        return new MichelCodecParser(context);
+      };
+
+      it('rejects when the constant expands to a type that is not comparable', async () => {
+        const parser = parserFor({ prim: 'list', args: [{ prim: 'nat' }] });
+        await expect(parser.prepareCodeOrigination({ code, storage: [] })).rejects.toBeInstanceOf(
+          InvalidCodeParameter
+        );
+      });
+
+      it('encodes when the constant expands to a comparable type', async () => {
+        const parser = parserFor({ prim: 'pair', args: [{ prim: 'nat' }, { prim: 'string' }] });
+        await expect(parser.prepareCodeOrigination({ code, storage: [] })).resolves.toEqual({
+          code,
+          init: [],
+        });
+      });
+    });
+
     it.each([0, 10])('expands global constants before encoding storage %i', async (storage) => {
       const context = new Context(mockRpcClient as any);
       mockGlobalConstantsProvider.getGlobalConstantByHash.mockResolvedValue({ prim: 'int' });
