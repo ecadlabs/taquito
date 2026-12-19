@@ -383,6 +383,8 @@ const parseOperation = (value: unknown, strict: boolean): WalletPartialTezosOper
  * `@taquito/michel-codec` does not know, and on accessors, symbol keys, non-enumerable fields
  * or array elements, sparse arrays and non-plain objects, so a value that passes serializes to
  * JSON with the same fields.
+ * A Proxy can show the check different values than later reads see, so check data from
+ * `JSON.parse` or the sanitized copy rather than an object another script handed over.
  * Optional fields must be absent or hold a value; a present `undefined` fails.
  *
  * Pass plain JSON data, such as a request's `operationDetails`. Micheline built with
