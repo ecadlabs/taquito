@@ -17,7 +17,14 @@ export class InvalidConfirmationCountError extends ParameterValidationError {
  *  Error that indicates that confirmation polling timed out
  */
 export class ConfirmationTimeoutError extends NetworkError {
-  constructor(public readonly message: string) {
+  /**
+   * @param message Error message
+   * @param cause Set by `WalletOperation` confirmation to the last failed read of a branch check
+   */
+  constructor(
+    public readonly message: string,
+    public readonly cause?: unknown
+  ) {
     super();
     this.name = 'ConfirmationTimeoutError';
   }
