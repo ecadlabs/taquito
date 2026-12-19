@@ -16,6 +16,7 @@ import { InvalidParameterError } from './errors';
 import { ContractProvider, StorageProvider } from './interface';
 import { InvalidChainIdError, DeprecationError } from '@taquito/core';
 import { DEFAULT_SMART_CONTRACT_METHOD_NAME } from './constants';
+import { ContractSchemas } from './contract-definition-cache';
 import { smartContractAbstractionSemantic } from './semantic';
 
 export { DEFAULT_SMART_CONTRACT_METHOD_NAME };
@@ -139,17 +140,21 @@ export class ContractAbstraction<
     public readonly entrypoints: EntrypointsResponse,
     private rpc: RpcClientInterface,
     private readProvider: TzReadProvider,
-    public readonly readBlock: BlockIdentifier = 'head'
+    public readonly readBlock: BlockIdentifier = 'head',
+    preparsedSchemas?: ContractSchemas
   ) {
     this.contractMethodFactory = new ContractMethodFactory(provider, address);
-    this.schema = Schema.fromRPCResponse({ script: this.script });
-    this.parameterSchema = ParameterSchema.fromRPCResponse({ script: this.script });
+    this.schema = preparsedSchemas?.schema ?? Schema.fromRPCResponse({ script: this.script });
+    this.parameterSchema =
+      preparsedSchemas?.parameterSchema ?? ParameterSchema.fromRPCResponse({ script: this.script });
 
-    this.viewSchema = ViewSchema.fromRPCResponse({ script: this.script });
+    this.viewSchema =
+      preparsedSchemas?.viewSchema ?? ViewSchema.fromRPCResponse({ script: this.script });
     if (this.viewSchema.length !== 0) {
       this._initializeOnChainViews(this, rpc, this.readProvider, this.viewSchema);
     }
-    this.eventSchema = EventSchema.fromRPCResponse({ script: this.script });
+    this.eventSchema =
+      preparsedSchemas?.eventSchema ?? EventSchema.fromRPCResponse({ script: this.script });
     this._initializeMethods(this, this.entrypoints.entrypoints, this.rpc, this.readProvider);
   }
 

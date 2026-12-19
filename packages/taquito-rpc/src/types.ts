@@ -1463,6 +1463,17 @@ export interface HeaderContent {
   protocol_parameters: string;
 }
 
+export interface BlockHeaderShellResponse {
+  level: number;
+  proto: number;
+  predecessor: string;
+  timestamp: string;
+  validation_pass: number;
+  operations_hash: string;
+  fitness: string[];
+  context: string;
+}
+
 export interface BlockHeaderResponse {
   protocol: string;
   chain_id: string;

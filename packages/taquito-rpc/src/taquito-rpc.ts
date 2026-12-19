@@ -32,6 +32,7 @@ import {
   BallotsResponse,
   BigMapResponse,
   BlockHeaderResponse,
+  BlockHeaderShellResponse,
   BlockMetadata,
   BlockResponse,
   ConstantsResponse,
@@ -465,6 +466,26 @@ export class RpcClient implements RpcClientInterface {
   }
 
   /**
+   * @param address address from which we want to retrieve the counter
+   * @param options contains generic configuration for rpc calls to specified block (default to head)
+   * Access the counter of a contract, if any.
+   * @see https://tezos.gitlab.io/active/rpc.html#get-block-id-context-contracts-contract-id-counter
+   */
+  async getCounter(
+    address: string,
+    { block }: { block: string } = defaultRPCOptions
+  ): Promise<string> {
+    this.validateAddress(address);
+    const counter = await this.httpBackend.createRequest<string | undefined>({
+      url: this.createURL(
+        `/chains/${this.chain}/blocks/${block}/context/contracts/${address}/counter`
+      ),
+      method: 'GET',
+    });
+    return counter ?? '0';
+  }
+
+  /**
    * @param address contract address from which we want to retrieve the manager
    * @param options contains generic configuration for rpc calls to specified block (default to head)
    * Access the manager of an implicit contract
@@ -727,6 +748,32 @@ export class RpcClient implements RpcClientInterface {
     });
 
     return response;
+  }
+
+  /**
+   * @param options contains generic configuration for rpc calls to specified block (default to head)
+   * The shell header of the block (omits protocol-specific payload, proof-of-work nonce, and signature).
+   * @see https://tezos.gitlab.io/active/rpc.html#get-block-id-header-shell
+   */
+  async getBlockHeaderShell({
+    block,
+  }: RPCOptions = defaultRPCOptions): Promise<BlockHeaderShellResponse> {
+    return this.httpBackend.createRequest<BlockHeaderShellResponse>({
+      url: this.createURL(`/chains/${this.chain}/blocks/${block}/header/shell`),
+      method: 'GET',
+    });
+  }
+
+  /**
+   * @param options contains generic configuration for rpc calls to specified block (default to head)
+   * List of operation hashes included in the block, grouped by validation pass.
+   * @see https://tezos.gitlab.io/active/rpc.html#get-block-id-operation-hashes
+   */
+  async getOperationHashes({ block }: RPCOptions = defaultRPCOptions): Promise<string[][]> {
+    return this.httpBackend.createRequest<string[][]>({
+      url: this.createURL(`/chains/${this.chain}/blocks/${block}/operation_hashes`),
+      method: 'GET',
+    });
   }
 
   /**
