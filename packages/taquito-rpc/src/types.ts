@@ -1463,6 +1463,17 @@ export interface HeaderContent {
   protocol_parameters: string;
 }
 
+export interface BlockHeaderShellResponse {
+  level: number;
+  proto: number;
+  predecessor: string;
+  timestamp: string;
+  validation_pass: number;
+  operations_hash: string;
+  fitness: string[];
+  context: string;
+}
+
 export interface BlockHeaderResponse {
   protocol: string;
   chain_id: string;
@@ -2410,7 +2421,7 @@ export interface ConstantsResponseProto015 extends Omit<
   sc_rollup_number_of_sections_in_dissection: number;
   sc_rollup_timeout_period_in_blocks: number;
   sc_rollup_max_number_of_cemented_commitments: number;
-  zk_rollup_enable: number;
+  zk_rollup_enable: boolean;
   zk_rollup_origination_size: number;
   zk_rollup_min_pending_to_process: number;
 }
@@ -2674,6 +2685,35 @@ export type RunCodeResult = {
   operations: InternalOperationResult[];
   big_map_diff?: ContractBigMapDiff;
   lazy_storage_diff?: LazyStorageDiff;
+};
+
+/**
+ * An operation the traced script emitted. The node has not applied it, so unlike an
+ * `InternalOperationResult` it carries no `result`.
+ */
+export type TraceCodeOperation = Omit<InternalOperationResult, 'result'>;
+
+/**
+ * One entry of a `trace_code` trace. The first entry holds the starting stack,
+ * `Pair parameter storage`, at the location of the first instruction. Each later entry holds the
+ * stack after the instruction at `location` ran.
+ */
+export type TraceCodeStep = {
+  location: number;
+  gas: string;
+  stack: MichelsonV1Expression[];
+};
+
+/**
+ * The result of a `trace_code` run that completed. A run that fails, for example at `FAILWITH`,
+ * rejects with an `HttpResponseError` instead: its `body` holds the node's errors, and the
+ * `script_rejected` error carries the trace up to the failing instruction.
+ */
+export type TraceCodeResult = {
+  storage: MichelsonV1Expression;
+  operations: TraceCodeOperation[];
+  lazy_storage_diff?: LazyStorageDiff[];
+  trace: TraceCodeStep[];
 };
 
 export type RPCRunScriptViewParam = {
@@ -3011,6 +3051,20 @@ export interface BlsThresholdSignaturesParams {
   public_key: string;
   message: string;
   signature_shares: BlsThresholdSignatureShare[];
+}
+
+/**
+ * Where a Sapling diff starts. Each offset is the number of entries the caller already has:
+ * `offsetCommitment` skips that many commitments and ciphertexts, `offsetNullifier` skips that
+ * many nullifiers. Both default to 0, which returns the whole state. Each must be an integer
+ * from 0 to 4294967295, the largest value the protocol accepts.
+ *
+ * The response `root` is always the root of the whole state, so offsets alone do not show that
+ * the entries a caller already has belong to the same chain.
+ */
+export interface SaplingDiffOffsets {
+  offsetCommitment?: number;
+  offsetNullifier?: number;
 }
 
 /** Finite big-map values pagination. Defaults to offset 0 and length 100. */

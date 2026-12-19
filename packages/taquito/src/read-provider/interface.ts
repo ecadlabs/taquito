@@ -28,6 +28,15 @@ export const isBlockHashIdentifier = (block: string): block is `B${string}` => {
   return validateBlock(block) === ValidationResult.VALID;
 };
 
+export interface BlockConfirmationSummary {
+  hash: string;
+  header: {
+    level: number;
+    predecessor: string;
+  };
+  operationHashes: string[][];
+}
+
 export interface TzReadProvider {
   /**
    * The spendable balance of a contract (in mutez), also known as liquid balance. Corresponds to tez owned by the contract that are neither staked, nor in unstaked requests, nor in frozen bonds. Identical to the 'spendable' RPC.
@@ -173,6 +182,13 @@ export interface TzReadProvider {
    * @param block from which we want to retrieve the information
    */
   getBlock(block: BlockIdentifier): Promise<BlockResponse>;
+
+  /**
+   * Optional. Return minimal block metadata and operation hashes needed to track operation confirmation
+   * without downloading full block contents and receipts.
+   * @param block from which we want to retrieve the summary
+   */
+  getBlockConfirmationSummary?(block: BlockIdentifier): Promise<BlockConfirmationSummary>;
 
   /**
    * Return a list of the ancestors of the given block which, if referred to as the branch in an operation header, are recent enough for that operation to be included in the current block.

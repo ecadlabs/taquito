@@ -6,8 +6,6 @@ import {
   MichelsonInstructionID,
   MichelsonData,
   MichelsonType,
-  MichelsonDataOr,
-  MichelsonDataOption,
   MichelsonInstruction,
 } from './michelson-types';
 import {
@@ -217,46 +215,72 @@ enum Tag {
   Prim = 9,
   Bytes = 10,
 }
+const MAX_UINT32 = 0xffffffff;
+const utf8Encoder = new TextEncoder();
+
+// Spreading more arguments than this into `push` risks the engine's argument limit
+// (about 130,000 on V8). Below it, a native spread is faster than a per-byte loop.
+const MAX_SPREAD = 8192;
+
+/**
+ * Append-only byte list. Length-prefixed blocks are written in place: reserve the 4-byte
+ * prefix, write the payload, then patch the prefix. Nothing is copied into a parent writer.
+ */
 class Writer {
-  public buffer: number[] = [];
+  public readonly buffer: number[] = [];
 
   get length(): number {
     return this.buffer.length;
   }
 
-  writeBytes(val: number[]) {
-    this.buffer.push(...val.map((v) => v & 0xff));
+  /**
+   * Appends the low 8 bits of each value. Values are bytes except for a `bytes` literal that
+   * `parseHex` reads leniently (`'-f'` is -15), which packs as before (`0xf1`).
+   */
+  writeBytes(val: ArrayLike<number>) {
+    if (Array.isArray(val) && val.length <= MAX_SPREAD) {
+      const start = this.buffer.length;
+      this.buffer.push(...val);
+      for (let i = start; i < this.buffer.length; i++) {
+        this.buffer[i] &= 0xff;
+      }
+      return;
+    }
+    for (let i = 0; i < val.length; i++) {
+      this.buffer.push(val[i] & 0xff);
+    }
   }
 
   writeUint8(val: number) {
-    const v = val | 0;
-    this.buffer.push(v & 0xff);
-  }
-
-  writeUint16(val: number) {
-    const v = val | 0;
-    this.buffer.push((v >> 8) & 0xff);
-    this.buffer.push(v & 0xff);
+    this.buffer.push(val & 0xff);
   }
 
   writeUint32(val: number) {
-    const v = val | 0;
-    this.buffer.push((v >> 24) & 0xff);
-    this.buffer.push((v >> 16) & 0xff);
-    this.buffer.push((v >> 8) & 0xff);
-    this.buffer.push(v & 0xff);
+    const at = this.buffer.length;
+    this.buffer.push(0, 0, 0, 0);
+    this.setUint32(at, val);
   }
 
-  writeInt8(val: number) {
-    this.writeUint8(val);
+  /** Reserves a 4-byte length prefix and returns its offset for {@link endLengthPrefix}. */
+  beginLengthPrefix(): number {
+    const at = this.buffer.length;
+    this.buffer.push(0, 0, 0, 0);
+    return at;
   }
 
-  writeInt16(val: number) {
-    this.writeUint16(val);
+  /** Writes the number of bytes written since {@link beginLengthPrefix} returned `at`. */
+  endLengthPrefix(at: number) {
+    this.setUint32(at, this.buffer.length - at - 4);
   }
 
-  writeInt32(val: number) {
-    this.writeUint32(val);
+  private setUint32(at: number, val: number) {
+    if (!Number.isInteger(val) || val < 0 || val > MAX_UINT32) {
+      throw new RangeError(`length does not fit in an unsigned 32-bit integer: ${val}`);
+    }
+    this.buffer[at] = val >>> 24;
+    this.buffer[at + 1] = (val >>> 16) & 0xff;
+    this.buffer[at + 2] = (val >>> 8) & 0xff;
+    this.buffer[at + 3] = val & 0xff;
   }
 }
 
@@ -405,6 +429,12 @@ function readPublicKeyHash(rd: Reader): Address {
   return { type, hash: rd.readBytes(20) };
 }
 
+const utf8Decoder = new TextDecoder();
+
+function decodeUtf8(bytes: number[] | Uint8Array): string {
+  return utf8Decoder.decode(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
+}
+
 function readAddress(rd: Reader): Address {
   let address: Address;
   const tag = rd.readUint8();
@@ -440,8 +470,7 @@ function readAddress(rd: Reader): Address {
       throw new Error(`entrypoint name too long: ${rd.length}`);
     }
     // entry point
-    const dec = new TextDecoder();
-    address.entryPoint = dec.decode(new Uint8Array(rd.readBytes(rd.length)));
+    address.entryPoint = decodeUtf8(rd.readBytes(rd.length));
     if (address.entryPoint === 'default') {
       throw new Error('explicit default entrypoint is forbidden in binary address');
     }
@@ -471,7 +500,7 @@ function writePublicKeyHash(a: Address, w: Writer): void {
       throw new Error(`unexpected address type: ${a.type}`);
   }
   w.writeUint8(tag);
-  w.writeBytes(Array.from(a.hash));
+  w.writeBytes(a.hash);
 }
 
 function writeAddress(a: Address, w: Writer): void {
@@ -490,7 +519,7 @@ function writeAddress(a: Address, w: Writer): void {
             ? ContractID.SmartRollup
             : ContractID.ZkRollup;
     w.writeUint8(tag);
-    w.writeBytes(Array.from(a.hash));
+    w.writeBytes(a.hash);
     w.writeUint8(0);
   } else {
     w.writeUint8(ContractID.Implicit);
@@ -498,12 +527,11 @@ function writeAddress(a: Address, w: Writer): void {
   }
 
   if (a.entryPoint !== undefined && a.entryPoint !== '' && a.entryPoint !== 'default') {
-    const enc = new TextEncoder();
-    const bytes = enc.encode(a.entryPoint);
+    const bytes = utf8Encoder.encode(a.entryPoint);
     if (bytes.length > 31) {
       throw new Error(`entrypoint name too long: ${a.entryPoint}`);
     }
-    w.writeBytes(Array.from(bytes));
+    w.writeBytes(bytes);
   }
 }
 
@@ -579,7 +607,7 @@ function writePublicKey(pk: PublicKey, w: Writer): void {
       throw new Error(`unexpected public key type: ${pk.type}`);
   }
   w.writeUint8(tag);
-  w.writeBytes(Array.from(pk.publicKey));
+  w.writeBytes(pk.publicKey);
 }
 
 type WriteTransformFunc = (e: Expr) => [Expr, IterableIterator<WriteTransformFunc>];
@@ -588,26 +616,24 @@ function writeExpr(expr: Expr, wr: Writer, tf: WriteTransformFunc): void {
   const [e, args] = tf(expr);
 
   if (Array.isArray(e)) {
-    const w = new Writer();
+    wr.writeUint8(Tag.Sequence);
+    const prefix = wr.beginLengthPrefix();
     for (const v of e) {
       const a = args.next();
       if (a.done) {
         throw new Error('REPORT ME: iterator is done');
       }
-      writeExpr(v, w, a.value);
+      writeExpr(v, wr, a.value);
     }
-    wr.writeUint8(Tag.Sequence);
-    wr.writeUint32(w.length);
-    wr.writeBytes(w.buffer);
+    wr.endLengthPrefix(prefix);
     return;
   }
 
   if ('string' in e) {
-    const enc = new TextEncoder();
-    const bytes = enc.encode(e.string);
+    const bytes = utf8Encoder.encode(e.string);
     wr.writeUint8(Tag.String);
     wr.writeUint32(bytes.length);
-    wr.writeBytes(Array.from(bytes));
+    wr.writeBytes(bytes);
     return;
   }
 
@@ -668,24 +694,22 @@ function writeExpr(expr: Expr, wr: Writer, tf: WriteTransformFunc): void {
         writeExpr(v, wr, a.value);
       }
     } else {
-      const w = new Writer();
+      const prefix = wr.beginLengthPrefix();
       for (const v of e.args) {
         const a = args.next();
         if (a.done) {
           throw new Error('REPORT ME: iterator is done');
         }
-        writeExpr(v, w, a.value);
+        writeExpr(v, wr, a.value);
       }
-      wr.writeUint32(w.length);
-      wr.writeBytes(w.buffer);
+      wr.endLengthPrefix(prefix);
     }
   }
 
   if (e.annots !== undefined && e.annots.length !== 0) {
-    const enc = new TextEncoder();
-    const bytes = enc.encode(e.annots.join(' '));
+    const bytes = utf8Encoder.encode(e.annots.join(' '));
     wr.writeUint32(bytes.length);
-    wr.writeBytes(Array.from(bytes));
+    wr.writeBytes(bytes);
   } else if (e.args !== undefined && e.args.length >= 3) {
     wr.writeUint32(0);
   }
@@ -727,14 +751,13 @@ function readExpr(rd: Reader): Expr {
     case Tag.String: {
       const length = rd.readUint32();
       const bytes = rd.readBytes(length);
-      const dec = new TextDecoder();
-      return { string: dec.decode(new Uint8Array(bytes)) };
+      return { string: decodeUtf8(bytes) };
     }
 
     case Tag.Bytes: {
       const length = rd.readUint32();
       const bytes = rd.readBytes(length);
-      const hex = hexBytes(Array.from(bytes));
+      const hex = hexBytes(bytes);
       return { bytes: hex };
     }
 
@@ -781,8 +804,7 @@ function readExpr(rd: Reader): Expr {
         const length = rd.readUint32();
         if (length !== 0) {
           const bytes = rd.readBytes(length);
-          const dec = new TextDecoder();
-          res.annots = dec.decode(new Uint8Array(bytes)).split(' ');
+          res.annots = decodeUtf8(bytes).split(' ');
         }
       }
       return res;
@@ -822,10 +844,27 @@ function transformExpr(e: Expr, [args, tr]: ReadTransformFuncs): Expr {
   return tr(res);
 }
 
-const isOrData = (e: Expr): e is MichelsonDataOr =>
-  'prim' in e && (e.prim === 'Left' || e.prim === 'Right');
-const isOptionData = (e: Expr): e is MichelsonDataOption =>
-  'prim' in e && (e.prim === 'Some' || e.prim === 'None');
+const isOrData = (e: Expr): e is Prim<'Left' | 'Right'> =>
+  'prim' in e &&
+  (e.prim === 'Left' || e.prim === 'Right') &&
+  Array.isArray(e.args) &&
+  e.args.length === 1;
+const isOptionData = (e: Expr): e is Prim<'Some' | 'None'> =>
+  'prim' in e &&
+  ((e.prim === 'Some' && Array.isArray(e.args) && e.args.length === 1) ||
+    (e.prim === 'None' &&
+      (e.args === undefined ||
+        (Array.isArray(e.args) && e.args.length === 0))));
+
+function* optionTransforms<T>(
+  data: Prim<'Some' | 'None'>,
+  type: MichelsonType<'option'>,
+  transform: (child: MichelsonType) => T
+): Generator<T> {
+  if (data.prim === 'Some') {
+    yield transform(type.args[0]);
+  }
+}
 
 const getWriteTransformFunc = (t: MichelsonType): WriteTransformFunc => {
   if (isPairType(t)) {
@@ -867,18 +906,7 @@ const getWriteTransformFunc = (t: MichelsonType): WriteTransformFunc => {
         if (!isOptionData(d)) {
           throw new MichelsonTypeError(t, `option expected: ${JSON.stringify(d)}`, d);
         }
-        return [
-          d,
-          (function* () {
-            const dd = d;
-            // TODO: refactor and remove ts-ignore
-            // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-            // @ts-ignore
-            if (dd.prim === 'Some') {
-              yield getWriteTransformFunc(t.args[0]);
-            }
-          })(),
-        ];
+        return [d, optionTransforms(d, t, getWriteTransformFunc)];
       };
 
     case 'list':
@@ -1162,6 +1190,7 @@ const writePassThrough: WriteTransformFunc = (e: Expr) => {
  * @param d Data object
  * @param t Optional type definition
  * @returns Binary representation as numeric array
+ * @throws {@link MichelsonTypeError} if `t` is given and `d` has the wrong shape for it, such as `Some`, `None`, `Left` or `Right` with the wrong number of arguments
  */
 export function packData(d: MichelsonData, t?: MichelsonType): number[] {
   const w = new Writer();
@@ -1191,6 +1220,7 @@ export function packData(d: MichelsonData, t?: MichelsonType): number[] {
  * @param d Data object
  * @param t Optional type definition
  * @returns Binary representation as a bytes literal
+ * @throws {@link MichelsonTypeError} if `t` is given and `d` has the wrong shape for it, such as `Some`, `None`, `Left` or `Right` with the wrong number of arguments
  */
 export function packDataBytes(d: MichelsonData, t?: MichelsonType): BytesLiteral {
   return { bytes: hexBytes(packData(d, t)) };
@@ -1234,14 +1264,7 @@ const getReadTransformFuncs = (t: MichelsonType): ReadTransformFuncs => {
           if (!isOptionData(d)) {
             throw new MichelsonTypeError(t, `option expected: ${JSON.stringify(d)}`, d);
           }
-          return (function* () {
-            // TODO: refactor and remove ts-ignore
-            // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-            // @ts-ignore
-            if (d.prim === 'Some') {
-              yield getReadTransformFuncs(t.args[0]);
-            }
-          })();
+          return optionTransforms(d, t, getReadTransformFuncs);
         },
         (d: Expr) => d,
       ];
@@ -1499,6 +1522,7 @@ const readPassThrough: ReadTransformFuncs = [
  * @param src Byte array
  * @param t Optional type definition
  * @returns Deserialized data
+ * @throws {@link MichelsonTypeError} if `t` is given and the decoded value has the wrong shape for it, such as `Some`, `None`, `Left` or `Right` with the wrong number of arguments
  */
 export function unpackData(src: number[] | Uint8Array, t?: MichelsonType): MichelsonData {
   const r = new Reader(src);
@@ -1533,6 +1557,7 @@ export function unpackData(src: number[] | Uint8Array, t?: MichelsonType): Miche
  * @param src Bytes object
  * @param t Optional type definition
  * @returns Deserialized data
+ * @throws {@link MichelsonTypeError} if `t` is given and the decoded value has the wrong shape for it, such as `Some`, `None`, `Left` or `Right` with the wrong number of arguments
  */
 export function unpackDataBytes(src: BytesLiteral, t?: MichelsonType): MichelsonData {
   const bytes = parseBytes(src.bytes);

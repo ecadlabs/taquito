@@ -5,3 +5,17 @@ Report bugs and request features in the [GitHub issue tracker](https://github.co
 A pull request needs documentation for changed public behaviour and unit tests. Add integration tests when the change affects how Taquito talks to a node.
 
 Report security issues as described in [SECURITY.md](SECURITY.md).
+
+## Lint
+
+Run `npm run lint` for workspaces with a lint script and `npm run lint:tooling`
+for the shared Vitest configuration and the browser test runner configuration.
+CI runs both commands. Errors fail the checks. Warnings are advisory.
+
+CI also runs `npm run typecheck:tooling`, which typechecks the shared and
+package Vitest configurations.
+
+To inspect a file's active rules, use `npx eslint --print-config <file>`.
+The root workspace command skips workspaces without a lint script, including
+the examples and integration tests. The website is a separate project. The
+shared flat config lists the generated files and Rollup configs it ignores.

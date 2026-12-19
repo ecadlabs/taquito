@@ -215,6 +215,7 @@ it('omits query values and response bodies from rate-limit trace records', async
   await result;
   expect(logs.mock.calls.flat().join(' ')).not.toMatch(/private body|private query/);
   expect(logs.mock.calls.flat().join(' ')).toContain('request-retry');
+  expect(logs.mock.calls.flat().join(' ')).toContain('"reason":"rate-limit"');
 });
 
 it.each([
