@@ -17,6 +17,7 @@ import { AsyncPrefetchBuffer } from './async-prefetch-buffer';
 import { KnownContracts } from './known-contracts';
 import { knownContractsShadownet } from './known-contracts-shadownet';
 import {
+  type CurrentEndpoint,
   FailoverHttpBackend,
   isTransientHttp500Body,
   resolveShadownetRpcFailoverUrls,
@@ -808,6 +809,10 @@ const configurePollingInterval = (
 
 const isLoopbackRpc = (rpc: string) => /^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/i.test(rpc);
 
+// Shared by the `lib` toolkit and every `createAddress()` toolkit, so that they switch RPC
+// together. Vitest (pool 'forks', isolate: true) loads this module again for each test file.
+const currentShadownetEndpoint: CurrentEndpoint = {};
+
 const configureRpcCache = (rpc: string, rpcCacheMilliseconds: string, networkName: string) => {
   const failoverUrls =
     networkName === 'SHADOWNET' && !isLoopbackRpc(rpc)
@@ -820,6 +825,7 @@ const configureRpcCache = (rpc: string, rpcCacheMilliseconds: string, networkNam
           'main',
           new FailoverHttpBackend(rpc, failoverUrls.slice(1), {
             onDiagnostic: diagnosticsLog,
+            currentEndpoint: currentShadownetEndpoint,
           })
         )
       : new RpcClient(rpc);

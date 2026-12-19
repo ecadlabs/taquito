@@ -155,10 +155,20 @@ export const DEFAULT_FAILOVER_SCHEDULE: FailoverSchedule = {
   budgetMs: 120_000,
 };
 
+/** The endpoint that requests start on. `url` is unset while that is the primary. */
+export interface CurrentEndpoint {
+  url?: string;
+}
+
 export interface FailoverHttpBackendOptions {
   timeout?: number;
   onDiagnostic?: (payload: Record<string, unknown>) => void;
   schedule?: Partial<FailoverSchedule>;
+  /**
+   * Backends given the same object start on the same endpoint and switch together. Without it,
+   * each backend keeps its own.
+   */
+  currentEndpoint?: CurrentEndpoint;
 }
 
 // How a failed attempt affects the rest of the request.
@@ -205,8 +215,11 @@ const describeFailure = (error: unknown) => {
  *
  * The current endpoint starts as the primary. When a request fails over and another endpoint
  * answers, that endpoint becomes the current one, and every later request starts there until it
- * fails. This keeps the branch read, forge, simulation, preapply and injection of one operation
- * on the same node; a node that is behind rejects a branch it has not seen yet.
+ * fails. A node that is behind rejects a branch it has not seen yet, so the branch read and the
+ * injection of one operation should reach the same node. This holds unless a read that runs in
+ * parallel with the branch read (counter, manager_key, constants) fails over first: the
+ * injection then goes to the new node. With the branch at `head~2`, that injection fails only if
+ * the new node is 3 or more blocks behind the old one.
  */
 export class FailoverHttpBackend extends HttpBackend {
   private readonly primaryRpc: string;
@@ -214,7 +227,7 @@ export class FailoverHttpBackend extends HttpBackend {
   private readonly onDiagnostic?: (payload: Record<string, unknown>) => void;
   private readonly attemptTimeoutMs: number;
   private readonly schedule: FailoverSchedule;
-  private current = 0;
+  private readonly currentEndpoint: CurrentEndpoint;
 
   constructor(
     primaryRpc: string,
@@ -230,6 +243,14 @@ export class FailoverHttpBackend extends HttpBackend {
     this.onDiagnostic = options?.onDiagnostic;
     this.attemptTimeoutMs = options?.timeout ?? 30000;
     this.schedule = { ...DEFAULT_FAILOVER_SCHEDULE, ...options?.schedule };
+    this.currentEndpoint = options?.currentEndpoint ?? {};
+  }
+
+  /** Index of the current endpoint; the primary when it is not one of this backend's. */
+  private get current(): number {
+    const { url } = this.currentEndpoint;
+    const index = url === undefined ? 0 : this.endpoints.indexOf(url);
+    return index < 0 ? 0 : index;
   }
 
   override async createRequest<T>(options: HttpRequestOptions, data?: object | string): Promise<T> {
@@ -350,15 +371,16 @@ export class FailoverHttpBackend extends HttpBackend {
   }
 
   private switchTo(index: number, method: string, path: string) {
-    if (index === this.current) return;
+    const from = this.current;
+    if (index === from) return;
     this.onDiagnostic?.({
       stage: 'rpc-endpoint-switch',
-      fromEndpoint: this.endpoints[this.current],
+      fromEndpoint: this.endpoints[from],
       toEndpoint: this.endpoints[index],
       method,
       path,
     });
-    this.current = index;
+    this.currentEndpoint.url = this.endpoints[index];
   }
 
   /** One attempt without the inherited retries, mirroring `HttpBackend` errors. */

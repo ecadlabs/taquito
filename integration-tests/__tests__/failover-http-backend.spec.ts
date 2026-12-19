@@ -295,6 +295,108 @@ describe('FailoverHttpBackend', () => {
     ]);
   });
 
+  // config.ts builds one backend for `lib` and one per `createAddress()` toolkit.
+  it('moves every backend that shares the current endpoint', async () => {
+    const calls: string[] = [];
+    fetchMock.mockImplementation(async (input: string) => {
+      const url = new URL(String(input));
+      calls.push(`${url.origin}${url.pathname}`);
+      return url.origin === 'https://primary.example'
+        ? new Response('Service Unavailable', { status: 503 })
+        : new Response(JSON.stringify('ok'), { status: 200 });
+    });
+    const currentEndpoint = {};
+    const create = () =>
+      new FailoverHttpBackend('https://primary.example', ['https://secondary.example'], {
+        currentEndpoint,
+        schedule: { endpointRetryDelayMs: 0 },
+      });
+    const lib = create();
+    const created = create();
+
+    await lib.createRequest({ url: 'https://primary.example/chains/main/blocks/head/header' });
+    await created.createRequest(
+      { url: 'https://primary.example/injection/operation', method: 'POST' },
+      'deadbeef'
+    );
+
+    expect(calls).toEqual([
+      'https://primary.example/chains/main/blocks/head/header',
+      'https://primary.example/chains/main/blocks/head/header',
+      'https://secondary.example/chains/main/blocks/head/header',
+      'https://secondary.example/injection/operation',
+    ]);
+  });
+
+  it('keeps the switch when a request that started before it is answered by the primary', async () => {
+    const calls: string[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    fetchMock.mockImplementation(async (input: string) => {
+      const url = new URL(String(input));
+      calls.push(`${url.origin}${url.pathname}`);
+      if (url.origin === 'https://primary.example') {
+        if (url.pathname.endsWith('/hash')) {
+          await gate;
+          return new Response(JSON.stringify('BLslow'), { status: 200 });
+        }
+        return new Response('Service Unavailable', { status: 503 });
+      }
+      return new Response(JSON.stringify('ok'), { status: 200 });
+    });
+    const backend = new FailoverHttpBackend(
+      'https://primary.example',
+      ['https://secondary.example'],
+      { schedule: { endpointRetryDelayMs: 0 } }
+    );
+
+    const slow = backend.createRequest({
+      url: 'https://primary.example/chains/main/blocks/head~2/hash',
+    });
+    await backend.createRequest({ url: 'https://primary.example/chains/main/blocks/head/header' });
+    release();
+    await expect(slow).resolves.toBe('BLslow');
+    await backend.createRequest(
+      { url: 'https://primary.example/injection/operation', method: 'POST' },
+      'deadbeef'
+    );
+
+    expect(calls.at(-1)).toBe('https://secondary.example/injection/operation');
+  });
+
+  it('goes round four endpoints in order from the current one', async () => {
+    const [primary, b, c, d] = [
+      'https://primary.example',
+      'https://b.example',
+      'https://c.example',
+      'https://d.example',
+    ];
+    const down = new Set([primary]);
+    const calls: string[] = [];
+    fetchMock.mockImplementation(async (input: string) => {
+      const { origin } = new URL(String(input));
+      calls.push(origin);
+      return down.has(origin)
+        ? new Response('Service Unavailable', { status: 503 })
+        : new Response(JSON.stringify({ origin }), { status: 200 });
+    });
+    const backend = new FailoverHttpBackend(primary, [b, c, d], {
+      schedule: { endpointRetryDelayMs: 0 },
+    });
+    const header = { url: `${primary}/chains/main/blocks/head/header` };
+
+    await backend.createRequest(header);
+    down.add(b);
+    await backend.createRequest(header);
+    down.add(c);
+    await backend.createRequest(header);
+    down.add(d);
+    down.delete(primary);
+    await backend.createRequest(header);
+
+    expect(calls).toEqual([primary, primary, b, b, b, c, c, c, d, d, d, primary]);
+  });
+
   it('classifies transient vs protocol 500 bodies accurately', () => {
     expect(isTransientHttp500Body('<html>500</html>')).toBe(true);
     expect(
