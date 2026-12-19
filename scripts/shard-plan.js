@@ -20,7 +20,8 @@ function median(values) {
 
 /**
  * Assigns each file to one of `count` shards. Files are placed longest first, each on the shard
- * with the least time so far. Files without a recorded time count as the median recorded time.
+ * with the least time so far. Files without a recorded time count as the median of the recorded
+ * times above 0 ms, so files whose tests are all skipped do not lower it.
  * The result depends only on the set of files and the timings, not on the input order.
  *
  * @param {string[]} files test file paths, relative to the integration-tests root
@@ -29,7 +30,7 @@ function median(values) {
  * @returns {string[][]} files of each shard, index 0 = shard 1
  */
 function planShards(files, timings, count) {
-  const fallback = median(Object.values(timings));
+  const fallback = median(Object.values(timings).filter((ms) => ms > 0));
   const weighted = [...new Set(files)]
     .map((file) => ({ file, ms: timings[file] ?? fallback }))
     .sort((a, b) => b.ms - a.ms || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
@@ -43,15 +44,31 @@ function planShards(files, timings, count) {
   return shards.map((shard) => shard.files);
 }
 
-/** Reads per-file durations from Vitest JSON reports (one per shard) into a sorted timings map. */
+const SKIPPED_STATUSES = new Set(['skipped', 'pending', 'todo', 'disabled']);
+
+/** True when a file reported tests and every one of them was skipped, so it ran in 0 ms. */
+function allSkipped(result) {
+  const tests = result.assertionResults ?? [];
+  return tests.length > 0 && tests.every((test) => SKIPPED_STATUSES.has(test.status));
+}
+
+/**
+ * Reads per-file durations from Vitest JSON reports (one per shard) into a sorted timings map.
+ * Files whose tests are all skipped get 0 ms. Other files without a positive duration (for
+ * example a file that failed to load) are left out and count as the median when planning.
+ */
 function timingsFromReports(reportPaths, root) {
   const timings = {};
   for (const reportPath of reportPaths) {
     const report = JSON.parse(readFileSync(reportPath, 'utf8'));
     for (const result of report.testResults ?? []) {
-      if (!result.name || !(result.endTime > result.startTime)) continue;
+      if (!result.name) continue;
       const file = path.relative(root, result.name).split(path.sep).join('/');
-      timings[file] = Math.round(result.endTime - result.startTime);
+      if (result.endTime > result.startTime) {
+        timings[file] = Math.round(result.endTime - result.startTime);
+      } else if (allSkipped(result)) {
+        timings[file] = 0;
+      }
     }
   }
   return Object.fromEntries(Object.entries(timings).sort(([a], [b]) => (a < b ? -1 : 1)));
