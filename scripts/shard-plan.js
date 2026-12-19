@@ -53,6 +53,19 @@ function allSkipped(result) {
 }
 
 /**
+ * Returns a report's test file path relative to `root`. Reports from CI hold the runner's
+ * absolute paths, so a path outside `root` is cut after the last `/<root name>/` in it.
+ */
+function relativeFile(name, root) {
+  const file = path.relative(root, name).split(path.sep).join('/');
+  if (!file.startsWith('../')) return file;
+  const marker = `/${path.basename(root)}/`;
+  const posixName = name.split(path.sep).join('/');
+  const at = posixName.lastIndexOf(marker);
+  return at === -1 ? file : posixName.slice(at + marker.length);
+}
+
+/**
  * Reads per-file durations from Vitest JSON reports (one per shard) into a sorted timings map.
  * Files whose tests are all skipped get 0 ms. Other files without a positive duration (for
  * example a file that failed to load) are left out and count as the median when planning.
@@ -63,7 +76,7 @@ function timingsFromReports(reportPaths, root) {
     const report = JSON.parse(readFileSync(reportPath, 'utf8'));
     for (const result of report.testResults ?? []) {
       if (!result.name) continue;
-      const file = path.relative(root, result.name).split(path.sep).join('/');
+      const file = relativeFile(result.name, root);
       if (result.endTime > result.startTime) {
         timings[file] = Math.round(result.endTime - result.startTime);
       } else if (allSkipped(result)) {

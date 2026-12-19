@@ -34,6 +34,23 @@ test('shard-plan: records 0 ms for files whose tests were all skipped', (t) => {
   });
 });
 
+test('shard-plan: reads CI reports written under another checkout path', (t) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'shard-plan-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const report = path.join(dir, 'results.json');
+  const ciFile = '/home/runner/work/taquito/taquito/integration-tests/__tests__/contract/a.spec.ts';
+  writeFileSync(
+    report,
+    JSON.stringify({
+      testResults: [{ name: ciFile, startTime: 0, endTime: 2_000, assertionResults: [] }],
+    })
+  );
+
+  assert.deepEqual(timingsFromReports([report], path.join(dir, 'integration-tests')), {
+    '__tests__/contract/a.spec.ts': 2_000,
+  });
+});
+
 test('shard-plan: untimed files count as the median of the timings above 0 ms', () => {
   const recorded = { 'a.spec.ts': 0, 'b.spec.ts': 0, 'c.spec.ts': 0, 'd.spec.ts': 60_000 };
   const plan = planShards([...Object.keys(recorded), 'new.spec.ts'], recorded, 2);
