@@ -67,11 +67,18 @@ test('shard-plan: places every file once and ignores input order', () => {
   assert.deepEqual(reversed, plan);
 });
 
-test('shard-plan: recorded Shadownet timings split within one file of even', () => {
+test('shard-plan: recorded Shadownet timings split within one median file of even', () => {
   const total = (shard) => shard.reduce((sum, file) => sum + timings[file], 0);
-  const longestFile = Math.max(...Object.values(timings));
+  const recorded = Object.values(timings)
+    .filter((ms) => ms > 0)
+    .sort((a, b) => a - b);
+  const medianFile = recorded[Math.floor(recorded.length / 2)];
   for (const count of [4, 6]) {
     const sums = planShards(Object.keys(timings), timings, count).map(total);
-    assert.ok(Math.max(...sums) - Math.min(...sums) <= longestFile, `${count} shards: ${sums}`);
+    const spread = Math.max(...sums) - Math.min(...sums);
+    assert.ok(
+      spread <= medianFile,
+      `${count} shards: ${sums}, spread ${spread} ms > ${medianFile} ms`
+    );
   }
 });
