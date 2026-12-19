@@ -1,5 +1,54 @@
 # Taquito Integration Tests
 
+## Run against a testnet
+
+From the `integration-tests` directory, run one file, or one test by name:
+
+```bash
+npm run test:shadownet contract-with-bigmap-init.spec.ts
+npm run test:shadownet -- -t "Verify contract.originate for a contract and call deposit method with unit param"
+```
+
+To use a node that Taquito does not configure, export `TEZOS_RPC_<NETWORK>`, for
+example `TEZOS_RPC_SHADOWNET='http://localhost:8732'`.
+
+Without access to the keygen service, run the `<testnet>-secret-key` script, such as
+`npm run test:shadownet-secret-key contract-with-bigmap-init.spec.ts`. It signs with
+`SECRET_KEY` (and an optional password) from the environment, or with
+`defaultSecretKey` from `config.ts`. The account needs a nonzero balance on the
+target testnet.
+
+Run the controlled fresh-key setup checks with
+`npx vitest run __tests__/fresh-key-setup.spec.ts`. They use local HTTP key-service
+and RPC fixtures, request no real keys and send no operations. They do not verify
+recovery from a real key-service outage.
+
+## BLS shell RPC tests
+
+Run from the repository root against an Octez node that exposes the BLS shell RPCs:
+
+```sh
+TAQUITO_BLS_RPC=https://rpc.shadownet.teztnets.com npx vitest run --config integration-tests/bls/vitest.config.ts
+```
+
+The five BLS methods are required on `RpcClientInterface`. External custom
+implementations of that interface must add them.
+
+## FA2.1 mockup tests
+
+With Octez 25.3 installed, run from the repository root:
+
+```sh
+OCTEZ_CLIENT=/absolute/path/to/octez-client npm run test:fa21:local
+```
+
+`OCTEZ_CLIENT` defaults to `octez-client` on `PATH`. The mockup does not test
+Taquito injection, real-node prevalidation, network transport or confirmation
+polling, and a passing mockup run does not show that the network test
+`__tests__/contract/fa21.spec.ts` passed. The tests do not claim complete FA2.1
+conformance. The network test needs a funded test account: do not use public
+bootstrap keys on public networks.
+
 ## Common CI Reliability Variables
 
 - `TAQUITO_KEYGEN_URL`: overrides the Keygen API base URL (default: `http://keygen-direct.ecadinfra.com` on GitHub Actions, otherwise `https://keygen.ecadinfra.com`)
