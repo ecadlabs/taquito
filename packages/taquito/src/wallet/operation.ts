@@ -114,8 +114,9 @@ export class WalletOperation {
   private latestInclusion?: BlockResponse;
   // Set while a reorg has removed the inclusion block from the observed branch.
   private orphaned?: { inclusion: BlockResponse; head: BlockResponse };
-  // Whether `orphaned` still covers the latest head: true after a finished search, kept while
-  // heads extend `orphaned.head`, false once a check starts on any other head. A timeout is only
+  // Whether `orphaned` still covers the latest head: true whenever `orphan()` records it (after a
+  // finished search, or for a different block at the inclusion level), kept while heads extend
+  // `orphaned.head` directly, false once a check starts on any other head. A timeout is only
   // reported as a reorg while it is true.
   private orphanedIsCurrent = false;
   // Left by the latest branch check if it did not finish, to explain a timeout: the inclusion
