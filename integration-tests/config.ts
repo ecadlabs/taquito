@@ -809,26 +809,36 @@ const configurePollingInterval = (
 
 const isLoopbackRpc = (rpc: string) => /^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/i.test(rpc);
 
-// Shared by the `lib` toolkit and every `createAddress()` toolkit, so that they switch RPC
-// together. Vitest (pool 'forks', isolate: true) loads this module again for each test file.
+// Shared by every client that createRpcClient builds (`lib`, `createAddress()` toolkits, and
+// clients that tests build themselves), so that they switch RPC together. Vitest (pool 'forks',
+// isolate: true) loads this module again for each test file.
 const currentShadownetEndpoint: CurrentEndpoint = {};
 
-const configureRpcCache = (rpc: string, rpcCacheMilliseconds: string, networkName: string) => {
+/**
+ * An RpcClient without a cache. On Shadownet it fails over and starts on the same endpoint as
+ * `lib`, so a test that reads what `lib` just wrote asks the node that saw the write. Use it
+ * instead of `new RpcClient(rpc)` or `new TezosToolkit(rpc)` in tests that write or read after
+ * a write.
+ */
+export const createRpcClient = (rpc: string, networkName: string) => {
   const failoverUrls =
     networkName === 'SHADOWNET' && !isLoopbackRpc(rpc)
       ? resolveShadownetRpcFailoverUrls(rpc)
       : [rpc];
-  const rpcClient =
-    failoverUrls.length > 1
-      ? new RpcClient(
-          rpc,
-          'main',
-          new FailoverHttpBackend(rpc, failoverUrls.slice(1), {
-            onDiagnostic: diagnosticsLog,
-            currentEndpoint: currentShadownetEndpoint,
-          })
-        )
-      : new RpcClient(rpc);
+  return failoverUrls.length > 1
+    ? new RpcClient(
+        rpc,
+        'main',
+        new FailoverHttpBackend(rpc, failoverUrls.slice(1), {
+          onDiagnostic: diagnosticsLog,
+          currentEndpoint: currentShadownetEndpoint,
+        })
+      )
+    : new RpcClient(rpc);
+};
+
+const configureRpcCache = (rpc: string, rpcCacheMilliseconds: string, networkName: string) => {
+  const rpcClient = createRpcClient(rpc, networkName);
 
   if (rpcCacheMilliseconds === '0') {
     return new TezosToolkit(rpcClient);

@@ -328,6 +328,27 @@ describe('FailoverHttpBackend', () => {
     ]);
   });
 
+  it('starts on its primary when the shared endpoint is not in its list', async () => {
+    const calls: string[] = [];
+    fetchMock.mockImplementation(async (input: string) => {
+      calls.push(new URL(String(input)).origin);
+      return new Response(JSON.stringify('ok'), { status: 200 });
+    });
+    const backend = new FailoverHttpBackend(
+      'https://primary.example',
+      ['https://secondary.example'],
+      { currentEndpoint: { url: 'https://elsewhere.example' } }
+    );
+
+    await backend.createRequest({ url: 'https://primary.example/chains/main/blocks/head/header' });
+    await backend.createRequest(
+      { url: 'https://primary.example/injection/operation', method: 'POST' },
+      'deadbeef'
+    );
+
+    expect(calls).toEqual(['https://primary.example', 'https://primary.example']);
+  });
+
   it('keeps the switch when a request that started before it is answered by the primary', async () => {
     const calls: string[] = [];
     let release!: () => void;
