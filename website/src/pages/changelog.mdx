@@ -6,6 +6,15 @@ layout: ../layouts/MarkdownLayout.astro
 ---
 # Unreleased
 
+### `@taquito/wallet-requests`
+
+- New package for wallets that receive requests from dApps. `sanitizePartialTezosOperations` copies the supported fields of requested manager operations and drops a dApp-supplied `source`, `fee` or `counter`. `isPartialTezosOperation` returns `false` for an operation that has them. `inspectSignPayload` describes the bytes of a TZIP-10 sign request and applies the same signing-type rules as Beacon's `WalletClient`. `packMessageText` packs text as a Michelson string.
+
+### `@taquito/rpc` smart rollup operation types
+
+- `OperationContentsSmartRollupCement` no longer includes `commitment`. Remove that field when you construct a cement operation.
+- `SmartRollupRefutationMoveStepDissection.tick` now has type `string`. Use decimal strings such as `"0"` and `"22000000000"` in refutations. The wallet request checks follow both RPC changes.
+
 ### `@taquito/tezosx` EVM public keys in alias materialization
 
 - `buildTezosAliasMaterialization` now sends an EVM public key as lowercase hex with a `0x04` prefix, whichever accepted form the caller passes. It previously sent the caller's string unchanged, so the same key gave different transfer parameters depending on its prefixes and letter case. The Horus kernel accepts all of these forms, so requests built with earlier versions still work.
