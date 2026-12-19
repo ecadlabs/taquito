@@ -75,6 +75,7 @@ export {
   BigMapQuery,
   SaplingStateQuery,
   BlockIdentifier,
+  BlockConfirmationSummary,
   TzReadProvider,
 } from './read-provider/interface';
 export { RpcReadAdapter } from './read-provider/rpc-read-adapter';
@@ -457,6 +458,17 @@ export class TezosToolkit {
    */
   get globalConstants() {
     return this._context.globalConstantsProvider;
+  }
+
+  /**
+   * Drop the contract code, entrypoints and parsed schemas that `contract.at()` and
+   * `wallet.at()` cache for `head` (see `config.cacheContractDefinitions`). A long-running
+   * process can call this after a protocol migration, which can rewrite contract code.
+   *
+   * @example Tezos.clearContractCache();
+   */
+  clearContractCache(): void {
+    this._context.clearContractCache();
   }
 
   /**

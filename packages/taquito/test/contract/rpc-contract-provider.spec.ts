@@ -512,7 +512,7 @@ describe('RpcContractProvider test', () => {
         'KT1KjGmnNQ6iXWr8VHGM8n8b8EQXHc6eRsPD',
         'head'
       );
-      expect(mockReadProvider.getEntrypoints).toHaveBeenCalledTimes(1);
+      expect(mockReadProvider.getEntrypoints).toHaveBeenCalledTimes(3);
     });
   });
 

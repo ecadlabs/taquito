@@ -17,6 +17,7 @@ import { AsyncPrefetchBuffer } from './async-prefetch-buffer';
 import { KnownContracts } from './known-contracts';
 import { knownContractsShadownet } from './known-contracts-shadownet';
 import {
+  type CurrentEndpoint,
   FailoverHttpBackend,
   isTransientHttp500Body,
   resolveShadownetRpcFailoverUrls,
@@ -186,6 +187,32 @@ interface SignerStateSnapshot {
   balanceMutez: string | null;
   balanceAsNumber: number | null;
 }
+
+// Keygen is not an Octez node, so the Octez body rule alone would retry every keygen 500.
+// A JSON or plain-text body is keygen's own error and fails setup at once; an empty or HTML
+// body comes from a proxy, and an Octez error array is classified as for the RPC.
+const isTransientKeygen500Body = (body: string) => {
+  const trimmed = body.trim();
+  if (trimmed === '' || trimmed.startsWith('<')) {
+    return true;
+  }
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    return (
+      Array.isArray(parsed) &&
+      parsed.length > 0 &&
+      parsed.every(
+        (entry) =>
+          typeof entry === 'object' &&
+          entry !== null &&
+          typeof (entry as { id?: unknown }).id === 'string'
+      ) &&
+      isTransientHttp500Body(trimmed)
+    );
+  } catch {
+    return false;
+  }
+};
 
 const isTransientSignerStateError = (error: unknown) =>
   (error instanceof HttpResponseError &&
@@ -612,14 +639,14 @@ const setupSignerWithFreshKey = async (
           stage: 'http-500-body',
           service: 'keygen',
           url: v2FreshKeyUrl,
-          transient: isTransientHttp500Body(error.body),
+          transient: isTransientKeygen500Body(error.body),
           bodyPreview: error.body.slice(0, 300),
         });
       }
       const isTransientKeygenStatus =
         error instanceof HttpResponseError &&
         ([502, 503, 504].includes(error.status) ||
-          (error.status === 500 && isTransientHttp500Body(error.body)));
+          (error.status === 500 && isTransientKeygen500Body(error.body)));
       if (!isTransientKeygenStatus || attempt === options.maxAttempts) {
         throw error;
       }
@@ -782,21 +809,36 @@ const configurePollingInterval = (
 
 const isLoopbackRpc = (rpc: string) => /^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/i.test(rpc);
 
-const configureRpcCache = (rpc: string, rpcCacheMilliseconds: string, networkName: string) => {
+// Shared by every client that createRpcClient builds (`lib`, `createAddress()` toolkits, and
+// clients that tests build themselves), so that they switch RPC together. Vitest (pool 'forks',
+// isolate: true) loads this module again for each test file.
+const currentShadownetEndpoint: CurrentEndpoint = {};
+
+/**
+ * An RpcClient without a cache. On Shadownet it fails over and starts on the same endpoint as
+ * `lib`, so a test that reads what `lib` just wrote asks the node that saw the write. Use it
+ * instead of `new RpcClient(rpc)` or `new TezosToolkit(rpc)` in tests that write or read after
+ * a write.
+ */
+export const createRpcClient = (rpc: string, networkName: string) => {
   const failoverUrls =
     networkName === 'SHADOWNET' && !isLoopbackRpc(rpc)
       ? resolveShadownetRpcFailoverUrls(rpc)
       : [rpc];
-  const rpcClient =
-    failoverUrls.length > 1
-      ? new RpcClient(
-          rpc,
-          'main',
-          new FailoverHttpBackend(rpc, failoverUrls.slice(1), {
-            onDiagnostic: diagnosticsLog,
-          })
-        )
-      : new RpcClient(rpc);
+  return failoverUrls.length > 1
+    ? new RpcClient(
+        rpc,
+        'main',
+        new FailoverHttpBackend(rpc, failoverUrls.slice(1), {
+          onDiagnostic: diagnosticsLog,
+          currentEndpoint: currentShadownetEndpoint,
+        })
+      )
+    : new RpcClient(rpc);
+};
+
+const configureRpcCache = (rpc: string, rpcCacheMilliseconds: string, networkName: string) => {
+  const rpcClient = createRpcClient(rpc, networkName);
 
   if (rpcCacheMilliseconds === '0') {
     return new TezosToolkit(rpcClient);

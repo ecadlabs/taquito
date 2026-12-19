@@ -1,10 +1,10 @@
 import { InMemorySigner } from '@taquito/signer';
 import { TezosToolkit } from '@taquito/taquito';
-import { CONFIGS, TAQUITO_MUTEZ } from '../config';
+import { CONFIGS, createRpcClient, TAQUITO_MUTEZ } from '../config';
 import * as bip39 from '@scure/bip39';
 import { wordlist } from '@scure/bip39/wordlists/english.js';
 
-CONFIGS().forEach(({ lib, rpc, setup }) => {
+CONFIGS().forEach(({ lib, rpc, networkName, setup }) => {
   let Funder: TezosToolkit;
   describe(`Create signer instances with fromMnemonic: ${rpc}`, () => {
     let mnemonic: string;
@@ -26,18 +26,18 @@ CONFIGS().forEach(({ lib, rpc, setup }) => {
          * Create 3 TezosToolkits with signer providers of different curves
          * and Fund them with the Funder account
          */
-        Tez1 = new TezosToolkit(rpc);
+        Tez1 = new TezosToolkit(createRpcClient(rpc, networkName));
         const signer1 = InMemorySigner.fromMnemonic({ mnemonic });
         Tez1.setSignerProvider(signer1);
         const tez1Pkh = await Tez1.signer.publicKeyHash();
 
 
-        Tez2 = new TezosToolkit(rpc);
+        Tez2 = new TezosToolkit(createRpcClient(rpc, networkName));
         const signer2 = InMemorySigner.fromMnemonic({ mnemonic, curve: 'secp256k1' });
         Tez2.setSignerProvider(signer2);
         const tez2Pkh = await Tez2.signer.publicKeyHash();
 
-        Tez3 = new TezosToolkit(rpc);
+        Tez3 = new TezosToolkit(createRpcClient(rpc, networkName));
         const signer3 = InMemorySigner.fromMnemonic({ mnemonic, curve: 'p256' });
         Tez3.setSignerProvider(signer3);
         const tez3Pkh = await Tez3.signer.publicKeyHash();

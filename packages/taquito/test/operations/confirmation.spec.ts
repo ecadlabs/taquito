@@ -141,6 +141,18 @@ describe('Operation.confirmation', () => {
     );
   }
 
+  it('finds inclusion more than 120 levels after the operation branch', async () => {
+    blocks = Array.from({ length: 123 }, (_, i) => makeBlock(100 + i, i === 121));
+    head = blocks[122];
+    const operation = createOperation();
+    const confirmation = expect(operation.confirmation(1)).resolves.toBe(221);
+    const settled = Promise.allSettled([confirmation]);
+    await vi.advanceTimersByTimeAsync(confirmationTimeoutSeconds * 1000);
+    await settled;
+    await confirmation;
+    expect(operation.includedInBlock).toBe(221);
+  });
+
   it.each([
     { confirmations: 1, headLevel: 102, expectedLevel: 101 },
     { confirmations: 3, headLevel: 105, expectedLevel: 103 },

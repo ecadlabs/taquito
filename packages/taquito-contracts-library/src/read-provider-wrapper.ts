@@ -20,6 +20,13 @@ export class ReadWrapperContractsLibrary implements TzReadProvider {
   async getScript(address: string, block: BlockIdentifier): Promise<ScriptedContracts> {
     const contractData = this.contractslibrary.getContract(address);
     if (contractData) {
+      if (block !== 'head' && this.contractslibrary.isAbiContract(address)) {
+        const storage = await this.readProvider.getStorage(address, block);
+        return {
+          code: contractData.script.code,
+          storage,
+        };
+      }
       return contractData.script;
     } else {
       return this.readProvider.getScript(address, block);
