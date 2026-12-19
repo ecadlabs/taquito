@@ -21,6 +21,7 @@
     "packages/taquito-rpc/test/big-map-values*.spec.ts",
     "packages/taquito-rpc/test/trace-code*.spec.ts",
     "packages/taquito-rpc/test/aggregate-proofs*.spec.ts",
+    "packages/taquito-rpc/test/sapling-diff-offsets.spec.ts",
     "test-fixtures/rpc-zk-rollup-constant.types.ts",
     "packages/taquito-signer/test/aggregate-proof*.spec.ts",
     "packages/taquito/test/contract/smart-rollup-whitelist.spec.ts",
