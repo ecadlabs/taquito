@@ -68,21 +68,18 @@ export const BallotSchema = {
 
 export const AttestationSchema = {
   slot: CODEC.INT16,
-  level: CODEC.INT32,
-  round: CODEC.INT32,
+  level: CODEC.NON_NEGATIVE_INT32,
+  round: CODEC.NON_NEGATIVE_INT32,
   block_payload_hash: CODEC.BLOCK_PAYLOAD_HASH,
 };
 
 export const AttestationWithDalSchema = {
-  slot: CODEC.INT16,
-  level: CODEC.INT32,
-  round: CODEC.INT32,
-  block_payload_hash: CODEC.BLOCK_PAYLOAD_HASH,
+  ...AttestationSchema,
   dal_attestation: CODEC.ZARITH,
 };
 
 export const SeedNonceRevelationSchema = {
-  level: CODEC.INT32,
+  level: CODEC.NON_NEGATIVE_INT32,
   nonce: CODEC.RAW,
 };
 
@@ -207,7 +204,11 @@ export const FailingNoopSchema = {
 
 export const operationEncoder =
   (encoders: { [key: string]: (val: object) => string }) => (operation: { kind: string }) => {
-    if (!(operation.kind in encoders) || !(operation.kind in kindMappingReverse)) {
+    // Own properties only: `in` is also true for inherited names such as `toString`.
+    if (
+      !Object.prototype.hasOwnProperty.call(encoders, operation.kind) ||
+      !Object.prototype.hasOwnProperty.call(kindMappingReverse, operation.kind)
+    ) {
       throw new InvalidOperationKindError(operation.kind);
     }
 

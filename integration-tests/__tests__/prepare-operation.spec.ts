@@ -3,7 +3,7 @@ import { OpKind } from '@taquito/taquito';
 import { CONFIGS } from '../config';
 import { LocalForger } from '@taquito/local-forging';
 
-CONFIGS().forEach(({ lib, setup, protocol, createAddress }) => {
+CONFIGS().forEach(({ lib, setup, createAddress }) => {
   const Tezos = lib;
   let contractAddress: string;
 
@@ -95,7 +95,8 @@ CONFIGS().forEach(({ lib, setup, protocol, createAddress }) => {
 
       expect(prepared.opOb.contents[0].kind).toEqual('proposals');
       expect(content.proposals).toEqual(['PtKathmankSpLLDALzWw7CGD2j2MtyveTwboEYokqUCP4a1LxMg']);
-      expect(prepared.opOb.protocol).toEqual(protocol);
+      const { next_protocol } = await Tezos.rpc.getProtocols();
+      expect(prepared.opOb.protocol).toEqual(next_protocol);
     });
 
     it('should be able to prepare a ballot operation', async () => {
@@ -115,7 +116,8 @@ CONFIGS().forEach(({ lib, setup, protocol, createAddress }) => {
       expect(prepared.opOb.contents[0].kind).toEqual('ballot');
       expect(content.proposal).toEqual('PtKathmankSpLLDALzWw7CGD2j2MtyveTwboEYokqUCP4a1LxMg');
       expect(content.ballot).toEqual('yay');
-      expect(prepared.opOb.protocol).toEqual(protocol);
+      const { next_protocol } = await Tezos.rpc.getProtocols();
+      expect(prepared.opOb.protocol).toEqual(next_protocol);
     });
 
     it('should be able to prepare a contractCall', async () => {

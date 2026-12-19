@@ -6,8 +6,9 @@ import { singleSaplingStateContractJProtocol } from '../../data/single_sapling_s
 import * as bip39 from '@scure/bip39';
 import { wordlist } from '@scure/bip39/wordlists/english.js';
 import { sequentialTestSuite } from '../../sequential-test';
+import { PrefixV2 } from '@taquito/utils';
 
-CONFIGS().forEach(({ lib, rpc, setup }) => {
+CONFIGS().forEach(({ lib, rpc, setup, createAddress }) => {
   const Tezos = lib;
   let saplingContract: ContractAbstraction<ContractProvider>;
   let bobInmemorySpendingKey: InMemorySpendingKey;
@@ -15,7 +16,6 @@ CONFIGS().forEach(({ lib, rpc, setup }) => {
   let aliceInMemorySpendingKey: InMemorySpendingKey;
   let aliceInMemoryProvingKey: InMemoryProvingKey;
   let alicePaymentAddress: string;
-  const tezosAddress = 'tz2TSvNTh2epDMhZHrw73nV9piBX7kLZ9K9m';
   const memoSize = 8;
 
   describe(`Test producing proofs with a proving key rather than a spending key: ${rpc}`, () => {
@@ -202,6 +202,10 @@ CONFIGS().forEach(({ lib, rpc, setup }) => {
         { contractAddress: saplingContract.address, memoSize },
         new RpcReadAdapter(Tezos.rpc)
       );
+      // A new tz2 address per run, so a concurrent run unshielding to the same address can't
+      // change the balance this test checks.
+      const receiver = await createAddress(PrefixV2.Secp256k1SecretKey);
+      const tezosAddress = await receiver.signer.publicKeyHash();
       const tezosInitialBalance = await Tezos.tz.getBalance(tezosAddress);
 
       const unshieldedTx = await aliceSaplingToolkit.prepareUnshieldedTransaction({

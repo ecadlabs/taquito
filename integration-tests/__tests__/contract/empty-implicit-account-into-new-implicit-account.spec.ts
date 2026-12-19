@@ -17,7 +17,9 @@ CONFIGS().forEach(({ lib, rpc, setup, createAddress }) => {
       const sender = await createAddress();
       const sender_pkh = await sender.signer.publicKeyHash();
       const op = await Tezos.contract.transfer({ to: sender_pkh, amount: 1 });
-      await op.confirmation();
+      // A new account's counter depends on where the funding lands in its block. Until a block is
+      // built on top, a higher-round block at the same level can replace it and change the counter.
+      await op.confirmation(2);
 
       // Sending 1 token from the account we want to empty
       // This will do the reveal operation automatically
