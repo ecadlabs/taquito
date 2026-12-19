@@ -11,6 +11,19 @@ Forging can be done either remotely using the RPC node or locally. Note that for
 
 `LocalForger` is set by default on the `TezosToolkit`. The `LocalForger` is implemented in the `@taquito/local-forging` package, which provides developers with local forging and parsing functionalities.
 
+The `LocalForger` accepts amounts, fees, counters and limits only as strings of decimal digits, as the Octez RPC does. A value such as `''`, `'-1'`, `'1.5'` or `' 1'` throws a `TypeError` instead of being forged.
+
+A Michelson `int` literal in contract parameters or storage must match `-?[0-9]+`. Otherwise `LocalForger` throws `UnexpectedMichelsonValueError`.
+
+For fixed-width fields, use an integer or a decimal integer string. The codec rejects fractions, whitespace, and strings such as `'123abc'` with `TypeError`. The same error applies to values outside these inclusive ranges.
+
+| Field | Minimum | Maximum |
+| --- | ---: | ---: |
+| `slot` | 0 | 65535 |
+| DAL `slot_header.slot_index` | 0 | 255 |
+| `level`, `round` | 0 | 2147483647 |
+| `period` | -2147483648 | 2147483647 |
+
 ## Changing the underlying forger
 
 ### Composite forger
@@ -37,3 +50,7 @@ import { TezosToolkit, RpcForger } from '@taquito/taquito';
 const Tezos = new TezosToolkit('https://YOUR_PREFERRED_RPC_URL');
 Tezos.setForgerProvider(Tezos.getFactory(RpcForger)());
 ```
+
+## Entrypoint names
+
+`LocalForger` accepts entrypoint names up to 31 UTF-8 bytes, including the entrypoint in a `transfer_ticket` operation. Longer names throw `OversizedEntryPointError`. To check a name before forging, use `new TextEncoder().encode(name).length`. JavaScript's `name.length` counts UTF-16 code units.

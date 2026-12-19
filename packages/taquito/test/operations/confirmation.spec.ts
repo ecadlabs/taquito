@@ -87,6 +87,31 @@ describe('Operation.confirmation', () => {
       protocol: getBlock(block).protocol,
       chain_id: getBlock(block).chain_id,
     }));
+    vi.spyOn(rpc, 'getBlockHeaderShell').mockImplementation(async ({ block } = {}) => {
+      const {
+        level,
+        proto,
+        predecessor,
+        timestamp,
+        validation_pass,
+        operations_hash,
+        fitness,
+        context,
+      } = getBlock(block).header;
+      return {
+        level,
+        proto,
+        predecessor,
+        timestamp: String(timestamp),
+        validation_pass,
+        operations_hash,
+        fitness,
+        context,
+      };
+    });
+    vi.spyOn(rpc, 'getOperationHashes').mockImplementation(async ({ block } = {}) =>
+      getBlock(block).operations.map((pass) => pass.map((op) => op.hash))
+    );
 
     vi.spyOn(rpc, 'getBlockHash').mockImplementation(
       async ({ block } = {}) => getBlock(block).hash
@@ -116,6 +141,18 @@ describe('Operation.confirmation', () => {
     );
   }
 
+  it('finds inclusion more than 120 levels after the operation branch', async () => {
+    blocks = Array.from({ length: 123 }, (_, i) => makeBlock(100 + i, i === 121));
+    head = blocks[122];
+    const operation = createOperation();
+    const confirmation = expect(operation.confirmation(1)).resolves.toBe(221);
+    const settled = Promise.allSettled([confirmation]);
+    await vi.advanceTimersByTimeAsync(confirmationTimeoutSeconds * 1000);
+    await settled;
+    await confirmation;
+    expect(operation.includedInBlock).toBe(221);
+  });
+
   it.each([
     { confirmations: 1, headLevel: 102, expectedLevel: 101 },
     { confirmations: 3, headLevel: 105, expectedLevel: 103 },
@@ -140,9 +177,10 @@ describe('Operation.confirmation', () => {
       await confirmation;
       expect(operation.includedInBlock).toBe(101);
       const historicalReads = vi
-        .mocked(rpc.getBlock)
+        .mocked(rpc.getOperationHashes)
         .mock.calls.map(([options]) => options?.block)
         .filter((block) => block !== undefined && block !== 'head');
+      expect(rpc.getBlock).not.toHaveBeenCalled();
       expect(historicalReads.length).toBeGreaterThan(0);
       expect(new Set(historicalReads).size).toBe(historicalReads.length);
       for (const identifier of historicalReads) {
@@ -213,15 +251,17 @@ describe('Operation.confirmation', () => {
   });
 
   it('continues on a newer head after a superseded historical read fails', async () => {
-    const getBlock = context.readProvider.getBlock.bind(context.readProvider);
     const historicalRead = `${blocks[2].hash}~1`;
-    const reader = vi.spyOn(context.readProvider, 'getBlock').mockImplementation(async (block) => {
-      if (block === historicalRead) {
-        await new Promise<void>((resolve) => setTimeout(resolve, 250));
-        throw new Error('Previous tip unavailable');
-      }
-      return getBlock(block);
-    });
+    const getSummary = context.readProvider.getBlockConfirmationSummary!.bind(context.readProvider);
+    const reader = vi
+      .spyOn(context.readProvider, 'getBlockConfirmationSummary')
+      .mockImplementation(async (block) => {
+        if (block === historicalRead) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 250));
+          throw new Error('Previous tip unavailable');
+        }
+        return getSummary(block);
+      });
     const operation = createOperation();
     head = blocks[2];
     const resolved = vi.fn();
@@ -398,12 +438,14 @@ describe('Operation.confirmation', () => {
     const confirmation = expect(operation.confirmation(1)).resolves.toBe(104);
     await vi.advanceTimersByTimeAsync(150);
 
-    const getBlock = context.readProvider.getBlock.bind(context.readProvider);
+    const getSummary = context.readProvider.getBlockConfirmationSummary!.bind(context.readProvider);
     const ancestorReads: unknown[] = [];
-    vi.spyOn(context.readProvider, 'getBlock').mockImplementation(async (block) => {
-      if (block !== head.hash) ancestorReads.push(block);
-      return getBlock(block);
-    });
+    vi.spyOn(context.readProvider, 'getBlockConfirmationSummary').mockImplementation(
+      async (block) => {
+        if (block !== head.hash) ancestorReads.push(block);
+        return getSummary(block);
+      }
+    );
     head = replacement[2];
     await vi.advanceTimersByTimeAsync(150);
     head = replacement[3];
@@ -455,12 +497,14 @@ describe('Operation.confirmation', () => {
     void operation.confirmation(1).then(resolved, rejected);
     await vi.advanceTimersByTimeAsync(150);
 
-    const getBlock = context.readProvider.getBlock.bind(context.readProvider);
+    const getSummary = context.readProvider.getBlockConfirmationSummary!.bind(context.readProvider);
     const ancestorReads: unknown[] = [];
-    vi.spyOn(context.readProvider, 'getBlock').mockImplementation(async (block) => {
-      if (block !== head.hash) ancestorReads.push(block);
-      return getBlock(block);
-    });
+    vi.spyOn(context.readProvider, 'getBlockConfirmationSummary').mockImplementation(
+      async (block) => {
+        if (block !== head.hash) ancestorReads.push(block);
+        return getSummary(block);
+      }
+    );
     head = replacement[125];
     await vi.advanceTimersByTimeAsync(150);
 

@@ -75,7 +75,11 @@ console.log('JSON Michelson data: ' + JSON.stringify(data));
 ## PACK and UNPACK locally
 
 ### `packData` & `packDataBytes` - Pack Michelson data
-Serialize any value of packable type to its optimized binary representation identical to the one used by PACK Michelson instructions.
+Use `packData` for a byte array or `packDataBytes` for a Micheline bytes literal. Supply the Michelson type when the encoding depends on it.
+
+Local packing can differ from the protocol's `PACK` instruction. For example, for `bls12_381_fr` the protocol converts an integer to the field element's byte representation. The local codec preserves the integer. Use the node's `pack_data` RPC when you need the protocol encoding for this case.
+
+When you supply an `option` or `or` type, the pack and unpack functions check the number of constructor arguments. `Some`, `Left` and `Right` each take one argument. `None` takes none. An invalid argument count throws `MichelsonTypeError`.
 
 Without a type definition (not recommended), `packData` and `packDataBytes` will encode the data as a binary form of a generic Michelson expression.
 Type definition allows types like `timestamp`, `address` and other base58 representable types to be encoded to corresponding optimized binary forms borrowed from the Tezos protocol.

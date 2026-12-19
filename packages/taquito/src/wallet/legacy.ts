@@ -1,3 +1,4 @@
+import { signOperation } from '../operations/sign-operation';
 import { Context } from '../context';
 import { attachKind, OpKind } from '../operations/types';
 import {
@@ -90,7 +91,10 @@ export class LegacyWalletProvider implements WalletProvider {
   }
 
   async sign(bytes: string, watermark?: Uint8Array) {
-    const { prefixSig } = await this.context.signer.sign(bytes, watermark);
+    const { prefixSig } =
+      watermark?.length === 1 && watermark[0] === 3
+        ? await signOperation(this.context, bytes)
+        : await this.context.signer.sign(bytes, watermark);
     return prefixSig;
   }
 }
