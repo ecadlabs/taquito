@@ -81,6 +81,32 @@ describe('isPartialTezosOperation and sanitizePartialTezosOperations', () => {
     );
   });
 
+  const holeWithExtraProperty = () => {
+    const message: unknown[] = ['00', '01', '02'];
+    delete message[1];
+    return Object.assign(message, { extra: 1 });
+  };
+  it.each([
+    ['a non-enumerable element', Object.defineProperty(['00', '01'], 1, { enumerable: false })],
+    [
+      'an accessor element',
+      Object.defineProperty(['00'], 0, { enumerable: true, get: () => '00' }),
+    ],
+    ['a symbol key', Object.assign(['00'], { [Symbol('extra')]: 1 })],
+    ['a hole and an extra property', holeWithExtraProperty()],
+  ])('reject a message array with %s', (_name, message) => {
+    expect(isPartialTezosOperation({ kind: 'smart_rollup_add_messages', message })).toBe(false);
+  });
+
+  it('reject a non-enumerable Micheline argument and sanitize it into a plain array', () => {
+    const args = Object.defineProperty([{ int: '1' }, { int: '2' }], 1, { enumerable: false });
+    const operation = withValue({ prim: 'Pair', args });
+    expect(isPartialTezosOperation(operation)).toBe(false);
+    const [sanitized] = sanitizePartialTezosOperations([operation]);
+    expect(sanitized).toEqual(withValue({ prim: 'Pair', args: [{ int: '1' }, { int: '2' }] }));
+    expect(isPartialTezosOperation(sanitized)).toBe(true);
+  });
+
   it('read data properties only, without invoking accessors', () => {
     let reads = 0;
     const operation = Object.defineProperty({ kind: 'delegation' }, 'delegate', {

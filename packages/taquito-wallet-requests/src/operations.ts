@@ -171,6 +171,9 @@ const array =
     }
     const result: unknown[] = [];
     for (let index = 0; index < value.length; index++) {
+      if (strict && !Object.prototype.propertyIsEnumerable.call(value, index)) {
+        return invalid();
+      }
       result.push(parse(ownDataValue(value, index), strict, depth + 1));
     }
     return result;
@@ -378,7 +381,8 @@ const parseOperation = (value: unknown, strict: boolean): WalletPartialTezosOper
  * The check fails on dApp-supplied `source`, `fee` or `counter`, on unknown properties, on
  * operation kinds other than the supported manager operations, on Micheline primitives that
  * `@taquito/michel-codec` does not know, and on accessors, symbol keys, non-enumerable fields
- * and non-plain objects, so a value that passes serializes to JSON with the same fields.
+ * or array elements, sparse arrays and non-plain objects, so a value that passes serializes to
+ * JSON with the same fields.
  * Optional fields must be absent or hold a value; a present `undefined` fails.
  *
  * Pass plain JSON data, such as a request's `operationDetails`. Micheline built with
