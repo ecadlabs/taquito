@@ -332,9 +332,9 @@ export class WalletOperation {
    * `currentConfirmation` counts the blocks from the inclusion block to the head on the head's
    * branch. When a reorg moves the inclusion to a later level, the count restarts from the new
    * inclusion block and can be lower than in an earlier event.
-   * The head is checked against the inclusion block's branch only once `confirmations` is
-   * reached, so counts in earlier events are provisional; the event with `completed: true` is
-   * checked.
+   * Before `confirmations` is reached, the head is not checked against the inclusion block's
+   * branch (except while the operation is looked for again after a reorg), so counts in earlier
+   * events are provisional; the event with `completed: true` is checked.
    *
    * @param confirmations Number of confirmations to wait for, default `config.defaultConfirmationCount`
    */
