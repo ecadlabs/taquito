@@ -241,7 +241,13 @@ export type OriginateParams<TStorage = any> = OriginateParamsBase &
   (
     | {
         init?: never;
-        /** JS representation of a storage object */
+        /**
+         * JS representation of a storage object.
+         *
+         * Taquito encodes it with the type in the script's `storage` section. If that section is
+         * missing or does not hold exactly one valid Michelson type, origination rejects with
+         * {@link InvalidCodeParameter}.
+         */
         storage: TStorage;
       }
     | {
