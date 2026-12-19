@@ -2,6 +2,7 @@ import { BlockResponse, OperationContentsAndResult, OperationResultStatusEnum } 
 import {
   combineLatest,
   defer,
+  EMPTY,
   firstValueFrom,
   from,
   lastValueFrom,
@@ -285,13 +286,16 @@ export class WalletOperation {
     return undefined;
   }
 
+  // When a read fails, the branch is not verified: emit nothing, leave the state unchanged and
+  // let the next head check again. The head observable's timeout still bounds the wait.
   private verifyOnBranch(head: BlockResponse, inclusion: BlockResponse) {
     return from(this.inclusionOnBranch(head, inclusion)).pipe(
       map((found) => {
         if (!found) return this.orphan(inclusion, head);
         this.orphaned = undefined;
         return this.recordInclusion(found);
-      })
+      }),
+      catchError(() => EMPTY)
     );
   }
 
@@ -334,7 +338,8 @@ export class WalletOperation {
    * inclusion block and can be lower than in an earlier event.
    * Before `confirmations` is reached, the head is not checked against the inclusion block's
    * branch (except while the operation is looked for again after a reorg), so counts in earlier
-   * events are provisional; the event with `completed: true` is checked.
+   * events are provisional; the event with `completed: true` is checked. If a read for that check
+   * fails, no event is emitted for that head and the next head is checked again.
    *
    * @param confirmations Number of confirmations to wait for, default `config.defaultConfirmationCount`
    */

@@ -564,6 +564,85 @@ describe('WalletOperation', () => {
       expect(readProvider.getBlock).toHaveBeenCalledTimes(2);
     });
 
+    it.each([
+      [
+        'HTTP 500',
+        () => new HttpResponseError('Http error response: (500)', 500, '', '', 'http://rpc'),
+      ],
+      ['network error', () => new TypeError('fetch failed')],
+    ])(
+      'checks the branch again on the next head when the ancestor read fails (%s)',
+      async (_, error) => {
+        const inclusion = chainBlock(validBlockHashA, 10, blockHash1, true);
+        const second = chainBlock(validBlockHashB, 11, validBlockHashA);
+        const third = chainBlock(validBlockHashC, 12, validBlockHashB);
+        const fourth = chainBlock(validBlockHashD, 13, validBlockHashC);
+        const readProvider = {
+          getBlockHash: vi.fn().mockRejectedValueOnce(error()).mockResolvedValue(validBlockHashA),
+        };
+        const heads = new Subject<BlockResponse>();
+        const op = new WalletOperation(
+          opHash,
+          { config: {}, readProvider } as unknown as Context,
+          heads
+        );
+        const events: string[] = [];
+        const done = vi.fn();
+        op.confirmationObservable(3).subscribe({
+          next: ({ block, currentConfirmation, completed }) =>
+            events.push(`${block.header.level}:${currentConfirmation}:${completed}`),
+          complete: done,
+        });
+
+        for (const head of [inclusion, second, third, fourth]) {
+          heads.next(head);
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        }
+
+        // No event for level 12, whose branch could not be checked.
+        expect(events).toEqual(['10:1:false', '11:2:false', '13:4:true']);
+        expect(done).toHaveBeenCalledOnce();
+        expect(readProvider.getBlockHash.mock.calls).toEqual([
+          [`${validBlockHashC}~2`],
+          [`${validBlockHashD}~3`],
+        ]);
+      }
+    );
+
+    it('times out without a completed event while the ancestor read keeps failing', async () => {
+      const inclusion = chainBlock(validBlockHashA, 10, blockHash1, true);
+      const second = chainBlock(validBlockHashB, 11, validBlockHashA);
+      const third = chainBlock(validBlockHashC, 12, validBlockHashB);
+      const readProvider = {
+        getBlockHash: vi
+          .fn()
+          .mockRejectedValue(
+            new HttpResponseError('Http error response: (500)', 500, '', '', 'http://rpc')
+          ),
+      };
+      const timedOut = timer(0).pipe(
+        map(() => {
+          throw new ConfirmationTimeoutError('Confirmation polling timed out');
+        })
+      );
+      const op = new WalletOperation(
+        opHash,
+        { config: {}, readProvider } as unknown as Context,
+        concat(of(inclusion, second, third), timedOut)
+      );
+      const events: boolean[] = [];
+      const error = await new Promise((resolve) =>
+        op.confirmationObservable(3).subscribe({
+          next: ({ completed }) => events.push(completed),
+          error: resolve,
+          complete: () => resolve(undefined),
+        })
+      );
+
+      expect(error).toBeInstanceOf(ConfirmationTimeoutError);
+      expect(events).toEqual([false, false]);
+    });
+
     it('restarts the count when a reorg moves the inclusion to a later level', async () => {
       const inclusion = chainBlock(validBlockHashA, 10, blockHash1, true);
       const onInclusion = chainBlock(validBlockHashB, 11, validBlockHashA);
