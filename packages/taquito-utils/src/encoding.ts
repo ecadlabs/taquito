@@ -500,6 +500,14 @@ export function encodeOpHash(value: string) {
   return b58Encode(blakeHash, PrefixV2.OperationHash);
 }
 
+const HEX_BYTES = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0'));
+// Value of each ASCII hex digit, or -1. Codes of 128 and above are checked before the lookup.
+const HEX_NIBBLES = new Int8Array(128).fill(-1);
+for (let i = 0; i < 16; i++) {
+  HEX_NIBBLES['0123456789abcdef'.charCodeAt(i)] = i;
+  HEX_NIBBLES['0123456789ABCDEF'.charCodeAt(i)] = i;
+}
+
 /**
  * Convert an hex string to a Uint8Array
  * @param hex Hex string to convert
@@ -510,24 +518,18 @@ export function hex2buf(hex: string): Uint8Array {
   if (hex.length % 2 !== 0) {
     throw new InvalidHexStringError(hex, `Expecting even number of characters`);
   }
-  if (!hex.match(/^([\da-f]{2})*$/gi)) {
-    throw new InvalidHexStringError(
-      hex,
-      `Only characters 0-9, a-f and A-F are expected. Optionally, it can be prefixed with '0x'`
-    );
-  }
   const res = new Uint8Array(hex.length / 2);
-  let j = 0;
-  for (let i = 0; i < hex.length; i += 2) {
-    const ss = hex.slice(i, i + 2);
-    const x = parseInt(ss, 16);
-    if (Number.isNaN(x)) {
+  for (let i = 0; i < res.length; i++) {
+    const hi = hex.charCodeAt(2 * i);
+    const lo = hex.charCodeAt(2 * i + 1);
+    const byte = hi < 128 && lo < 128 ? (HEX_NIBBLES[hi] << 4) | HEX_NIBBLES[lo] : -1;
+    if (byte < 0) {
       throw new InvalidHexStringError(
         hex,
         `Only characters 0-9, a-f and A-F are expected. Optionally, it can be prefixed with '0x'`
       );
     }
-    res[j++] = x;
+    res[i] = byte;
   }
   return res;
 }
@@ -597,9 +599,11 @@ export function mic2arr(s: any): any {
  */
 
 export function buf2hex(bytes: ArrayLike<number>): string {
-  return Array.from(bytes)
-    .map((x) => ((x >> 4) & 0xf).toString(16) + (x & 0xf).toString(16))
-    .join('');
+  let hex = '';
+  for (let i = 0; i < bytes.length; i++) {
+    hex += HEX_BYTES[bytes[i] & 0xff];
+  }
+  return hex;
 }
 
 /**
