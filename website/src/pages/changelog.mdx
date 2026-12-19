@@ -8,7 +8,7 @@ layout: ../layouts/MarkdownLayout.astro
 
 ### `@taquito/wallet-requests`
 
-- New package for wallets that receive requests from dApps. `sanitizePartialTezosOperations` copies the supported fields of requested manager operations and drops a dApp-supplied `source`, `fee` or `counter`. `isPartialTezosOperation` returns `false` for an operation that has them. `inspectSignPayload` describes the bytes of a TZIP-10 sign request and applies the same signing-type rules as Beacon's `WalletClient`, so it rejects a request without a signing type. `inspectSignPayloadByPrefix` describes a payload that has no signing type by design, such as a WalletConnect `tezos_sign` payload. `packMessageText` packs text as a Michelson string.
+- New package for wallets that receive requests from dApps. `sanitizePartialTezosOperations` copies the supported fields of requested manager operations and drops a dApp-supplied `source`, `fee` or `counter`. `isPartialTezosOperation` returns `false` for an operation that has them. `inspectSignPayload` describes the bytes of a TZIP-10 sign request and applies the same signing-type rules as Beacon's `WalletClient`, so it rejects a request without a signing type. `inspectSignPayloadByPrefix` describes a payload that has no signing type by design, such as a WalletConnect `tezos_sign` payload. Both mark raw bytes that start with a consensus watermark (`01`, `02`, `11`, `12`, `13`) with `consensusWatermark: true`. `packMessageText` packs text as a Michelson string.
 
 ### `@taquito/rpc` smart rollup operation types
 

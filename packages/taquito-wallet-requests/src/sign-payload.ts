@@ -78,6 +78,13 @@ export type SignPayloadSigningType = 'raw' | 'operation' | 'micheline';
  * the bytes were checked. `valid: false` means the payload is invalid or not supported by the
  * preview; it does not prove that the bytes are malformed.
  *
+ * `consensusWatermark: true` marks `raw_bytes` that start with a consensus watermark: `01`
+ * (legacy block), `02` (legacy endorsement), `11` (block), `12` (preattestation) or `13`
+ * (attestation), followed by at least one byte. A baker or consensus key that signs such bytes
+ * can be slashed for double signing. Beacon's `WalletClient` only logs a warning for these
+ * payloads, so the preview stays valid. A wallet should refuse to sign them with a baker or
+ * consensus key, or at least warn the user prominently.
+ *
  * @example
  * ```typescript
  * import { inspectSignPayload, type SignPayloadInspection } from '@taquito/wallet-requests';
@@ -96,7 +103,13 @@ export type SignPayloadInspection =
       decodedText?: string;
     }
   | { valid: true; normalizedHex: string; kind: 'operation'; validation: 'watermark_only' }
-  | { valid: true; normalizedHex: string; kind: 'raw_bytes'; validation: 'hex' };
+  | {
+      valid: true;
+      normalizedHex: string;
+      kind: 'raw_bytes';
+      validation: 'hex';
+      consensusWatermark?: true;
+    };
 
 // Values other than a top-level string or bytes go through the michel-codec decoder and encoder.
 // Their cost grows faster than their size (long integers are quadratic, deep nesting exhausts the
@@ -104,6 +117,8 @@ export type SignPayloadInspection =
 const MAX_DECODED_BYTES = 8 * 1024;
 const SIGNED_MESSAGE_PREFIX = 'Tezos Signed Message: ';
 const RAW_OPERATION_WATERMARK = /^(?:0x)?03[0-9a-f]{2}/i;
+// RAW_CONSENSUS_WATERMARK_RE in `@ecadlabs/beacon-utils` 4.9.0-ecad
+const RAW_CONSENSUS_WATERMARK = /^(?:0x)?(?:01|02|11|12|13)[0-9a-fA-F]{2}/i;
 const HEX = /^[0-9a-f]+$/i;
 
 const rejected = (reason: string): SignPayloadInspection => ({ valid: false, reason });
@@ -232,7 +247,13 @@ const inspectBytes = (
       return inspected;
     }
   }
-  return { valid: true, normalizedHex, kind: 'raw_bytes', validation: 'hex' };
+  return {
+    valid: true,
+    normalizedHex,
+    kind: 'raw_bytes',
+    validation: 'hex',
+    ...(RAW_CONSENSUS_WATERMARK.test(normalizedHex) ? { consensusWatermark: true } : {}),
+  };
 };
 
 /**
@@ -258,7 +279,9 @@ const inspectBytes = (
  *   convention, not proof of a domain or freshness.
  * - `03` payloads get `validation: 'watermark_only'`. The preview does not decode the operation.
  * - Other `raw` payloads are `raw_bytes`. A `raw` payload that is not valid packed Micheline also
- *   falls back to `raw_bytes`; a `micheline` request does not.
+ *   falls back to `raw_bytes`; a `micheline` request does not. `raw_bytes` that start with a
+ *   consensus watermark get `consensusWatermark: true` (see {@link SignPayloadInspection}). Refuse
+ *   to sign those with a baker or consensus key, or warn the user prominently.
  *
  * @param payload the request payload
  * @param signingType the request's signing type, passed as received
@@ -292,7 +315,8 @@ export const inspectSignPayload = (
  *
  * The payload must be nonempty, even-length hex with an optional `0x` prefix, at most 1 MiB. `03`
  * followed by at least one byte is an `operation`. A `05` payload must be canonical packed
- * Micheline, as for a `micheline` request. Anything else is `raw_bytes`.
+ * Micheline, as for a `micheline` request. Anything else is `raw_bytes`, with
+ * `consensusWatermark: true` as for {@link inspectSignPayload}.
  *
  * @param payload the request payload
  * @returns a description of the bytes, or `valid: false` with a reason

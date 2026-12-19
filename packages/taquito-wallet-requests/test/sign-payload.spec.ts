@@ -138,6 +138,31 @@ describe('inspectSignPayload with raw and operation requests', () => {
     expect(inspectSignPayload('05ff', 'raw')).toMatchObject({ valid: true, kind: 'raw_bytes' });
   });
 
+  it.each(['01', '02', '11', '12', '13'])(
+    'flags raw bytes that start with the consensus watermark %s',
+    (watermark) => {
+      const payload = watermark + '00'.repeat(40);
+      const flagged = {
+        valid: true,
+        normalizedHex: payload,
+        kind: 'raw_bytes',
+        validation: 'hex',
+        consensusWatermark: true,
+      };
+      expect(inspectSignPayload(payload, 'raw')).toEqual(flagged);
+      expect(inspectSignPayload('0X' + payload, 'raw')).toEqual(flagged);
+      expect(inspectSignPayloadByPrefix(payload)).toEqual(flagged);
+    }
+  );
+
+  it('does not flag other raw bytes, or a watermark byte without a payload', () => {
+    // Beacon's check needs one byte after the watermark.
+    for (const payload of ['0400', '1400', 'ab01', '11']) {
+      expect(inspectSignPayload(payload, 'raw')).not.toHaveProperty('consensusWatermark');
+      expect(inspectSignPayloadByPrefix(payload)).not.toHaveProperty('consensusWatermark');
+    }
+  });
+
   it('reports the Beacon message before its own size and type checks', () => {
     expect(inspectSignPayload('03ab'.repeat(1024 * 1024), 'raw')).toEqual({
       valid: false,
@@ -202,6 +227,8 @@ describe('agreement with Beacon WalletClient', () => {
     ['raw', 'Hello Tezos', true, false],
     ['raw', '050007', true, true],
     ['raw', '0x1100', true, true],
+    ['raw', '0X02AB', true, true],
+    ['raw', '11', true, true],
     ['operation', '0300', true, true],
     ['operation', '0x03ab', true, true],
     ['operation', '03', true, false],
@@ -222,7 +249,8 @@ describe('agreement with Beacon WalletClient', () => {
   it.each(requests)(
     'treats a %s request for %j as Beacon does',
     (signingType, payload, beaconAccepts, previewValid) => {
-      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      warn.mockClear();
       let beaconError: Error | undefined;
       try {
         assertSignPayloadConsistent(signingType, payload);
@@ -235,6 +263,9 @@ describe('agreement with Beacon WalletClient', () => {
       expect(preview.valid).toBe(previewValid);
       if (beaconError) {
         expect(preview).toEqual({ valid: false, reason: beaconError.message });
+      } else if (preview.valid) {
+        // Beacon warns about a consensus watermark; the preview flags it.
+        expect('consensusWatermark' in preview).toBe(warn.mock.calls.length > 0);
       }
     }
   );

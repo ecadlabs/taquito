@@ -77,6 +77,8 @@ The preview then requires nonempty, even-length hex with an optional `0x` prefix
 
 The `signed_message_text` label is a display convention. It does not prove a domain, a timestamp or freshness.
 
+`raw_bytes` that start with a consensus watermark get `consensusWatermark: true`. The watermarks are `01` and `02` (legacy block and endorsement), `11` (block), `12` (preattestation) and `13` (attestation), each followed by at least one byte. A baker or consensus key that signs such bytes can be slashed for double signing. Beacon's `WalletClient` only logs a warning for these payloads, so the preview stays valid. A wallet should refuse to sign them with a baker or consensus key, or at least warn the user prominently.
+
 A top-level string or bytes value is read directly and can use the full 1 MiB. A string must be valid UTF-8, and a leading byte order mark is kept. Other packed values go through the `@taquito/michel-codec` decoder and encoder and are limited to 8 KiB. The codec drops a leading byte order mark from a nested string, so such a value is reported as noncanonical. Above that, a `micheline` request is reported as unsupported and a `raw` request falls back to `raw_bytes`. `valid: false` means invalid or unsupported. It does not prove that the bytes are malformed.
 
 `packMessageText` builds a `micheline` payload from text. It packs the text exactly as given, as `05`, `01`, the four-byte UTF-8 length and the UTF-8 bytes. Add the `Tezos Signed Message: ` prefix, the dApp URL and a timestamp yourself.
