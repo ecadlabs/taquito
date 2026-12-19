@@ -65,7 +65,7 @@ Timeouts and TLS errors are not retried. With `retryTransient500`, the first two
 Pass `HttpBackendOptions` as the second constructor argument to set retries for one backend:
 
 - `retryCount`: retries after the first attempt, shared by every reason in the table. `0` turns retries off. Defaults to `1`.
-- `retryBaseMs`: base backoff delay in milliseconds. Retry `n`, counting from 0, waits `retryBaseMs * 2^n` plus up to `retryBaseMs` of jitter. Defaults to `100`. A valid `Retry-After` header on a GET 429 replaces this delay.
+- `retryBaseMs`: base backoff delay in milliseconds. Retry `n`, counting from 0, waits `retryBaseMs * 2^n` plus up to `retryBaseMs` of jitter. A delay that would reach 30 seconds is drawn from below 30 seconds instead, at most `retryBaseMs` and at most 15 seconds lower. Defaults to `100`. A valid `Retry-After` header on a GET 429 replaces this delay.
 - `retryTransient500`: see [Transient HTTP 500 retries](#transient-http-500-retries-opt-in). Defaults to `false`.
 
 The constructor throws `RangeError` if `retryCount` is not a non-negative integer or `retryBaseMs` is not a finite non-negative number.

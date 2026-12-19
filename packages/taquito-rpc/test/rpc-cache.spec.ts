@@ -669,4 +669,58 @@ describe('RpcClientCache test', () => {
     expect(keys.some((k) => k.endsWith('/3/'))).toBe(true);
     boundedCache.deleteAllCachedData();
   });
+
+  it('evicts entries in insertion order, counting a re-read entry as new', async () => {
+    const boundedCache = new RpcClientCache(mockRpcClient, 10000, 3);
+    await boundedCache.getBlockHash({ block: '1' });
+    // A rejected read leaves the cache, so the next read of block 2 is stored as the newest.
+    mockRpcClient.getBlockHash.mockRejectedValueOnce(new Error('unavailable'));
+    await expect(boundedCache.getBlockHash({ block: '2' })).rejects.toThrow('unavailable');
+    await boundedCache.getBlockHash({ block: '3' });
+    await boundedCache.getBlockHash({ block: '2' });
+    await boundedCache.getBlockHash({ block: '4' });
+    await boundedCache.getBlockHash({ block: '5' });
+
+    expect(Object.keys(boundedCache.getAllCachedData())).toEqual([
+      'rpcTest/getBlockHash/2/',
+      'rpcTest/getBlockHash/4/',
+      'rpcTest/getBlockHash/5/',
+    ]);
+    boundedCache.deleteAllCachedData();
+  });
+
+  it('returns a copy from getAllCachedData', async () => {
+    const cache = new RpcClientCache(mockRpcClient);
+    await cache.getBlockHash({ block: '1' });
+    const copy = cache.getAllCachedData();
+    await cache.getBlockHash({ block: '2' });
+    delete copy['rpcTest/getBlockHash/1/'];
+
+    expect(Object.keys(copy)).toEqual([]);
+    expect(Object.keys(cache.getAllCachedData())).toEqual([
+      'rpcTest/getBlockHash/1/',
+      'rpcTest/getBlockHash/2/',
+    ]);
+    cache.deleteAllCachedData();
+  });
+
+  it.each(['__proto__', 'constructor', 'toString'])(
+    'stores an entry whose key is %s',
+    async (key) => {
+      const boundedCache = new RpcClientCache(mockRpcClient, 10000, 2);
+      const internal = boundedCache as unknown as {
+        has(key: string): boolean;
+        get(key: string): Promise<unknown>;
+        put(key: string, response: Promise<unknown>): void;
+      };
+
+      expect(internal.has(key)).toBe(false);
+      internal.put(key, Promise.resolve('value'));
+      expect(internal.has(key)).toBe(true);
+      await expect(internal.get(key)).resolves.toBe('value');
+      expect(Object.keys(boundedCache.getAllCachedData())).toEqual([key]);
+      boundedCache.deleteAllCachedData();
+      expect(internal.has(key)).toBe(false);
+    }
+  );
 });

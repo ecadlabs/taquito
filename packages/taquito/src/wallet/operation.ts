@@ -114,6 +114,24 @@ export class WalletOperation {
   private latestInclusion?: BlockResponse;
   // Set while a reorg has removed the inclusion block from the observed branch.
   private orphaned?: { inclusion: BlockResponse; head: BlockResponse };
+  // Whether `orphaned` still covers the latest head: true whenever `orphan()` records it (after a
+  // finished search, or for a different block at the inclusion level), kept while heads extend
+  // `orphaned.head` directly, false once a check starts on any other head. A timeout is only
+  // reported as a reorg while it is true.
+  private orphanedIsCurrent = false;
+  // Left by the latest branch check if it did not finish, to explain a timeout: the inclusion
+  // block was found off the head's branch before the search for a replacement ended, and the
+  // error of the read that failed. Neither proves a reorg, since the search may still have found
+  // the operation. Cleared when a check starts, when it finishes, when it is cancelled before it
+  // settles, when a head includes the operation, and when a confirmation subscription starts. A
+  // check that settled with a failed read keeps its error after its subscription ends.
+  private offBranch?: { inclusion: BlockResponse; head: BlockResponse };
+  private branchCheckError?: unknown;
+
+  private clearUnfinishedCheck() {
+    this.offBranch = undefined;
+    this.branchCheckError = undefined;
+  }
 
   private recordInclusion(head: BlockResponse): BlockResponse | undefined {
     if (this.latestInclusion?.hash === head.hash) return this.latestInclusion;
@@ -252,18 +270,37 @@ export class WalletOperation {
     return blocks.has(inclusionBlock.hash);
   }
 
-  private async inclusionOnBranch(head: BlockResponse, inclusion: BlockResponse) {
+  // Resolves to the block that includes the operation on the head's branch, or to undefined
+  // when the operation is not on that branch. Rejects when a read fails. Once `isCancelled`
+  // returns true, it makes no further reads and records nothing.
+  private async inclusionOnBranch(
+    head: BlockResponse,
+    inclusion: BlockResponse,
+    isCancelled: () => boolean
+  ) {
     const { readProvider } = this.context;
+    // Behind a load balancer, the node answering may not have seen the polled head yet and
+    // answers 404 for it and its new ancestors. Retry for up to 1.4 s before failing.
+    const stopIfCancelled = () => {
+      if (isCancelled()) throw new Error('Branch check cancelled');
+    };
+    const read = async <T>(load: () => Promise<T>) => {
+      const value = await retryOnNotFound(() => {
+        stopIfCancelled();
+        return load();
+      });
+      stopIfCancelled();
+      return value;
+    };
     const distance = head.header.level - inclusion.header.level;
     let ancestor = head.header.predecessor;
     if (distance > 1) {
       const headHash = head.hash;
       if (!isBlockHashIdentifier(headHash)) return inclusion;
-      // Behind a load balancer, the node answering may not have seen the polled head yet and
-      // answers 404 for it and its new ancestors. Retry for up to 1.4 s before failing.
-      ancestor = await retryOnNotFound(() => readProvider.getBlockHash(`${headHash}~${distance}`));
+      ancestor = await read(() => readProvider.getBlockHash(`${headHash}~${distance}`));
     }
     if (ancestor === inclusion.hash) return inclusion;
+    this.offBranch = { inclusion, head };
 
     // The branch changed without an observed replacement at the old inclusion
     // level. Check the replacement blocks by hash before reporting a reorg.
@@ -271,7 +308,7 @@ export class WalletOperation {
     for (let i = 0; i < Math.min(distance, MAX_REINCLUSION_SEARCH); i++) {
       const hash = block.header.predecessor;
       if (!isBlockHashIdentifier(hash)) break;
-      const parent = await retryOnNotFound(() => readProvider.getBlock(hash));
+      const parent = await read(() => readProvider.getBlock(hash));
       if (parent.hash !== hash || parent.header.level !== block.header.level - 1) break;
       if (this.recordInclusion(parent)) return parent;
       block = parent;
@@ -282,17 +319,48 @@ export class WalletOperation {
   private orphan(inclusion: BlockResponse, head: BlockResponse) {
     this.latestInclusion = undefined;
     this.orphaned = { inclusion, head };
+    this.orphanedIsCurrent = true;
     return undefined;
   }
 
-  private verifyOnBranch(head: BlockResponse, inclusion: BlockResponse) {
-    return from(this.inclusionOnBranch(head, inclusion)).pipe(
-      map((found) => {
-        if (!found) return this.orphan(inclusion, head);
-        this.orphaned = undefined;
-        return this.recordInclusion(found);
-      })
-    );
+  // Emits the inclusion block on the head's branch, or undefined when the operation is off it.
+  // When a read fails, the branch is not verified: it completes without emitting, leaves the
+  // state unchanged and the next head checks again. The head observable's timeout still bounds
+  // the wait. Unsubscribing stops the reads.
+  private verifyOnBranch(
+    head: BlockResponse,
+    inclusion: BlockResponse
+  ): Observable<BlockResponse | undefined> {
+    return new Observable((subscriber) => {
+      let cancelled = false;
+      let settled = false;
+      this.clearUnfinishedCheck();
+      this.inclusionOnBranch(head, inclusion, () => cancelled).then(
+        (found) => {
+          if (cancelled) return;
+          settled = true;
+          this.clearUnfinishedCheck();
+          if (found) {
+            this.orphaned = undefined;
+            subscriber.next(this.recordInclusion(found));
+          } else {
+            subscriber.next(this.orphan(inclusion, head));
+          }
+          subscriber.complete();
+        },
+        (error: unknown) => {
+          if (cancelled) return;
+          settled = true;
+          this.branchCheckError = error;
+          subscriber.complete();
+        }
+      );
+      return () => {
+        if (settled) return;
+        cancelled = true;
+        this.clearUnfinishedCheck();
+      };
+    });
   }
 
   private confirmationInclusion(
@@ -302,6 +370,7 @@ export class WalletOperation {
   ): Observable<BlockResponse | undefined> {
     if (this.recordInclusion(head)) {
       this.orphaned = undefined;
+      this.clearUnfinishedCheck();
       return of(head);
     }
     if (this.orphaned) {
@@ -310,6 +379,7 @@ export class WalletOperation {
         this.orphaned.head = head;
         return of(undefined);
       }
+      this.orphanedIsCurrent = false;
       return this.verifyOnBranch(head, this.orphaned.inclusion);
     }
     const inclusion = this.latestInclusion ?? firstInclusion;
@@ -334,7 +404,12 @@ export class WalletOperation {
    * inclusion block and can be lower than in an earlier event.
    * Before `confirmations` is reached, the head is not checked against the inclusion block's
    * branch (except while the operation is looked for again after a reorg), so counts in earlier
-   * events are provisional; the event with `completed: true` is checked.
+   * events are provisional; the event with `completed: true` is checked. If a read for that check
+   * fails, no event is emitted for that head and the next head is checked again.
+   * A timeout after a check found no block on the latest head's branch that includes the
+   * operation is an `OperationReorgError`. A timeout during an unfinished check is a
+   * `ConfirmationTimeoutError` with the last failed read as `cause` and, if the inclusion block was
+   * found off a head's branch, `offBranch` naming that head.
    *
    * @param confirmations Number of confirmations to wait for, default `config.defaultConfirmationCount`
    */
@@ -351,7 +426,7 @@ export class WalletOperation {
       throw new ConfirmationUndefinedError();
     }
 
-    return combineLatest([
+    const confirmations$ = combineLatest([
       defer(() => (this._included ? this._includedInBlock : this.confirmed$)),
       this.newHead$,
     ]).pipe(
@@ -375,14 +450,35 @@ export class WalletOperation {
       }),
       takeWhile(({ completed }) => !completed, true),
       catchError((error: unknown) => {
-        // As in the contract API, a timeout while the inclusion is off the branch is a reorg.
-        if (error instanceof ConfirmationTimeoutError && this.orphaned) {
-          const { inclusion, head } = this.orphaned;
-          throw new OperationReorgError(this.opHash, inclusion.hash, head.hash);
+        if (!(error instanceof ConfirmationTimeoutError)) throw error;
+        const { orphaned, branchCheckError } = this;
+        // As in the contract API, a timeout while the inclusion is off the branch is a reorg, if
+        // that was found for the latest head.
+        if (orphaned && this.orphanedIsCurrent) {
+          throw new OperationReorgError(this.opHash, orphaned.inclusion.hash, orphaned.head.hash);
+        }
+        const offBranch = this.offBranch ?? orphaned;
+        if (
+          (offBranch || branchCheckError !== undefined) &&
+          error.cause === undefined &&
+          error.offBranch === undefined
+        ) {
+          throw new ConfirmationTimeoutError(
+            error.message,
+            branchCheckError,
+            offBranch && {
+              inclusionBlockHash: offBranch.inclusion.hash,
+              headHash: offBranch.head.hash,
+            }
+          );
         }
         throw error;
       })
     );
+    return defer(() => {
+      this.clearUnfinishedCheck();
+      return confirmations$;
+    });
   }
 
   /**

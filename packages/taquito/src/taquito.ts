@@ -46,6 +46,7 @@ export * from './contract/big-map';
 export { CompositeForger } from './forger/composite-forger';
 export { RpcForger } from './forger/rpc-forger';
 export * from './operations';
+export { ConfirmationTimeoutError } from './errors';
 export { OperationBatch } from './batch/rpc-batch-provider';
 export {
   InvalidBigMapParameterError,

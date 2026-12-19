@@ -166,14 +166,18 @@ export function isTransientHttp500Body(body: string): boolean {
   );
 }
 
-const computeRetryDelayMs = (attempt: number, baseMs: number) => {
-  const exponential = baseMs * Math.pow(2, attempt);
-  const jitter = Math.floor(Math.random() * baseMs);
-  return exponential + jitter;
-};
-
 // Related to Octez.js #50. This policy retries GET 429 only, not POST responses.
+// Also the longest backoff between retries.
 const MAX_RETRY_AFTER_MS = 30000;
+
+// setTimeout runs delays above 2^31 - 1 ms after 1 ms, so the backoff stays below 30 s. A delay
+// that would reach 30 s is drawn from just below it instead, so capped retries still spread.
+const computeRetryDelayMs = (attempt: number, baseMs: number) => {
+  const draw = Math.random();
+  const delay = baseMs * Math.pow(2, attempt) + Math.floor(draw * baseMs);
+  if (delay < MAX_RETRY_AFTER_MS) return delay;
+  return MAX_RETRY_AFTER_MS - 1 - Math.floor(draw * Math.min(baseMs, MAX_RETRY_AFTER_MS / 2));
+};
 const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -348,7 +352,9 @@ export interface HttpBackendOptions {
    */
   retryCount?: number;
   /**
-   * Base backoff delay in milliseconds; attempt `n` waits `retryBaseMs * 2^n` plus jitter.
+   * Base backoff delay in milliseconds; attempt `n` waits `retryBaseMs * 2^n` plus jitter. A delay
+   * that would reach 30 seconds is drawn from below 30 seconds instead, at most `retryBaseMs` and
+   * at most 15 seconds lower.
    * Defaults to `TAQUITO_HTTP_RETRY_BASE_MS`, then `100`.
    */
   retryBaseMs?: number;

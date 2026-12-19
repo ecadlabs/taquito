@@ -79,11 +79,13 @@ import {
   InvalidProtocolHashError,
 } from '@taquito/utils';
 
+interface CachedEntry {
+  handle: ReturnType<typeof setTimeout>;
+  response: Promise<any>;
+}
+
 interface CachedDataInterface {
-  [key: string]: {
-    handle: ReturnType<typeof setTimeout>;
-    response: Promise<any>;
-  };
+  [key: string]: CachedEntry;
 }
 
 type RpcMethodParam =
@@ -103,8 +105,8 @@ const defaultMaxEntries = 10000;
  * RpcClientCache acts as a decorator over the RpcClient instance by caching responses for the period defined by the ttl.
  */
 export class RpcClientCache implements RpcClientInterface {
-  private _cache: CachedDataInterface = {};
-  private _size = 0;
+  // Insertion order lets eviction find the oldest entry in constant time.
+  private _cache = new Map<string, CachedEntry>();
   /**
    *
    * @param rpcClient rpcClient responsible of the interaction with Tezos network through an rpc node
@@ -119,15 +121,20 @@ export class RpcClientCache implements RpcClientInterface {
     private maxEntries = defaultMaxEntries
   ) {}
 
-  getAllCachedData() {
-    return this._cache;
+  /**
+   * Returns a copy of the cached entries, keyed by cache key. Entries added later do not appear
+   * in it, and deleting a key from it does not change the cache; use `deleteAllCachedData()` to
+   * clear the cache.
+   */
+  getAllCachedData(): CachedDataInterface {
+    return Object.fromEntries(this._cache);
   }
   /**
    * Remove all the data in the cache.
    *
    */
   deleteAllCachedData() {
-    for (const key in this._cache) {
+    for (const key of this._cache.keys()) {
       this.remove(key);
     }
   }
@@ -151,11 +158,11 @@ export class RpcClientCache implements RpcClientInterface {
   }
 
   private has(key: string) {
-    return key in this._cache;
+    return this._cache.has(key);
   }
 
   private get(key: string) {
-    return this._cache[key].response;
+    return this._cache.get(key)!.response;
   }
 
   private put<T>(key: string, response: Promise<T>) {
@@ -163,8 +170,8 @@ export class RpcClientCache implements RpcClientInterface {
     if (this.maxEntries <= 0) {
       return;
     }
-    while (this._size >= this.maxEntries) {
-      const oldestKey = Object.keys(this._cache)[0];
+    while (this._cache.size >= this.maxEntries) {
+      const oldestKey = this._cache.keys().next().value;
       if (oldestKey === undefined) {
         break;
       }
@@ -177,20 +184,19 @@ export class RpcClientCache implements RpcClientInterface {
       (handle as { unref: () => void }).unref();
     }
 
-    this._cache[key] = { handle, response };
-    this._size++;
+    this._cache.set(key, { handle, response });
     Promise.resolve(response).catch(() => {
-      if (this._cache[key]?.response === response) {
+      if (this._cache.get(key)?.response === response) {
         this.remove(key);
       }
     });
   }
 
   private remove(key: string) {
-    if (key in this._cache) {
-      clearTimeout(this._cache[key].handle);
-      delete this._cache[key];
-      this._size--;
+    const entry = this._cache.get(key);
+    if (entry) {
+      clearTimeout(entry.handle);
+      this._cache.delete(key);
     }
   }
 
