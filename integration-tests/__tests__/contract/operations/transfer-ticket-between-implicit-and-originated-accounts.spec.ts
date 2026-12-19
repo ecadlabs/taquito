@@ -1,11 +1,11 @@
-import { CONFIGS } from "../../../config";
+import { CONFIGS, createRpcClient } from "../../../config";
 import { DefaultContractType, TezosToolkit } from "@taquito/taquito";
 import { ticketsBagTz, ticketsBlackholeTz } from "../../../data/code_with_ticket_transfer";
-import { RpcClient, TicketTokenParams } from '@taquito/rpc';
+import { TicketTokenParams } from '@taquito/rpc';
 
-CONFIGS().forEach(({ lib, rpc, setup, createAddress, knownTicketContract }) => {
+CONFIGS().forEach(({ lib, rpc, networkName, setup, createAddress, knownTicketContract }) => {
   const Tezos1 = lib;
-  const client = new RpcClient(rpc);
+  const client = createRpcClient(rpc, networkName);
 
   let tezos1Pkh: string;
   let tezos2Pkh: string;
