@@ -39,6 +39,8 @@ A value that passes has the TypeScript type `ValidatedWalletPartialTezosOperatio
 
 The supported kinds are `transaction`, `origination` (with a script), `delegation`, `reveal`, `set_deposits_limit`, `register_global_constant`, `transfer_ticket`, `increase_paid_storage`, `update_consensus_key`, `update_companion_key`, `dal_publish_commitment` and the smart rollup operations. Both functions reject consensus, governance and other operations.
 
+Highlight `update_consensus_key` and `update_companion_key` operations when you show them for approval: they pass both checks with a key the dApp chose, and whoever holds a delegate's consensus key can sign blocks and attestations for it and drain its balance with `drain_delegate`.
+
 For `smart_rollup_cement`, supply `rollup` and omit `commitment`. The strict check rejects a `commitment` field. The sanitizer drops it. For a `smart_rollup_refute` dissection, send each `tick` as a nonnegative decimal string without leading zeros. JavaScript numbers can lose precision for large ticks.
 
 `@taquito/local-forging` cannot forge cement or refutation operations. A successful wallet check only confirms the request shape.
