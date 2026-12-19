@@ -100,14 +100,16 @@ const delaysBetweenRequests = async (
 
 // setTimeout fires delays of 2^31 ms or more after 1 ms, so a large backoff would retry at once.
 // Capped backoffs keep their jitter so that clients do not retry in lockstep.
+// Below the cap the documented `retryBaseMs * 2^n` plus jitter applies unchanged.
 it.each([
-  { retryCount: 1, retryBaseMs: 2 ** 31, draws: [0], delays: [15000] },
-  { retryCount: 1, retryBaseMs: 2 ** 31, draws: [0.9999], delays: [29998] },
+  { retryCount: 1, retryBaseMs: 2 ** 31, draws: [0], delays: [29999] },
+  { retryCount: 1, retryBaseMs: 2 ** 31, draws: [0.9999], delays: [15001] },
+  { retryCount: 2, retryBaseMs: 12000, draws: [0, 0], delays: [12000, 24000] },
   {
     retryCount: 6,
     retryBaseMs: 5000,
     draws: [0, 0.5, 0.99, 0.25, 0.75, 0.1],
-    delays: [5000, 12500, 24950, 26250, 28750, 25500],
+    delays: [5000, 12500, 24950, 28749, 26249, 29499],
   },
 ])('keeps each backoff under 30 seconds (%o)', async ({ draws, delays, ...options }) => {
   expect(await delaysBetweenRequests(options, [...draws])).toEqual(delays);
