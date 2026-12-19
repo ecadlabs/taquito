@@ -84,7 +84,7 @@ You can then use the `requestSignPayload` method of the `client` available on th
 
 The wallet will return an object with a `signature` property that holds our signature.
 
-`BeaconWallet` also implements Taquito's `WalletProvider.sign`. Pass the bytes without their `05` prefix and the `05` watermark. It sends a Micheline sign request for the same payload, without a `sourceAddress`, and returns the signature string:
+`BeaconWallet` also implements Taquito's `WalletProvider.sign`. Pass the bytes without their `05` prefix and the `05` watermark. It sends a Micheline sign request for the same payload, which Beacon addresses to the active account, and returns the signature string:
 
 ```typescript
 const signature = await wallet.sign(payloadBytes.slice(2), new Uint8Array([5]));
