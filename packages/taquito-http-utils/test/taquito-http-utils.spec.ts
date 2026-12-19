@@ -583,6 +583,7 @@ describe('HttpBackend', () => {
         '/chains/main/blocks/head/helpers/scripts/simulate_operation',
         '/chains/main/blocks/head/helpers/scripts/run_operation',
         '/chains/main/blocks/head/helpers/scripts/run_code',
+        '/chains/main/blocks/head/helpers/scripts/trace_code',
         '/chains/main/blocks/head/helpers/scripts/run_view',
         '/chains/main/blocks/head/helpers/scripts/run_script_view',
         '/chains/main/blocks/head/helpers/scripts/pack_data',
@@ -741,7 +742,7 @@ describe('HttpBackend', () => {
         expect(mockFetch).toHaveBeenCalledTimes(1);
       });
 
-      it.each([400, 404, 500])(
+      it.each([400, 404, 429, 500])(
         'does not retry %i status on allowlisted requests',
         async (status) => {
           mockFetch.mockResolvedValueOnce(
@@ -1046,6 +1047,26 @@ describe('HttpBackend', () => {
           error: 'plain failure',
         }),
       ]);
+    });
+
+    it('serializes null-prototype query objects without throwing', async () => {
+      const mockFetch = vi.fn().mockResolvedValue(mockResponse({ body: '{"ok":true}' }));
+      vi.stubGlobal('fetch', mockFetch);
+      const backend = new HttpBackend();
+      const query = Object.create(null);
+      query.level = 42;
+      query.all = null;
+
+      await backend.createRequest({
+        url: 'https://rpc.example.com/blocks',
+        method: 'GET',
+        query,
+      });
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        'https://rpc.example.com/blocks?level=42&all',
+        expect.any(Object)
+      );
     });
   });
 });

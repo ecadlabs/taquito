@@ -17,6 +17,7 @@ import {
   BallotsResponse,
   BigMapResponse,
   BlockHeaderResponse,
+  BlockHeaderShellResponse,
   BlockMetadata,
   BlockResponse,
   ConstantsResponse,
@@ -40,9 +41,11 @@ import {
   RPCRunScriptViewParam,
   RPCRunViewParam,
   RunCodeResult,
+  TraceCodeResult,
   RunScriptViewResult,
   RunViewResult,
   SaplingDiffResponse,
+  SaplingDiffOffsets,
   ScriptResponse,
   StorageResponse,
   UnparsingMode,
@@ -97,6 +100,7 @@ export interface RpcClientInterface {
     options?: RPCOptions
   ): Promise<ScriptResponse>;
   getContract(address: string, options?: RPCOptions): Promise<ContractResponse>;
+  getCounter?(address: string, options?: RPCOptions): Promise<string>;
   getManagerKey(address: string, options?: RPCOptions): Promise<ManagerKeyResponse>;
   getDelegate(address: string, options?: RPCOptions): Promise<DelegateResponse>;
   getBigMapExpr(id: string, expr: string, options?: RPCOptions): Promise<BigMapResponse>;
@@ -111,6 +115,8 @@ export interface RpcClientInterface {
   getConstants(options?: RPCOptions): Promise<ConstantsResponse>;
   getBlock(options?: RPCOptions): Promise<BlockResponse>;
   getBlockHeader(options?: RPCOptions): Promise<BlockHeaderResponse>;
+  getBlockHeaderShell?(options?: RPCOptions): Promise<BlockHeaderShellResponse>;
+  getOperationHashes?(options?: RPCOptions): Promise<string[][]>;
   getBlockMetadata(options?: RPCOptions): Promise<BlockMetadata>;
   getBakingRights(
     args: BakingRightsQueryArguments,
@@ -132,6 +138,7 @@ export interface RpcClientInterface {
   getEntrypoints(contract: string, options?: RPCOptions): Promise<EntrypointsResponse>;
   simulateOperation(op: RPCSimulateOperationParam, options?: RPCOptions): Promise<PreapplyResponse>;
   runCode(code: RPCRunCodeParam, options?: RPCOptions): Promise<RunCodeResult>;
+  traceCode?(code: RPCRunCodeParam, options?: RPCOptions): Promise<TraceCodeResult>;
   runScriptView(
     viewScriptParams: RPCRunScriptViewParam,
     options?: RPCOptions
@@ -145,8 +152,18 @@ export interface RpcClientInterface {
   getRpcUrl(): string;
   getCurrentPeriod(options?: RPCOptions): Promise<VotingPeriodBlockResult>;
   getSuccessorPeriod(options?: RPCOptions): Promise<VotingPeriodBlockResult>;
-  getSaplingDiffById(id: string, options?: RPCOptions): Promise<SaplingDiffResponse>;
-  getSaplingDiffByContract(contract: string, options?: RPCOptions): Promise<SaplingDiffResponse>;
+  /** Set to true only if both Sapling diff methods forward offsets to the node. */
+  readonly supportsSaplingDiffOffsets?: boolean;
+  getSaplingDiffById(
+    id: string,
+    options?: RPCOptions,
+    offsets?: SaplingDiffOffsets
+  ): Promise<SaplingDiffResponse>;
+  getSaplingDiffByContract(
+    contract: string,
+    options?: RPCOptions,
+    offsets?: SaplingDiffOffsets
+  ): Promise<SaplingDiffResponse>;
   getProtocols(options?: RPCOptions): Promise<ProtocolsResponse>;
   getProtocolActivations(protocol?: string): Promise<ProtocolActivationsResponse>;
   getStorageUsedSpace(contract: string, options?: RPCOptions): Promise<string>;
@@ -180,6 +197,8 @@ export enum RPCMethodName {
   GET_BLOCK_HASH = 'getBlockHash',
   GET_BLOCK = 'getBlock',
   GET_BLOCK_HEADER = 'getBlockHeader',
+  GET_BLOCK_HEADER_SHELL = 'getBlockHeaderShell',
+  GET_OPERATION_HASHES = 'getOperationHashes',
   GET_BLOCK_METADATA = 'getBlockMetadata',
   GET_BALANCE = 'getBalance',
   GET_SPENDABLE = 'getSpendable',
@@ -193,6 +212,7 @@ export enum RPCMethodName {
   GET_CHAIN_ID = 'getChainId',
   GET_CONSTANTS = 'getConstants',
   GET_CONTRACT = 'getContract',
+  GET_COUNTER = 'getCounter',
   GET_CURRENT_PERIOD = 'getCurrentPeriod',
   GET_CURRENT_PROPOSAL = 'getCurrentProposal',
   GET_CURRENT_QUORUM = 'getCurrentQuorum',

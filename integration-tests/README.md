@@ -37,8 +37,9 @@ Refer to [`config.ts`](./config.ts) for details on test configurations and targe
 - `TAQUITO_KEYGEN_URL`: overrides the Keygen API base URL (default: `http://keygen-direct.ecadinfra.com` on GitHub Actions, otherwise `https://keygen.ecadinfra.com`)
 - `TAQUITO_KEYGEN_REQUEST_TIMEOUT_MS`: fail-fast timeout (in ms) for Keygen API HTTP requests (default: `30000`)
 - `TAQUITO_FRESH_KEY_MAX_ATTEMPTS`: max attempts when selecting a fresh key (default: `5`)
-- `TAQUITO_FRESH_KEY_RETRY_MS`: delay between fresh-key retry attempts in ms (default: `0`)
-- `TAQUITO_ITEST_DIAGNOSTICS=true`: enables structured setup/key selection diagnostics in test logs
+- `TAQUITO_FRESH_KEY_RETRY_MS`: delay between fresh-key retry attempts in ms (default: `1000`)
+- `TAQUITO_FRESH_KEY_PREFETCH` sets the number of keys to request ahead of time. GitHub Actions requests keys on demand by default. Local runs prefetch two keys. Unrevealed keys have a limit of one. Requests above 15 tez always run on demand.
+- `TAQUITO_ITEST_DIAGNOSTICS=true` enables structured setup and selection logs. When setup ends with an HTTP response error, check `service` and `status` in the `setup-failed` event. A 504 can come from either keygen or the RPC node.
 
 Fresh-key selection retries HTTP 502, 503 and 504 while selection attempts remain.
 A failed consumed prefetch entry uses the same retry policy. Other HTTP errors
@@ -56,8 +57,8 @@ malformed responses are not retried. Required balances must be finite,
 nonnegative integers. A required manager key must be null for an unrevealed
 account, or a nonempty string or legacy `{ key: string }` for a revealed account.
 
-The additional read bypasses cached failures and adds at most five seconds of
-waiting. An already-started GET can continue under the HTTP backend's timeout
+The RPC cache evicts the failed read and keeps successful reads. The retry adds
+at most five seconds of waiting. An already-started GET can continue under the HTTP backend's timeout
 after setup stops waiting. RPC fields that no selection constraint requires
 remain best-effort. Confirmed low balances and revealed keys still consume
 selection attempts.
@@ -132,3 +133,7 @@ The Keygen service (`go-tezos-keygen`) derives HD keys from a master seed, maint
 
 1. **Fresh key mode (`/v2/<network>`)**: Returns a funded `secret_key` and `pkh` for tests that sign locally via `InMemorySigner` (for example, unrevealed account tests or higher-balance tests).
 2. **Ephemeral lease mode (`/v2/<network>/ephemeral`)**: Leases a funded key from the pool and exposes a `RemoteSigner` endpoint (`/<network>/ephemeral/<id>/`) until the lease expires, after which the key is recycled back into the pool if sufficient balance remains.
+
+### Refresh known-contract fixtures
+
+Run `npm -w integration-tests run originate-known-contracts` with the intended network configuration and a funded test account. The command waits for origination on every configured network before replacing any fixture. Origination or staging failure preserves the previous files. Each file replacement is atomic. If a later replacement fails, an earlier file can already contain a complete new fixture. The command exits nonzero in that case. A failed final balance read is a warning.

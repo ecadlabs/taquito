@@ -3,65 +3,44 @@ title: Fallback RPC URLs
 author: Maxwell Ward
 ---
 
-There are times where it's beneficial to have a fallback URL when initializing your `TezosToolkit` instance. While this behaviour is not support by Taquito directly, you can extend the `TezosToolkit` class using a proxy to achieve the fallback behaviour yourself.
+A backup node can serve a block header when your primary node times out or returns a gateway error. Use nodes on the same Tezos network. If several reads must refer to the same block, pass a block hash to each read. Two nodes can disagree about `head`.
+
+## Retry a header read on a second node
+
+This client overrides only `getBlockHeader`. Each call starts on the primary node and tries the backup once after a timeout or HTTP 502, 503 or 504. Each node's HTTP backend can also retry a request. A missing block, a malformed response or a protocol error goes straight to the caller.
 
 ```typescript
-import { RpcClient, type RpcClientInterface } from '@taquito/rpc';
+import { RpcClient } from '@taquito/rpc';
+import { HttpResponseError, HttpTimeoutError } from '@taquito/http-utils';
+import { TezosToolkit } from '@taquito/taquito';
 
-export function createFallbackRpcClient(rpcUrls: string[], chain: string = 'main'): RpcClientInterface {
-	if (rpcUrls.length === 0) {
-		throw new Error('At least one RPC URL is required');
-	}
+export class HeaderFallbackClient extends RpcClient {
+  private readonly backup: RpcClient;
 
-	const clients = rpcUrls.map(url => new RpcClient(url, chain));
-	let currentIndex = 0;
+  constructor(primaryUrl: string, backupUrl: string, chain = 'main') {
+    super(primaryUrl, chain);
+    this.backup = new RpcClient(backupUrl, chain);
+  }
 
-	const handler: ProxyHandler<RpcClient> = {
-		get(target, prop, receiver) {
-		const value = Reflect.get(target, prop, receiver);
+  override async getBlockHeader(...args: Parameters<RpcClient['getBlockHeader']>) {
+    try {
+      return await super.getBlockHeader(...args);
+    } catch (error) {
+      const gatewayError =
+        error instanceof HttpResponseError && [502, 503, 504].includes(error.status);
+      if (error instanceof HttpTimeoutError || gatewayError) {
+        return this.backup.getBlockHeader(...args);
+      }
+      throw error;
+    }
+  }
+}
 
-		// Only wrap methods (functions), not properties
-		if (typeof value !== 'function') {
-			return value;
-		}
-
-		// Return a wrapped function with fallback logic
-		return async (...args: unknown[]) => {
-			const startIndex = currentIndex;
-			let lastError: unknown;
-
-			do {
-				try {
-					const client = clients[currentIndex];
-					const method = client[prop as keyof RpcClient];
-					if (typeof method === 'function') {
-						return await method.apply(client, args);
-					}
-				} catch (error) {
-					lastError = error;
-					console.warn(`RPC ${clients[currentIndex].getRpcUrl()} failed, trying next...`);
-					currentIndex = (currentIndex + 1) % clients.length;
-				}
-			} while (currentIndex !== startIndex);
-
-			throw lastError;
-		};
-		},
-	};
-
-	// Used for TypeScript type inference
-	return new Proxy({} as RpcClientInterface, handler);
+export function createToolkit(primaryUrl: string, backupUrl: string) {
+  return new TezosToolkit(new HeaderFallbackClient(primaryUrl, backupUrl));
 }
 ```
 
-You can then import the `createFallbackRpcClient` function where you initialize your `TezosToolkit` and use it like so:
+Pass your two RPC URLs to `createToolkit` and call `await toolkit.rpc.getBlockHeader()`. The inherited `getRpcUrl()` returns the primary URL synchronously, even when the backup served the last header. `RpcClientCache` uses that URL as part of its cache key.
 
-```typescript
-  const fallbackClient = createFallbackRpcClient([
-    'https://example.com',
-    'https://example.org',
-	'https://tezos-shadownet.octez.io'
-  ])
-
-  const Tezos = new TezosToolkit(fallbackClient);
-```
+All other methods use the primary node. Keep fallback limited to reads you can repeat. If an injection times out, the node may already have accepted the operation. Check the operation hash before deciding what to do next.

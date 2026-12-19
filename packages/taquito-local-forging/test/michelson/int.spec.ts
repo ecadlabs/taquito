@@ -1,9 +1,9 @@
 import { intEncoder, intDecoder } from '../../src/michelson/codec';
 
 import { Uint8ArrayConsumer } from '../../src/uint8array-consumer';
+import { UnexpectedMichelsonValueError } from '../../src/errors';
 
 import { fromHexString } from '../utils';
-import BigNumber from 'bignumber.js';
 
 describe('Int', () => {
   test('Encode/Decode negative int', () => {
@@ -16,21 +16,21 @@ describe('Int', () => {
   });
 
   test('Encode/Decode large negative int', () => {
-    const encoded = intEncoder({ int: new BigNumber('10').pow(100).multipliedBy(-1).toFixed() });
+    const encoded = intEncoder({ int: (-(10n ** 100n)).toString() });
     const val = new Uint8ArrayConsumer(fromHexString(encoded));
     val.consume(1);
     const { int } = intDecoder(val);
 
-    expect(int).toEqual(new BigNumber('10').pow(100).multipliedBy(-1).toFixed());
+    expect(int).toEqual((-(10n ** 100n)).toString());
   });
 
   test('Encode/Decode large positive int', () => {
-    const encoded = intEncoder({ int: new BigNumber('10').pow(100).toFixed() });
+    const encoded = intEncoder({ int: (10n ** 100n).toString() });
     const val = new Uint8ArrayConsumer(fromHexString(encoded));
     val.consume(1);
     const { int } = intDecoder(val);
 
-    expect(int).toEqual(new BigNumber('10').pow(100).toFixed());
+    expect(int).toEqual((10n ** 100n).toString());
   });
 
   test('Encode/Decode positive int', () => {
@@ -58,5 +58,11 @@ describe('Int', () => {
     const { int } = intDecoder(val);
 
     expect(int).toEqual('10');
+  });
+
+  test('Reject int literals that are not decimal integers', () => {
+    for (const int of ['', ' 1', '+5', '1.0', '0x10']) {
+      expect(() => intEncoder({ int })).toThrow(UnexpectedMichelsonValueError);
+    }
   });
 });

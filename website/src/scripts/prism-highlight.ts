@@ -1,10 +1,18 @@
 import Prism from 'prismjs';
 import 'prismjs/components/prism-javascript';
 import 'prismjs/components/prism-typescript';
+import { MERMAID_SOURCE_SELECTOR } from './mermaid-source';
+
+const isMermaidSource = (element: Element): boolean => element.matches(MERMAID_SOURCE_SELECTOR);
+
+Prism.hooks.add('before-all-elements-highlight', (environment) => {
+  const elements: Element[] = environment.elements;
+  environment.elements = elements.filter((element) => !isMermaidSource(element));
+});
 
 function highlightCodeBlocks() {
   document.querySelectorAll(".markdown-body pre code").forEach((code) => {
-    if (code.classList.contains('prism-highlighted')) {
+    if (code.classList.contains('prism-highlighted') || isMermaidSource(code)) {
       return;
     }
     

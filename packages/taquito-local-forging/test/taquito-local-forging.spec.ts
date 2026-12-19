@@ -10,6 +10,7 @@ import { commonCases, tallinnCases } from '../../../integration-tests/data/allTe
 import { InvalidOperationSchemaError, UnsupportedOperationError } from '../src/errors';
 import {
   InvalidBlockHashError,
+  InvalidHexStringError,
   InvalidOperationKindError,
   ProhibitedActionError,
 } from '@taquito/core';
@@ -75,6 +76,11 @@ describe('Forge and parse operations default protocol', () => {
           name: expect.stringContaining('InvalidOperationKindError'),
         })
       );
+    });
+
+    it('Should reject an operation kind inherited from Object.prototype', () => {
+      const encodeOperation = getCodec(CODEC.OPERATION, ProtocolsHash.PtKathman).encoder;
+      expect(() => encodeOperation({ kind: 'toString' })).toThrow(InvalidOperationKindError);
     });
 
     it('Should throw error when parameters are missing', async () => {
@@ -223,7 +229,11 @@ describe('Forge and parse operations default protocol', () => {
 
       const consumer = Uint8ArrayConsumer.fromHexString(hexToParse);
       expect(decoders[codec](consumer)).toStrictEqual(gotCodec);
-      expect(schemaDecoder(decoders)(SeedNonceRevelationSchema)(consumer)).toBeDefined();
+      expect(
+        schemaDecoder(decoders)(SeedNonceRevelationSchema)(
+          Uint8ArrayConsumer.fromHexString(hexToParse)
+        )
+      ).toStrictEqual(gotCodec);
     });
 
     it(`Verify Arrow Functions for CODEC.SECRET is toHexString(val.consume(20))`, async () => {
@@ -381,5 +391,18 @@ describe('Forge and parse operations default protocol', () => {
         );
       });
     });
+  });
+});
+
+describe('Uint8ArrayConsumer.fromHexString', () => {
+  it('accepts hex digits in either case', () => {
+    const consumer = Uint8ArrayConsumer.fromHexString('00aBfF');
+    expect(Array.from(consumer.consume(3))).toEqual([0x00, 0xab, 0xff]);
+  });
+
+  it('rejects a 0x prefix, odd length, and non-hex characters', () => {
+    for (const hex of ['0x00', 'abc', 'zz', 'İš']) {
+      expect(() => Uint8ArrayConsumer.fromHexString(hex)).toThrow(InvalidHexStringError);
+    }
   });
 });
