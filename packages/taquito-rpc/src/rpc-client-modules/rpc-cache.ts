@@ -3,7 +3,11 @@ import { RPCMethodName } from './../rpc-client-interface';
 import type BigNumberJs from 'bignumber.js';
 type BigNumber = InstanceType<typeof BigNumberJs>;
 import { defaultRPCOptions, RpcClientInterface, RPCOptions } from '../rpc-client-interface';
-import { normalizeBigMapPagination } from '../utils/utils';
+import {
+  normalizeBigMapPagination,
+  normalizeSaplingDiffOffsets,
+  type SaplingDiffQueryArguments,
+} from '../utils/utils';
 import {
   BlsPublicKeyWithProof,
   BigMapPagination,
@@ -22,6 +26,7 @@ import {
   BigMapKey,
   BigMapResponse,
   BlockHeaderResponse,
+  BlockHeaderShellResponse,
   BlockMetadata,
   BlockResponse,
   ConstantsResponse,
@@ -46,9 +51,11 @@ import {
   RPCRunScriptViewParam,
   RPCRunViewParam,
   RunCodeResult,
+  TraceCodeResult,
   RunScriptViewResult,
   RunViewResult,
   SaplingDiffResponse,
+  SaplingDiffOffsets,
   ScriptResponse,
   StorageResponse,
   UnparsingMode,
@@ -92,25 +99,30 @@ type RpcMethodParam =
   | AllDelegatesQueryArguments
   | PendingOperationsQueryArguments
   | MempoolFilterQueryArguments
-  | AttestationRightsQueryArguments;
+  | AttestationRightsQueryArguments
+  | SaplingDiffQueryArguments;
 
 const defaultTtl = 1000;
+const defaultMaxEntries = 10000;
 
-/***
+/**
  * RpcClientCache acts as a decorator over the RpcClient instance by caching responses for the period defined by the ttl.
  */
 export class RpcClientCache implements RpcClientInterface {
   private _cache: CachedDataInterface = {};
+  private _size = 0;
   /**
    *
    * @param rpcClient rpcClient responsible of the interaction with Tezos network through an rpc node
    * @param ttl number representing the time to live (default 1000 milliseconds)
+   * @param maxEntries maximum number of cached entries before oldest entries are evicted (default 10000)
    *
    * @example new RpcClientCache(new RpcClient('https://mainnet.tezos.ecadinfra.com/'))
    */
   constructor(
     private rpcClient: RpcClientInterface,
-    private ttl = defaultTtl
+    private ttl = defaultTtl,
+    private maxEntries = defaultMaxEntries
   ) {}
 
   getAllCachedData() {
@@ -154,11 +166,25 @@ export class RpcClientCache implements RpcClientInterface {
 
   private put<T>(key: string, response: Promise<T>) {
     this.remove(key);
+    if (this.maxEntries <= 0) {
+      return;
+    }
+    while (this._size >= this.maxEntries) {
+      const oldestKey = Object.keys(this._cache)[0];
+      if (oldestKey === undefined) {
+        break;
+      }
+      this.remove(oldestKey);
+    }
     const handle = setTimeout(() => {
       return this.remove(key);
     }, this.ttl);
+    if (typeof (handle as { unref?: () => void }).unref === 'function') {
+      (handle as { unref: () => void }).unref();
+    }
 
     this._cache[key] = { handle, response };
+    this._size++;
     Promise.resolve(response).catch(() => {
       if (this._cache[key]?.response === response) {
         this.remove(key);
@@ -170,6 +196,7 @@ export class RpcClientCache implements RpcClientInterface {
     if (key in this._cache) {
       clearTimeout(this._cache[key].handle);
       delete this._cache[key];
+      this._size--;
     }
   }
 
@@ -541,6 +568,32 @@ export class RpcClientCache implements RpcClientInterface {
   }
 
   /**
+   * @param address address from which we want to retrieve the counter
+   * @param options contains generic configuration for rpc calls to specified block (default to head)
+   * Access the counter of a contract, if any.
+   */
+  async getCounter(
+    address: string,
+    { block }: { block: string } = defaultRPCOptions
+  ): Promise<string> {
+    this.validateAddress(address);
+    const key = this.formatCacheKey(this.rpcClient.getRpcUrl(), RPCMethodName.GET_COUNTER, [
+      block,
+      address,
+    ]);
+    if (this.has(key)) {
+      return this.get(key);
+    } else {
+      const response =
+        typeof this.rpcClient.getCounter === 'function'
+          ? this.rpcClient.getCounter(address, { block })
+          : this.rpcClient.getContract(address, { block }).then(({ counter }) => counter || '0');
+      this.put(key, response);
+      return response;
+    }
+  }
+
+  /**
    * @param address contract address from which we want to retrieve the manager
    * @param options contains generic configuration for rpc calls to specified block (default to head)
    * Access the manager of an implicit contract
@@ -765,6 +818,63 @@ export class RpcClientCache implements RpcClientInterface {
       return this.get(key);
     } else {
       const response = this.rpcClient.getBlockHeader({ block });
+      this.put(key, response);
+      return response;
+    }
+  }
+
+  /**
+   * @param options contains generic configuration for rpc calls to specified block (default to head)
+   * The shell header of the block
+   */
+  async getBlockHeaderShell({
+    block,
+  }: RPCOptions = defaultRPCOptions): Promise<BlockHeaderShellResponse> {
+    const key = this.formatCacheKey(
+      this.rpcClient.getRpcUrl(),
+      RPCMethodName.GET_BLOCK_HEADER_SHELL,
+      [block]
+    );
+    if (this.has(key)) {
+      return this.get(key);
+    } else {
+      const response =
+        typeof this.rpcClient.getBlockHeaderShell === 'function'
+          ? this.rpcClient.getBlockHeaderShell({ block })
+          : this.getBlockHeader({ block }).then((header) => ({
+              level: header.level,
+              proto: header.proto,
+              predecessor: header.predecessor,
+              timestamp: header.timestamp,
+              validation_pass: header.validation_pass,
+              operations_hash: header.operations_hash,
+              fitness: header.fitness,
+              context: header.context,
+            }));
+      this.put(key, response);
+      return response;
+    }
+  }
+
+  /**
+   * @param options contains generic configuration for rpc calls to specified block (default to head)
+   * List of operation hashes included in the block, grouped by validation pass.
+   */
+  async getOperationHashes({ block }: RPCOptions = defaultRPCOptions): Promise<string[][]> {
+    const key = this.formatCacheKey(
+      this.rpcClient.getRpcUrl(),
+      RPCMethodName.GET_OPERATION_HASHES,
+      [block]
+    );
+    if (this.has(key)) {
+      return this.get(key);
+    } else {
+      const response =
+        typeof this.rpcClient.getOperationHashes === 'function'
+          ? this.rpcClient.getOperationHashes({ block })
+          : this.getBlock({ block }).then((fullBlock) =>
+              fullBlock.operations.map((pass) => pass.map((op) => op.hash))
+            );
       this.put(key, response);
       return response;
     }
@@ -1036,6 +1146,22 @@ export class RpcClientCache implements RpcClientInterface {
   }
 
   /**
+   * @param code Code to run, with the same parameters as `runCode`
+   * @param options contains generic configuration for rpc calls to specified block (default to head)
+   * Forward trace requests without caching. Custom clients may omit this capability.
+   * @see https://octez.tezos.com/docs/active/rpc.html#post-block-id-helpers-scripts-trace-code
+   */
+  async traceCode(
+    code: RPCRunCodeParam,
+    { block }: RPCOptions = defaultRPCOptions
+  ): Promise<TraceCodeResult> {
+    if (typeof this.rpcClient.traceCode !== 'function') {
+      throw new UnsupportedActionError('The RPC client does not support traceCode');
+    }
+    return this.rpcClient.traceCode(code, { block });
+  }
+
+  /**
    * @param viewScriptParams Parameters of the script view to run
    * @param options contains generic configuration for rpc calls to specified block (default to head)
    * Simulate a call to a michelson view
@@ -1165,25 +1291,50 @@ export class RpcClientCache implements RpcClientInterface {
     }
   }
 
+  get supportsSaplingDiffOffsets(): boolean {
+    return (
+      this.rpcClient.supportsSaplingDiffOffsets === true &&
+      this.getSaplingDiffById === RpcClientCache.prototype.getSaplingDiffById &&
+      this.getSaplingDiffByContract === RpcClientCache.prototype.getSaplingDiffByContract
+    );
+  }
+
+  private saplingDiffQuery(offsets: SaplingDiffOffsets) {
+    const query = normalizeSaplingDiffOffsets(offsets);
+    if (!query || this.rpcClient.supportsSaplingDiffOffsets === true) {
+      return query;
+    }
+    if (query.offset_commitment || query.offset_nullifier) {
+      throw new UnsupportedActionError('The RPC client does not support Sapling diff offsets');
+    }
+    return undefined;
+  }
+
   /**
    * @param id Sapling state ID
    * @param options contains generic configuration for rpc calls to specified block (default to head)
-   * Returns the root and a diff of a state starting from an optional offset which is zero by default
+   * @param offsets optional number of commitments and nullifiers to skip (default 0, the whole state)
+   * @returns The state root and entries after the supplied offsets.
+   * @throws {@link UnsupportedActionError} if the client cannot apply a nonzero offset.
    * @see https://tezos.gitlab.io/active/rpc.html#get-block-id-context-sapling-sapling-state-id-get-diff
    */
   async getSaplingDiffById(
     id: string,
-    { block }: { block: string } = defaultRPCOptions
+    { block }: { block: string } = defaultRPCOptions,
+    offsets: SaplingDiffOffsets = {}
   ): Promise<SaplingDiffResponse> {
+    const query = this.saplingDiffQuery(offsets);
     const key = this.formatCacheKey(
       this.rpcClient.getRpcUrl(),
       RPCMethodName.GET_SAPLING_DIFF_BY_ID,
-      [block, id]
+      query ? [block, id, query] : [block, id]
     );
     if (this.has(key)) {
       return this.get(key);
     } else {
-      const response = this.rpcClient.getSaplingDiffById(id, { block });
+      const response = query
+        ? this.rpcClient.getSaplingDiffById(id, { block }, offsets)
+        : this.rpcClient.getSaplingDiffById(id, { block });
       this.put(key, response);
       return response;
     }
@@ -1192,22 +1343,28 @@ export class RpcClientCache implements RpcClientInterface {
   /**
    * @param contract address of the contract we want to get the sapling diff
    * @param options contains generic configuration for rpc calls to specified block (default to head)
-   * Returns the root and a diff of a state starting from an optional offset which is zero by default
+   * @param offsets optional number of commitments and nullifiers to skip (default 0, the whole state)
+   * @returns The state root and entries after the supplied offsets.
+   * @throws {@link UnsupportedActionError} if the client cannot apply a nonzero offset.
    * @see https://tezos.gitlab.io/active/rpc.html#get-block-id-context-contracts-contract-id-single-sapling-get-diff
    */
   async getSaplingDiffByContract(
     contract: string,
-    { block }: { block: string } = defaultRPCOptions
+    { block }: { block: string } = defaultRPCOptions,
+    offsets: SaplingDiffOffsets = {}
   ): Promise<SaplingDiffResponse> {
+    const query = this.saplingDiffQuery(offsets);
     const key = this.formatCacheKey(
       this.rpcClient.getRpcUrl(),
       RPCMethodName.GET_SAPLING_DIFF_BY_CONTRACT,
-      [block, contract]
+      query ? [block, contract, query] : [block, contract]
     );
     if (this.has(key)) {
       return this.get(key);
     } else {
-      const response = this.rpcClient.getSaplingDiffByContract(contract, { block });
+      const response = query
+        ? this.rpcClient.getSaplingDiffByContract(contract, { block }, offsets)
+        : this.rpcClient.getSaplingDiffByContract(contract, { block });
       this.put(key, response);
       return response;
     }

@@ -45,10 +45,13 @@ export class BLSKey implements SigningKeyWithProofOfPossession {
   private signDst(message: Uint8Array, dst: string): RawSignResult {
     const point = bls.hash(message, dst);
     const sig = bls.sign(point, this.sk()).toBytes();
+    // Octez's generic `sig` encoding only holds 64-byte signatures, so a BLS signature
+    // has no untyped form. Both fields use `BLsig`, as Octez and RemoteSigner do.
+    const encoded = b58Encode(sig, PrefixV2.BLS12_381Signature);
     return {
       rawSignature: sig,
-      sig: b58Encode(sig, PrefixV2.GenericSignature),
-      prefixSig: b58Encode(sig, PrefixV2.BLS12_381Signature),
+      sig: encoded,
+      prefixSig: encoded,
     };
   }
 

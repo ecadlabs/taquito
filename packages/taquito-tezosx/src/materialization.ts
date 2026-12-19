@@ -18,7 +18,10 @@ export type MichelsonAliasSource =
 /** An EVM-native account whose alias will be created on the Michelson runtime. */
 export interface EvmAliasSource {
   address: string;
-  /** Raw or uncompressed secp256k1 public key in hex, with an optional 0x prefix. */
+  /**
+   * Raw or uncompressed secp256k1 public key in hex, with an optional 0x prefix.
+   * The request carries it as lowercase hex with a `0x04` prefix.
+   */
   publicKey?: string;
 }
 
@@ -131,12 +134,13 @@ export function buildTezosAliasMaterialization(source: EvmAliasSource): GatewayT
     if (typeof publicKey !== 'string' || !/^(?:0x)?(?:04)?[0-9a-fA-F]{128}$/.test(publicKey)) {
       throw new ParameterValidationError('Expected a raw or uncompressed EVM public key');
     }
-    const digits = publicKey.replace(/^0x/, '');
+    const digits = publicKey.replace(/^0x/, '').toLowerCase();
     const rawKey = digits.length === 130 ? digits.slice(2) : digits;
     if (`0x${keccak256(`0x${rawKey}`).slice(-40)}` !== address) {
       throw new ParameterValidationError('Public key does not match the EVM address');
     }
-    key = { prim: 'Some', args: [{ string: publicKey }] };
+    // Every accepted spelling of a key sends the SEC 1 form that viem and ethers return.
+    key = { prim: 'Some', args: [{ string: `0x04${rawKey}` }] };
   }
 
   return {

@@ -16,8 +16,7 @@ export default {
       sourcemap: true, 
       globals: { 
         '@taquito/utils': 'utils',
-        '@taquito/core': 'core',
-        'bignumber.js': 'BigNumber'
+        '@taquito/core': 'core'
       } 
     },
     { file: pkg.module, format: 'es', sourcemap: true },
@@ -25,7 +24,6 @@ export default {
   // Indicate here external modules you don't wanna include in your bundle (i.e.: 'lodash')
   external: [
     '@taquito/core',
-    'bignumber.js',
     '@taquito/utils',
   ],
   watch: {

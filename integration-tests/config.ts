@@ -16,6 +16,12 @@ import * as nodeCrypto from 'crypto';
 import { AsyncPrefetchBuffer } from './async-prefetch-buffer';
 import { KnownContracts } from './known-contracts';
 import { knownContractsShadownet } from './known-contracts-shadownet';
+import {
+  type CurrentEndpoint,
+  FailoverHttpBackend,
+  isTransientHttp500Body,
+  resolveShadownetRpcFailoverUrls,
+} from './failover-http-backend';
 import { knownContractsWeeklynet } from './known-contracts-weeklynet';
 import { knownContractsTezlinkshadownet } from './known-contracts-tezlinkshadownet';
 
@@ -30,7 +36,10 @@ const parsedFreshKeyRetryMs = Number(process.env['TAQUITO_FRESH_KEY_RETRY_MS'] ?
 const parsedKeygenRequestTimeoutMs = Number(
   process.env['TAQUITO_KEYGEN_REQUEST_TIMEOUT_MS'] ?? '30000'
 );
-const parsedFreshKeyPrefetch = Number(process.env['TAQUITO_FRESH_KEY_PREFETCH'] ?? '2');
+const defaultFreshKeyPrefetch = process.env['GITHUB_ACTIONS'] === 'true' ? 0 : 2;
+const parsedFreshKeyPrefetch = Number(
+  process.env['TAQUITO_FRESH_KEY_PREFETCH'] ?? defaultFreshKeyPrefetch
+);
 const lowBalanceWarnMutez =
   Number.isFinite(parsedLowBalanceWarnMutez) && parsedLowBalanceWarnMutez > 0
     ? parsedLowBalanceWarnMutez
@@ -50,7 +59,7 @@ const keygenRequestTimeoutMs =
 const freshKeyPrefetch =
   Number.isFinite(parsedFreshKeyPrefetch) && parsedFreshKeyPrefetch >= 0
     ? Math.floor(parsedFreshKeyPrefetch)
-    : 2;
+    : defaultFreshKeyPrefetch;
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -179,8 +188,36 @@ interface SignerStateSnapshot {
   balanceAsNumber: number | null;
 }
 
+// Keygen is not an Octez node, so the Octez body rule alone would retry every keygen 500.
+// A JSON or plain-text body is keygen's own error and fails setup at once; an empty or HTML
+// body comes from a proxy, and an Octez error array is classified as for the RPC.
+const isTransientKeygen500Body = (body: string) => {
+  const trimmed = body.trim();
+  if (trimmed === '' || trimmed.startsWith('<')) {
+    return true;
+  }
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    return (
+      Array.isArray(parsed) &&
+      parsed.length > 0 &&
+      parsed.every(
+        (entry) =>
+          typeof entry === 'object' &&
+          entry !== null &&
+          typeof (entry as { id?: unknown }).id === 'string'
+      ) &&
+      isTransientHttp500Body(trimmed)
+    );
+  } catch {
+    return false;
+  }
+};
+
 const isTransientSignerStateError = (error: unknown) =>
-  (error instanceof HttpResponseError && [502, 503, 504].includes(error.status)) ||
+  (error instanceof HttpResponseError &&
+    ([502, 503, 504].includes(error.status) ||
+      (error.status === 500 && isTransientHttp500Body(error.body)))) ||
   (error instanceof HttpRequestFailed &&
     error.transportError !== undefined &&
     ['dns', 'connect', 'socket', 'timeout', 'network'].includes(error.transportError.kind));
@@ -216,9 +253,6 @@ const readSignerState = async (
       if (!required || !isTransientSignerStateError(error)) {
         throw error;
       }
-      // RpcClientCache also caches rejected promises. Refresh this read for the
-      // same candidate instead of allocating another key during an RPC outage.
-      clearRpcCache(Tezos);
       return retrySignerStateRead(request, error);
     }
   };
@@ -367,6 +401,17 @@ const getKeygenEndpoints = ({ keygenBaseUrl, networkPath }: EphemeralConfig) => 
   v1EphemeralSignerBaseUrl: `${keygenBaseUrl}/${networkPath}/ephemeral`,
 });
 
+const setupHttpDiagnostics = (error: unknown, signerConfig: Config['signerConfig']) => {
+  if (!(error instanceof HttpResponseError)) {
+    return;
+  }
+  const endpoints =
+    signerConfig.type === SignerType.EPHEMERAL_KEY ? getKeygenEndpoints(signerConfig) : undefined;
+  const isKeygen =
+    error.url === endpoints?.v2FreshKeyUrl || error.url === endpoints?.v2EphemeralLeaseUrl;
+  return { service: isKeygen ? 'keygen' : 'rpc', status: error.status };
+};
+
 const getFreshKeyPoolId = (
   signerConfig: EphemeralConfig,
   options: Required<Pick<SetupOptions, 'requireUnrevealed' | 'minBalanceMutez' | 'maxAttempts'>>
@@ -442,9 +487,6 @@ const getFreshKeyPool = (
 
   const bufferSize = getPrefetchBufferSize(options);
 
-  // Octez is not the bottleneck here, CI is. Keep a tiny per-constraint buffer
-  // so each "fresh" account is still consumed exactly once, but the next keygen
-  // request overlaps with the previous test instead of blocking the next setup.
   const created = new AsyncPrefetchBuffer(
     () => requestFreshKeyCandidate(signerConfig, options),
     bufferSize
@@ -505,7 +547,7 @@ const shadownetEphemeral: Config = defaultConfig({
   // goes stale on every migration. Tests that care about the running protocol
   // (e.g. gas estimation) read it live from the RPC via resolveProtocol(); keep
   // this roughly current for operation building.
-  protocol: Protocols.PsUshuai9,
+  protocol: Protocols.PtUSHuaiA,
   defaultRpc: 'https://rpc.shadownet.teztnets.com',
   knownContracts: knownContractsShadownet,
   signerConfig: defaultEphemeralConfig('shadownet'),
@@ -592,11 +634,20 @@ const setupSignerWithFreshKey = async (
     try {
       candidate = await freshKeyPool.take();
     } catch (error) {
-      if (
-        !(error instanceof HttpResponseError) ||
-        ![502, 503, 504].includes(error.status) ||
-        attempt === options.maxAttempts
-      ) {
+      if (error instanceof HttpResponseError && error.status === 500) {
+        diagnosticsLog({
+          stage: 'http-500-body',
+          service: 'keygen',
+          url: v2FreshKeyUrl,
+          transient: isTransientKeygen500Body(error.body),
+          bodyPreview: error.body.slice(0, 300),
+        });
+      }
+      const isTransientKeygenStatus =
+        error instanceof HttpResponseError &&
+        ([502, 503, 504].includes(error.status) ||
+          (error.status === 500 && isTransientKeygen500Body(error.body)));
+      if (!isTransientKeygenStatus || attempt === options.maxAttempts) {
         throw error;
       }
 
@@ -756,11 +807,43 @@ const configurePollingInterval = (
   Tezos.setStreamProvider(Tezos.getFactory(PollingSubscribeProvider)(streamConfig));
 };
 
-const configureRpcCache = (rpc: string, rpcCacheMilliseconds: string) => {
+const isLoopbackRpc = (rpc: string) => /^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/i.test(rpc);
+
+// Shared by every client that createRpcClient builds (`lib`, `createAddress()` toolkits, and
+// clients that tests build themselves), so that they switch RPC together. Vitest (pool 'forks',
+// isolate: true) loads this module again for each test file.
+const currentShadownetEndpoint: CurrentEndpoint = {};
+
+/**
+ * An RpcClient without a cache. On Shadownet it fails over and starts on the same endpoint as
+ * `lib`, so a test that reads what `lib` just wrote asks the node that saw the write. Use it
+ * instead of `new RpcClient(rpc)` or `new TezosToolkit(rpc)` in tests that write or read after
+ * a write.
+ */
+export const createRpcClient = (rpc: string, networkName: string) => {
+  const failoverUrls =
+    networkName === 'SHADOWNET' && !isLoopbackRpc(rpc)
+      ? resolveShadownetRpcFailoverUrls(rpc)
+      : [rpc];
+  return failoverUrls.length > 1
+    ? new RpcClient(
+        rpc,
+        'main',
+        new FailoverHttpBackend(rpc, failoverUrls.slice(1), {
+          onDiagnostic: diagnosticsLog,
+          currentEndpoint: currentShadownetEndpoint,
+        })
+      )
+    : new RpcClient(rpc);
+};
+
+const configureRpcCache = (rpc: string, rpcCacheMilliseconds: string, networkName: string) => {
+  const rpcClient = createRpcClient(rpc, networkName);
+
   if (rpcCacheMilliseconds === '0') {
-    return new TezosToolkit(rpc);
+    return new TezosToolkit(rpcClient);
   } else {
-    return new TezosToolkit(new RpcClientCache(new RpcClient(rpc), Number(rpcCacheMilliseconds)));
+    return new TezosToolkit(new RpcClientCache(rpcClient, Number(rpcCacheMilliseconds)));
   }
 };
 
@@ -823,7 +906,7 @@ export const CONFIGS = () => {
         signerConfig,
         networkType,
       }) => {
-        const Tezos = configureRpcCache(rpc, rpcCacheMilliseconds);
+        const Tezos = configureRpcCache(rpc, rpcCacheMilliseconds, networkName);
 
         Tezos.setProvider({ config: { confirmationPollingTimeoutSecond: 320 }, protocol });
 
@@ -888,6 +971,7 @@ export const CONFIGS = () => {
             } catch (error) {
               diagnosticsLog({
                 stage: 'setup-failed',
+                ...setupHttpDiagnostics(error, signerConfig),
                 networkName,
                 rpc,
                 preferFreshKey: setupOptions.preferFreshKey,
@@ -905,7 +989,7 @@ export const CONFIGS = () => {
             });
           },
           createAddress: async (prefix: PrefixV2 = PrefixV2.P256SecretKey) => {
-            const tezos = configureRpcCache(rpc, rpcCacheMilliseconds);
+            const tezos = configureRpcCache(rpc, rpcCacheMilliseconds, networkName);
             tezos.setProvider({ protocol });
             setupForger(tezos, forger);
             configurePollingInterval(tezos, pollingIntervalMilliseconds);

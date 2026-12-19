@@ -32,6 +32,7 @@ import {
   BallotsResponse,
   BigMapResponse,
   BlockHeaderResponse,
+  BlockHeaderShellResponse,
   BlockMetadata,
   BlockResponse,
   ConstantsResponse,
@@ -58,9 +59,11 @@ import {
   RPCRunViewParam,
   RPCRunScriptViewParam,
   RunCodeResult,
+  TraceCodeResult,
   RunViewResult,
   RunScriptViewResult,
   SaplingDiffResponse,
+  SaplingDiffOffsets,
   ScriptResponse,
   StorageResponse,
   UnparsingMode,
@@ -80,7 +83,11 @@ import {
   MempoolFilterQueryArguments,
   MempoolFilterResponse,
 } from './types';
-import { castToBigNumber, normalizeBigMapPagination } from './utils/utils';
+import {
+  castToBigNumber,
+  normalizeBigMapPagination,
+  normalizeSaplingDiffOffsets,
+} from './utils/utils';
 import {
   validateAddress,
   validateContractAddress,
@@ -465,6 +472,26 @@ export class RpcClient implements RpcClientInterface {
   }
 
   /**
+   * @param address address from which we want to retrieve the counter
+   * @param options contains generic configuration for rpc calls to specified block (default to head)
+   * Access the counter of a contract, if any.
+   * @see https://tezos.gitlab.io/active/rpc.html#get-block-id-context-contracts-contract-id-counter
+   */
+  async getCounter(
+    address: string,
+    { block }: { block: string } = defaultRPCOptions
+  ): Promise<string> {
+    this.validateAddress(address);
+    const counter = await this.httpBackend.createRequest<string | undefined>({
+      url: this.createURL(
+        `/chains/${this.chain}/blocks/${block}/context/contracts/${address}/counter`
+      ),
+      method: 'GET',
+    });
+    return counter ?? '0';
+  }
+
+  /**
    * @param address contract address from which we want to retrieve the manager
    * @param options contains generic configuration for rpc calls to specified block (default to head)
    * Access the manager of an implicit contract
@@ -727,6 +754,32 @@ export class RpcClient implements RpcClientInterface {
     });
 
     return response;
+  }
+
+  /**
+   * @param options contains generic configuration for rpc calls to specified block (default to head)
+   * The shell header of the block (omits protocol-specific payload, proof-of-work nonce, and signature).
+   * @see https://tezos.gitlab.io/active/rpc.html#get-block-id-header-shell
+   */
+  async getBlockHeaderShell({
+    block,
+  }: RPCOptions = defaultRPCOptions): Promise<BlockHeaderShellResponse> {
+    return this.httpBackend.createRequest<BlockHeaderShellResponse>({
+      url: this.createURL(`/chains/${this.chain}/blocks/${block}/header/shell`),
+      method: 'GET',
+    });
+  }
+
+  /**
+   * @param options contains generic configuration for rpc calls to specified block (default to head)
+   * List of operation hashes included in the block, grouped by validation pass.
+   * @see https://tezos.gitlab.io/active/rpc.html#get-block-id-operation-hashes
+   */
+  async getOperationHashes({ block }: RPCOptions = defaultRPCOptions): Promise<string[][]> {
+    return this.httpBackend.createRequest<string[][]>({
+      url: this.createURL(`/chains/${this.chain}/blocks/${block}/operation_hashes`),
+      method: 'GET',
+    });
   }
 
   /**
@@ -1010,6 +1063,29 @@ export class RpcClient implements RpcClientInterface {
   }
 
   /**
+   * @param code Code to run, with the same parameters as `runCode`
+   * @param options contains generic configuration for rpc calls to specified block (default to head)
+   * Run a Michelson script in the current context and return its trace: the starting stack, then
+   * the stack after each instruction. A failing script rejects with an `HttpResponseError`.
+   * @see https://octez.tezos.com/docs/active/rpc.html#post-block-id-helpers-scripts-trace-code
+   * @example
+   * const result = await rpc.traceCode({ script, storage, input, amount: '0', chain_id });
+   * // result.trace[0].stack is [Pair input storage]; later entries follow each instruction
+   */
+  async traceCode(
+    code: RPCRunCodeParam,
+    { block }: RPCOptions = defaultRPCOptions
+  ): Promise<TraceCodeResult> {
+    return this.httpBackend.createRequest<TraceCodeResult>(
+      {
+        url: this.createURL(`/chains/${this.chain}/blocks/${block}/helpers/scripts/trace_code`),
+        method: 'POST',
+      },
+      code
+    );
+  }
+
+  /**
    * @param viewScriptParams Parameters of the script view to run
    * @param options contains generic configuration for rpc calls to specified block (default to head)
    * Simulate a call to a michelson view
@@ -1136,37 +1212,52 @@ export class RpcClient implements RpcClientInterface {
     return response;
   }
 
+  get supportsSaplingDiffOffsets(): boolean {
+    return (
+      this.getSaplingDiffById === RpcClient.prototype.getSaplingDiffById &&
+      this.getSaplingDiffByContract === RpcClient.prototype.getSaplingDiffByContract
+    );
+  }
+
   /**
    * @param id Sapling state ID
    * @param options contains generic configuration for rpc calls to specified block (default to head)
-   * Returns the root and a diff of a state starting from an optional offset which is zero by default
+   * @param offsets optional number of commitments and nullifiers to skip (default 0, the whole state)
+   * Returns the root and a diff of a state starting from the given offsets
    * @see https://tezos.gitlab.io/active/rpc.html#get-block-id-context-sapling-sapling-state-id-get-diff
+   * @example getSaplingDiffById('5', { block: 'head' }, { offsetCommitment: 24, offsetNullifier: 11 })
    */
   async getSaplingDiffById(
     id: string,
-    { block }: { block: string } = defaultRPCOptions
+    { block }: { block: string } = defaultRPCOptions,
+    offsets: SaplingDiffOffsets = {}
   ): Promise<SaplingDiffResponse> {
     return this.httpBackend.createRequest<SaplingDiffResponse>({
       url: this.createURL(`/chains/${this.chain}/blocks/${block}/context/sapling/${id}/get_diff`),
       method: 'GET',
+      query: normalizeSaplingDiffOffsets(offsets),
     });
   }
 
   /**
    * @param contract address of the contract we want to get the sapling diff
    * @param options contains generic configuration for rpc calls to specified block (default to head)
-   * Returns the root and a diff of a state starting from an optional offset which is zero by default
+   * @param offsets optional number of commitments and nullifiers to skip (default 0, the whole state)
+   * Returns the root and a diff of a state starting from the given offsets
    * @see https://tezos.gitlab.io/active/rpc.html#get-block-id-context-contracts-contract-id-single-sapling-get-diff
+   * @example getSaplingDiffByContract('KT1...', { block: 'head' }, { offsetCommitment: 24, offsetNullifier: 11 })
    */
   async getSaplingDiffByContract(
     contract: string,
-    { block }: { block: string } = defaultRPCOptions
+    { block }: { block: string } = defaultRPCOptions,
+    offsets: SaplingDiffOffsets = {}
   ): Promise<SaplingDiffResponse> {
     return this.httpBackend.createRequest<SaplingDiffResponse>({
       url: this.createURL(
         `/chains/${this.chain}/blocks/${block}/context/contracts/${contract}/single_sapling_get_diff`
       ),
       method: 'GET',
+      query: normalizeSaplingDiffOffsets(offsets),
     });
   }
 

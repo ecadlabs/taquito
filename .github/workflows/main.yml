@@ -7,6 +7,39 @@ on:
   push:
     branches:
       - main
+  workflow_dispatch:
+    inputs:
+      target_job:
+        description: 'Job to run (all, build-lint-docs-unit, http-utils-test, browser-package-smoke, tz5-local-octez, integration-tests-shadownet, integration-tests-sapling)'
+        type: choice
+        default: all
+        options:
+          - all
+          - build-lint-docs-unit
+          - http-utils-test
+          - browser-package-smoke
+          - tz5-local-octez
+          - integration-tests-shadownet
+          - integration-tests-sapling
+      node_version:
+        description: 'Node version for build-lint-docs-unit (all, lts/Jod, 24, 26)'
+        type: choice
+        default: all
+        options:
+          - all
+          - lts/Jod
+          - '24'
+          - '26'
+      shard:
+        description: 'Shard for integration-tests-shadownet (all, 1, 2, 3, 4)'
+        type: choice
+        default: all
+        options:
+          - all
+          - '1'
+          - '2'
+          - '3'
+          - '4'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}-${{ github.ref != 'refs/heads/main' || github.run_number }}
@@ -21,6 +54,15 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       run_expensive: ${{ steps.filter.outputs.run_expensive }}
+      run_tz5: ${{ steps.filter.outputs.run_tz5 }}
+      run_testnet: ${{ steps.filter.outputs.run_testnet }}
+      run_sapling: ${{ steps.filter.outputs.run_sapling }}
+      run_http_utils: ${{ steps.filter.outputs.run_http_utils }}
+      run_browser_smoke: ${{ steps.filter.outputs.run_browser_smoke }}
+      run_build_lint_unit: ${{ steps.filter.outputs.run_build_lint_unit }}
+      node_matrix: ${{ steps.filter.outputs.node_matrix }}
+      integration_shards: ${{ steps.filter.outputs.integration_shards }}
+      reason: ${{ steps.filter.outputs.reason }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -30,9 +72,14 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: echo "run_expensive=$(node scripts/should-run-expensive-integration.js)" >> "$GITHUB_OUTPUT"
+          TARGET_JOB: ${{ inputs.target_job }}
+          TARGET_NODE: ${{ inputs.node_version }}
+          TARGET_SHARD: ${{ inputs.shard }}
+        run: node scripts/ci-route.js
 
   http-utils-test:
+    needs: integration-tests-change-filter
+    if: ${{ needs.integration-tests-change-filter.outputs.run_http_utils == 'true' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -47,29 +94,62 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: npm
-      - run: npx -y npm@11 ci
-      - run: npx nx build @taquito/http-utils
-      - run: npx nx test @taquito/http-utils -- --coverage
+      - name: Install dependencies
+        run: |
+          if [ "${{ matrix.node }}" = "22" ]; then
+            node scripts/ci-telemetry.js run --file ci-telemetry/http-utils-${{ matrix.node }}.jsonl --job "http-utils-test (${{ matrix.node }})" --stage "install" -- npx -y npm@11 ci
+          else
+            node scripts/ci-telemetry.js run --file ci-telemetry/http-utils-${{ matrix.node }}.jsonl --job "http-utils-test (${{ matrix.node }})" --stage "install" -- npm ci
+          fi
+      - run: node scripts/ci-telemetry.js run --file ci-telemetry/http-utils-${{ matrix.node }}.jsonl --job "http-utils-test (${{ matrix.node }})" --stage "build:http-utils" -- npx nx build @taquito/http-utils
+      - run: node scripts/ci-telemetry.js run --file ci-telemetry/http-utils-${{ matrix.node }}.jsonl --job "http-utils-test (${{ matrix.node }})" --stage "test:http-utils" -- npx nx test @taquito/http-utils -- --coverage
+      - name: Upload stage telemetry
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ci-telemetry-http-utils-${{ matrix.node }}
+          path: ci-telemetry/http-utils-${{ matrix.node }}.jsonl
+          if-no-files-found: ignore
+          retention-days: 14
 
   browser-package-smoke:
+    needs: integration-tests-change-filter
+    if: ${{ needs.integration-tests-change-filter.outputs.run_browser_smoke == 'true' }}
     runs-on: ubuntu-latest
+    # Browsers and system libraries ship in the Playwright image, eliminating
+    # apt mirror latency and browser downloads on every CI run.
+    # Pinned by digest so a re-pushed tag cannot change the image. When bumping
+    # @playwright/test, update the tag and the digest of its multi-arch index:
+    #   curl -sI -H 'Accept: application/vnd.oci.image.index.v1+json' \
+    #     https://mcr.microsoft.com/v2/playwright/manifests/v<version>-noble | grep -i docker-content-digest
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+      options: --user 1001 --ipc=host
+    env:
+      PLAYWRIGHT_CHROMIUM_CHANNEL: ''
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
           cache: npm
-      - run: npx -y npm@11 ci
-      - run: google-chrome --version
-      - run: npx playwright install --with-deps firefox webkit
-      - run: npm run test:browser:packages
-      - run: node scripts/test-synthetic-hash-consumers.mjs
-      - run: npm run typecheck:tezosx
-      - run: npx playwright test --config browser-tests/playwright.config.ts browser-tests/tests/http-backend.spec.ts --project=firefox --project=webkit
+      - run: node scripts/ci-telemetry.js run --file ci-telemetry/browser-smoke.jsonl --job "browser-package-smoke" --stage "install" -- npm ci
+      - run: node scripts/ci-telemetry.js run --file ci-telemetry/browser-smoke.jsonl --job "browser-package-smoke" --stage "test:browser:packages" -- npm run test:browser:packages
+      - run: node scripts/ci-telemetry.js run --file ci-telemetry/browser-smoke.jsonl --job "browser-package-smoke" --stage "synthetic-hash-consumers" -- node scripts/test-synthetic-hash-consumers.mjs
+      - run: node scripts/ci-telemetry.js run --file ci-telemetry/browser-smoke.jsonl --job "browser-package-smoke" --stage "typecheck:tezosx" -- npm run typecheck:tezosx
+      - run: node scripts/ci-telemetry.js run --file ci-telemetry/browser-smoke.jsonl --job "browser-package-smoke" --stage "playwright:firefox+webkit" -- npx playwright test --config browser-tests/playwright.config.ts browser-tests/tests/http-backend.spec.ts --project=firefox --project=webkit
+      - name: Upload stage telemetry
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ci-telemetry-browser-smoke
+          path: ci-telemetry/browser-smoke.jsonl
+          if-no-files-found: ignore
+          retention-days: 14
 
   tz5-local-octez:
     needs: integration-tests-change-filter
-    if: ${{ needs.integration-tests-change-filter.outputs.run_expensive == 'true' }}
+    if: ${{ needs.integration-tests-change-filter.outputs.run_tz5 == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -78,15 +158,23 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-      - run: npx -y npm@11 ci
+      - run: node scripts/ci-telemetry.js run --file ci-telemetry/tz5.jsonl --job "tz5-local-octez" --stage "install" -- npm ci
       # Keep this digest in sync with integration-tests/tz5/sandbox.ts.
       - name: Cache pinned Octez 25.2 image
-        run: docker pull tezos/tezos@sha256:409124c53d848413eb83a5d1b19164fec5afe56117073534b657042d04173d07
-      - run: npm run test:tz5:local
+        run: node scripts/ci-telemetry.js run --file ci-telemetry/tz5.jsonl --job "tz5-local-octez" --stage "docker-pull:octez" -- docker pull tezos/tezos@sha256:409124c53d848413eb83a5d1b19164fec5afe56117073534b657042d04173d07
+      - run: node scripts/ci-telemetry.js run --file ci-telemetry/tz5.jsonl --job "tz5-local-octez" --stage "test:tz5:local" -- npm run test:tz5:local
+      - name: Upload stage telemetry
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ci-telemetry-tz5
+          path: ci-telemetry/tz5.jsonl
+          if-no-files-found: ignore
+          retention-days: 14
 
   integration-tests-keygen-preflight:
     needs: integration-tests-change-filter
-    if: ${{ needs.integration-tests-change-filter.outputs.run_expensive == 'true' }}
+    if: ${{ needs.integration-tests-change-filter.outputs.run_testnet == 'true' || needs.integration-tests-change-filter.outputs.run_sapling == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -97,6 +185,8 @@ jobs:
 
   lint-and-test:
     name: build-lint-docs-unit
+    needs: integration-tests-change-filter
+    if: ${{ needs.integration-tests-change-filter.outputs.run_build_lint_unit == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -104,10 +194,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node:
-          - 'lts/Jod'
-          - '24'
-          - '26'
+        node: ${{ fromJson(needs.integration-tests-change-filter.outputs.node_matrix) }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -115,25 +202,54 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: npm
-      - run: npx -y npm@11 ci
-      - run: npm run build
-      - run: npm run typecheck:tests
-      - run: npx playwright install --with-deps chromium
-      - run: npm run test:consumers
+      - name: Install dependencies
+        run: |
+          if [ "${{ matrix.node }}" = "lts/Jod" ]; then
+            node scripts/ci-telemetry.js run --file ci-telemetry/unit-${{ steps.node.outputs.node-version }}.jsonl --job "build-lint-docs-unit (${{ matrix.node }})" --stage "install" -- npx -y npm@11 ci
+          else
+            node scripts/ci-telemetry.js run --file ci-telemetry/unit-${{ steps.node.outputs.node-version }}.jsonl --job "build-lint-docs-unit (${{ matrix.node }})" --stage "install" -- npm ci
+          fi
+      - run: node scripts/ci-telemetry.js run --file ci-telemetry/unit-${{ steps.node.outputs.node-version }}.jsonl --job "build-lint-docs-unit (${{ matrix.node }})" --stage "build" -- npm run build
+      - if: matrix.node == '24'
+        run: node scripts/ci-telemetry.js run --file ci-telemetry/unit-${{ steps.node.outputs.node-version }}.jsonl --job "build-lint-docs-unit (${{ matrix.node }})" --stage "typecheck:tests" -- npm run typecheck:tests
+      - if: matrix.node == '24'
+        run: node scripts/ci-telemetry.js run --file ci-telemetry/unit-${{ steps.node.outputs.node-version }}.jsonl --job "build-lint-docs-unit (${{ matrix.node }})" --stage "typecheck:tooling" -- npm run typecheck:tooling
+      - if: matrix.node == '24'
+        run: node scripts/ci-telemetry.js run --file ci-telemetry/unit-${{ steps.node.outputs.node-version }}.jsonl --job "build-lint-docs-unit (${{ matrix.node }})" --stage "playwright:install-chromium" -- npx playwright install --with-deps chromium
+      - name: Test installed consumers (full on Node 24, Node runtime+types on 22/26)
         env:
           TAQUITO_PACKAGE_REPORT_DIR: ${{ runner.temp }}/package-consumer-report
+        run: |
+          if [ "${{ matrix.node }}" = "24" ]; then
+            node scripts/ci-telemetry.js run --file ci-telemetry/unit-${{ steps.node.outputs.node-version }}.jsonl --job "build-lint-docs-unit (${{ matrix.node }})" --stage "test:consumers" -- npm run test:consumers
+          else
+            node scripts/ci-telemetry.js run --file ci-telemetry/unit-${{ steps.node.outputs.node-version }}.jsonl --job "build-lint-docs-unit (${{ matrix.node }})" --stage "test:consumers (no-browser)" -- node scripts/test-installed-consumers.mjs --skip-browser
+          fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: package-consumer-provenance-node-${{ steps.node.outputs.node-version }}
           path: ${{ runner.temp }}/package-consumer-report
           if-no-files-found: ignore
-      - run: npm run test:scripts
-      - run: npm run test:dist:esm-imports
-      - run: npm run lint
-      - run: npm run build-docs
-      - run: npm run test
+      - if: matrix.node == '24'
+        run: node scripts/ci-telemetry.js run --file ci-telemetry/unit-${{ steps.node.outputs.node-version }}.jsonl --job "build-lint-docs-unit (${{ matrix.node }})" --stage "test:scripts" -- npm run test:scripts
+      - if: matrix.node == '24'
+        run: node scripts/ci-telemetry.js run --file ci-telemetry/unit-${{ steps.node.outputs.node-version }}.jsonl --job "build-lint-docs-unit (${{ matrix.node }})" --stage "test:dist:esm-imports" -- npm run test:dist:esm-imports
+      - if: matrix.node == '24'
+        run: node scripts/ci-telemetry.js run --file ci-telemetry/unit-${{ steps.node.outputs.node-version }}.jsonl --job "build-lint-docs-unit (${{ matrix.node }})" --stage "lint" -- npm run lint
+      - if: matrix.node == '24'
+        run: node scripts/ci-telemetry.js run --file ci-telemetry/unit-${{ steps.node.outputs.node-version }}.jsonl --job "build-lint-docs-unit (${{ matrix.node }})" --stage "lint:tooling" -- npm run lint:tooling
+      - if: matrix.node == '24'
+        run: node scripts/ci-telemetry.js run --file ci-telemetry/unit-${{ steps.node.outputs.node-version }}.jsonl --job "build-lint-docs-unit (${{ matrix.node }})" --stage "build-docs" -- npm run build-docs
+      - name: Run unit tests (coverage on Node 24 only)
+        run: |
+          if [ "${{ matrix.node }}" = "24" ]; then
+            node scripts/ci-telemetry.js run --file ci-telemetry/unit-${{ steps.node.outputs.node-version }}.jsonl --job "build-lint-docs-unit (${{ matrix.node }})" --stage "test (coverage)" -- npm run test
+          else
+            node scripts/ci-telemetry.js run --file ci-telemetry/unit-${{ steps.node.outputs.node-version }}.jsonl --job "build-lint-docs-unit (${{ matrix.node }})" --stage "test" -- npx nx run-many --target=test --exclude=integration-tests,@taquito/website
+          fi
       - name: Codecov
+        if: matrix.node == '24'
         uses: codecov/codecov-action@v6
         with:
           files: packages/**/coverage/coverage-final.json
@@ -141,9 +257,17 @@ jobs:
         env:
           CI: true
           RUN_INTEGRATION: true
+      - name: Upload stage telemetry
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ci-telemetry-unit-${{ steps.node.outputs.node-version }}
+          path: ci-telemetry/unit-${{ steps.node.outputs.node-version }}.jsonl
+          if-no-files-found: ignore
+          retention-days: 14
 
   integration-tests-testnet:
-    if: ${{ needs.integration-tests-change-filter.outputs.run_expensive == 'true' }}
+    if: ${{ needs.integration-tests-change-filter.outputs.run_testnet == 'true' }}
     name: integration-tests-${{ matrix.network.name }}
     needs:
       - integration-tests-change-filter
@@ -155,8 +279,7 @@ jobs:
         network:
           - name: shadownet
             npm_script: test:shadownet:shard
-            keygen_path: shadownet
-        shard: [1, 2, 3, 4]
+        shard: ${{ fromJson(needs.integration-tests-change-filter.outputs.integration_shards) }}
     concurrency:
       group: ${{ matrix.network.name }}-itest-testnet-shard-${{ matrix.shard }}
       cancel-in-progress: false
@@ -169,30 +292,15 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - name: Probe keygen before ${{ matrix.network.name }} tests
-        shell: bash
-        run: |
-          set -euo pipefail
-          keygen_url='http://keygen-direct.ecadinfra.com/v2/${{ matrix.network.keygen_path }}'
-          payload='{"require_unrevealed":false,"key_prefixes":["tz1"],"max_selection_attempts":5,"min_balance_mutez":5000000}'
-          echo "### Keygen probe before ${{ matrix.network.name }} tests" >> "$GITHUB_STEP_SUMMARY"
-          for i in 1 2 3 4 5; do
-            line="$(
-              curl -sS -o /dev/null \
-                -X POST \
-                -H 'Content-Type: application/json' \
-                -H 'Authorization: Bearer taquito-example' \
-                -d "$payload" \
-                -w "probe=${i} code=%{http_code} ip=%{remote_ip} dns=%{time_namelookup} tcp=%{time_connect} tls=%{time_appconnect} ttfb=%{time_starttransfer} total=%{time_total}\\n" \
-                "$keygen_url"
-            )"
-            echo "$line"
-            echo "- $line" >> "$GITHUB_STEP_SUMMARY"
-          done
       - id: run-tests
         shell: bash
         run: |
           set -euo pipefail
+          stagger_seconds=$(( (SHARD_INDEX - 1) * 15 ))
+          if [ "$stagger_seconds" -gt 0 ]; then
+            echo "Staggering shard ${SHARD_INDEX}/${SHARD_TOTAL} startup by ${stagger_seconds}s to reduce public RPC/keygen burst load"
+            sleep "$stagger_seconds"
+          fi
           start_epoch="$(date +%s)"
           start_iso="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
 
@@ -229,29 +337,11 @@ jobs:
           RUN_ATTEMPT: ${{ github.run_attempt }}
           COMMIT_SHA: ${{ github.sha }}
           TAQUITO_ITEST_DIAGNOSTICS: 'true'
+          # Public Shadownet nodes return 503s for minutes at a time. Seven retries with
+          # doubling delays from 1 s wait about two minutes before a read fails.
+          TAQUITO_HTTP_RETRY_COUNT: '7'
+          TAQUITO_HTTP_RETRY_BASE_MS: '1000'
           TAQUITO_DIAG_BALANCE_WARN_MUTEZ: '9000000'
-          TAQUITO_FRESH_KEY_PREFETCH: '4'
-      - name: Probe keygen after ${{ matrix.network.name }} tests
-        if: always()
-        shell: bash
-        run: |
-          set -euo pipefail
-          keygen_url='http://keygen-direct.ecadinfra.com/v2/${{ matrix.network.keygen_path }}'
-          payload='{"require_unrevealed":false,"key_prefixes":["tz1"],"max_selection_attempts":5,"min_balance_mutez":5000000}'
-          echo "### Keygen probe after ${{ matrix.network.name }} tests" >> "$GITHUB_STEP_SUMMARY"
-          for i in 1 2 3 4 5; do
-            line="$(
-              curl -sS -o /dev/null \
-                -X POST \
-                -H 'Content-Type: application/json' \
-                -H 'Authorization: Bearer taquito-example' \
-                -d "$payload" \
-                -w "probe=${i} code=%{http_code} ip=%{remote_ip} dns=%{time_namelookup} tcp=%{time_connect} tls=%{time_appconnect} ttfb=%{time_starttransfer} total=%{time_total}\\n" \
-                "$keygen_url"
-            )"
-            echo "$line"
-            echo "- $line" >> "$GITHUB_STEP_SUMMARY"
-          done
       - name: Upload timing artifact
         if: always()
         uses: actions/upload-artifact@v7
@@ -262,7 +352,7 @@ jobs:
           retention-days: 30
 
   integration-tests-sapling:
-    if: ${{ needs.integration-tests-change-filter.outputs.run_expensive == 'true' }}
+    if: ${{ needs.integration-tests-change-filter.outputs.run_sapling == 'true' }}
     name: integration-tests-shadownet-sapling
     needs:
       - integration-tests-change-filter
@@ -280,26 +370,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - name: Probe keygen before sapling tests
-        shell: bash
-        run: |
-          set -euo pipefail
-          keygen_url='http://keygen-direct.ecadinfra.com/v2/shadownet'
-          payload='{"require_unrevealed":false,"key_prefixes":["tz1"],"max_selection_attempts":5,"min_balance_mutez":5000000}'
-          echo "### Keygen probe before sapling tests" >> "$GITHUB_STEP_SUMMARY"
-          for i in 1 2 3 4 5; do
-            line="$(
-              curl -sS -o /dev/null \
-                -X POST \
-                -H 'Content-Type: application/json' \
-                -H 'Authorization: Bearer taquito-example' \
-                -d "$payload" \
-                -w "probe=${i} code=%{http_code} ip=%{remote_ip} dns=%{time_namelookup} tcp=%{time_connect} tls=%{time_appconnect} ttfb=%{time_starttransfer} total=%{time_total}\\n" \
-                "$keygen_url"
-            )"
-            echo "$line"
-            echo "- $line" >> "$GITHUB_STEP_SUMMARY"
-          done
       - id: run-tests
         shell: bash
         run: |
@@ -333,29 +403,11 @@ jobs:
           RUN_ATTEMPT: ${{ github.run_attempt }}
           COMMIT_SHA: ${{ github.sha }}
           TAQUITO_ITEST_DIAGNOSTICS: 'true'
+          # Public Shadownet nodes return 503s for minutes at a time. Seven retries with
+          # doubling delays from 1 s wait about two minutes before a read fails.
+          TAQUITO_HTTP_RETRY_COUNT: '7'
+          TAQUITO_HTTP_RETRY_BASE_MS: '1000'
           TAQUITO_DIAG_BALANCE_WARN_MUTEZ: '9000000'
-          TAQUITO_FRESH_KEY_PREFETCH: '4'
-      - name: Probe keygen after sapling tests
-        if: always()
-        shell: bash
-        run: |
-          set -euo pipefail
-          keygen_url='http://keygen-direct.ecadinfra.com/v2/shadownet'
-          payload='{"require_unrevealed":false,"key_prefixes":["tz1"],"max_selection_attempts":5,"min_balance_mutez":5000000}'
-          echo "### Keygen probe after sapling tests" >> "$GITHUB_STEP_SUMMARY"
-          for i in 1 2 3 4 5; do
-            line="$(
-              curl -sS -o /dev/null \
-                -X POST \
-                -H 'Content-Type: application/json' \
-                -H 'Authorization: Bearer taquito-example' \
-                -d "$payload" \
-                -w "probe=${i} code=%{http_code} ip=%{remote_ip} dns=%{time_namelookup} tcp=%{time_connect} tls=%{time_appconnect} ttfb=%{time_starttransfer} total=%{time_total}\\n" \
-                "$keygen_url"
-            )"
-            echo "$line"
-            echo "- $line" >> "$GITHUB_STEP_SUMMARY"
-          done
       - name: Upload timing artifact
         if: always()
         uses: actions/upload-artifact@v7
@@ -366,7 +418,7 @@ jobs:
           retention-days: 30
 
   rpc-health-monitor:
-    if: ${{ needs.integration-tests-change-filter.outputs.run_expensive == 'true' }}
+    if: ${{ needs.integration-tests-change-filter.outputs.run_testnet == 'true' || needs.integration-tests-change-filter.outputs.run_sapling == 'true' }}
     name: rpc-health-monitor-${{ matrix.network.name }}
     needs:
       - integration-tests-change-filter
@@ -403,11 +455,30 @@ jobs:
   integration-tests-timing-summary:
     needs:
       - integration-tests-change-filter
+      - http-utils-test
+      - browser-package-smoke
+      - tz5-local-octez
+      - lint-and-test
       - integration-tests-testnet
       - integration-tests-sapling
-    if: ${{ always() && needs.integration-tests-change-filter.outputs.run_expensive == 'true' }}
+    if: always()
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v6
+      - name: Download stage telemetry artifacts
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          pattern: ci-telemetry-*
+          path: ci-telemetry
+          merge-multiple: true
+      - name: Render stage telemetry summary
+        env:
+          ROUTE_REASON: ${{ needs.integration-tests-change-filter.outputs.reason }}
+        run: |
+          echo "Route decision: \`${ROUTE_REASON}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          node scripts/ci-telemetry.js summary --dir ci-telemetry
       - name: Download timing artifacts
         continue-on-error: true
         uses: actions/download-artifact@v8
@@ -420,13 +491,12 @@ jobs:
         run: |
           set -euo pipefail
 
-          echo "## Integration timing summary" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-
           if ! ls ci-metrics/*.json >/dev/null 2>&1; then
-            echo "No timing artifacts found for this run." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
+
+          echo "## Integration timing summary" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
 
           # shellcheck disable=SC2129
           echo "| suite | shard | status | elapsed_seconds | exit_code | started_at | completed_at |" >> "$GITHUB_STEP_SUMMARY"
