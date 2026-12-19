@@ -8,7 +8,7 @@ it.each(fixtures.members)(
     const signer = new InMemorySigner(member.secretKey);
     const expected = {
       prefixSig: member.selfProof,
-      sig: member.selfProofGeneric,
+      sig: member.selfProof,
       rawSignature: Uint8Array.from(Buffer.from(member.selfProofRawHex, 'hex')),
     };
     expect(await signer.provePossession()).toEqual(expected);

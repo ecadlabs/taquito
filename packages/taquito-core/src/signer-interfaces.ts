@@ -31,13 +31,17 @@ export interface Signer {
 
 export interface SignResult {
   bytes: string;
-  sig: string; // Base58 untyped signature ('sig...')
+  // Base58 untyped signature ('sig...'). BLS (tz4) and ML-DSA (tz5) signatures have no
+  // untyped encoding, so for them this equals prefixSig ('BLsig...' or 'mdsig...').
+  sig: string;
   prefixSig: string; // Base58 typed signature
   sbytes: string; // bytes + signature
 }
 
 export interface RawSignResult {
-  sig: string; // Base58 untyped signature ('sig...')
+  // Base58 untyped signature ('sig...'). BLS (tz4) and ML-DSA (tz5) signatures have no
+  // untyped encoding, so for them this equals prefixSig ('BLsig...' or 'mdsig...').
+  sig: string;
   prefixSig: string; // Base58 typed signature
   rawSignature: Uint8Array;
 }
