@@ -1,4 +1,9 @@
-import { ParameterValidationError, RpcError, TaquitoError } from '@taquito/core';
+import {
+  ParameterValidationError,
+  RpcError,
+  TaquitoError,
+  TezosToolkitConfigError,
+} from '@taquito/core';
 import {
   MichelsonV1ExpressionBase,
   OperationContentsAndResult,
@@ -193,5 +198,32 @@ export class InvalidEstimateValueError extends ParameterValidationError {
   constructor(public readonly message: string) {
     super();
     this.name = 'InvalidEstimateValueError';
+  }
+}
+
+/**
+ *  @category Error
+ *  Error that indicates an operation fee above the configured `maxFeeMutez`
+ */
+export class FeeLimitExceededError extends ParameterValidationError {
+  constructor(
+    public readonly fee: string,
+    public readonly maxFeeMutez: number
+  ) {
+    super();
+    this.name = 'FeeLimitExceededError';
+    this.message = `Operation fee ${fee} mutez exceeds maxFeeMutez of ${maxFeeMutez}.`;
+  }
+}
+
+/**
+ *  @category Error
+ *  The configured `maxFeeMutez` must be a nonnegative safe integer.
+ */
+export class InvalidFeeLimitError extends TezosToolkitConfigError {
+  constructor(public readonly maxFeeMutez: unknown) {
+    super();
+    this.name = 'InvalidFeeLimitError';
+    this.message = `Invalid maxFeeMutez ${String(maxFeeMutez)}. Use a nonnegative safe integer.`;
   }
 }

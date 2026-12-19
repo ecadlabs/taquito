@@ -12,19 +12,21 @@ export const DEFAULT_FEE_PARAMS: FeeParams = {
   feePerByteMutez: 1,
 };
 
-const parseRatio = (value: RpcRatio | undefined): number | undefined => {
-  if (!Array.isArray(value) || value.length < 2) {
+const parseNatural = (value: unknown): number | undefined => {
+  const n = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
+  return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : undefined;
+};
+
+const parsePriceMutez = (value: RpcRatio | undefined): number | undefined => {
+  if (!Array.isArray(value) || value.length !== 2) {
     return;
   }
-
-  const numerator = Number(value[0]);
-  const denominator = Number(value[1]);
-
-  if (!Number.isFinite(numerator) || !Number.isFinite(denominator) || denominator === 0) {
+  const numerator = parseNatural(value[0]);
+  const denominator = parseNatural(value[1]);
+  if (numerator === undefined || denominator === undefined || denominator === 0) {
     return;
   }
-
-  return numerator / denominator;
+  return numerator / denominator / 1000;
 };
 
 export const feeParamsFromMempoolFilter = (
@@ -36,23 +38,12 @@ export const feeParamsFromMempoolFilter = (
   // L1 historically behaves like Taquito's long-standing defaults. Tezos X keeps the
   // same fee formula shape, but these mempool values become material and may change
   // over time, so estimation must read them from RPC instead of hardcoding them.
-  const minimalFeeMutez = Number(response?.minimal_fees);
-  const feePerGasNanotez = parseRatio(response?.minimal_nanotez_per_gas_unit);
-  const feePerByteNanotez = parseRatio(response?.minimal_nanotez_per_byte);
-
   return {
-    minimalFeeMutez: Number.isFinite(minimalFeeMutez)
-      ? minimalFeeMutez
-      : DEFAULT_FEE_PARAMS.minimalFeeMutez,
+    minimalFeeMutez: parseNatural(response?.minimal_fees) ?? DEFAULT_FEE_PARAMS.minimalFeeMutez,
     feePerGasMutez:
-      // `mempool/filter` returns nanotez ratios, while `Estimate` works in mutez.
-      typeof feePerGasNanotez === 'number'
-        ? feePerGasNanotez / 1000
-        : DEFAULT_FEE_PARAMS.feePerGasMutez,
+      parsePriceMutez(response?.minimal_nanotez_per_gas_unit) ?? DEFAULT_FEE_PARAMS.feePerGasMutez,
     feePerByteMutez:
-      typeof feePerByteNanotez === 'number'
-        ? feePerByteNanotez / 1000
-        : DEFAULT_FEE_PARAMS.feePerByteMutez,
+      parsePriceMutez(response?.minimal_nanotez_per_byte) ?? DEFAULT_FEE_PARAMS.feePerByteMutez,
   };
 };
 

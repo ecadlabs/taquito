@@ -1,4 +1,4 @@
-import { TezosToolkit, SetProviderOptions, Wallet, RpcPacker } from '../src/taquito';
+import { TezosToolkit, SetProviderOptions, Wallet, MichelCodecPacker } from '../src/taquito';
 import { RpcTzProvider } from '../src/tz/rpc-tz-provider';
 import { RpcContractProvider } from '../src/contract/rpc-contract-provider';
 import { PrepareProvider } from '../src/prepare/prepare-provider';
@@ -121,7 +121,7 @@ describe('TezosToolkit test', () => {
     .filter((x) => x !== 'packer')
     .forEach((key) => {
       it(`setting ${key} provider should not override the packer provider`, () => {
-        expect(toolkit['_context'].packer).toBeInstanceOf(RpcPacker);
+        expect(toolkit['_context'].packer).toBeInstanceOf(MichelCodecPacker);
         toolkit.setProvider({ packer: 'test' as any });
         const instance = toolkit['_context'].packer;
         expect(instance).toEqual('test');
