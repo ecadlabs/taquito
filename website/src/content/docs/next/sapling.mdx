@@ -333,7 +333,7 @@ with the Sapling state used to build the transaction. Amounts and the selected-i
 total accept `BigNumber.Value`, including decimal strings and `BigNumber` instances.
 The builder uses base units directly; it does not convert tez to mutez.
 
-The builder reads the pool again when it builds the Merkle witness for each spend.
+The builder reads the pool again for each transaction it builds, and that read covers the Merkle witnesses of all its spends.
 Reading notes and the root at `head` and then calling the builder can therefore mix two
 states: if a commitment lands in between, the transaction's root no longer matches the
 witness and the pool rejects it. Pin one block instead, and give the viewer, the builder
