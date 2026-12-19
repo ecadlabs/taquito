@@ -160,7 +160,47 @@ Configurations for the confirmation method for both the contract and wallet API:
 - **confirmationPollingTimeoutSecond:** default is 180 seconds. If no operation is found in a block after 180 seconds, a timeout error is thrown.
 - **defaultConfirmationCount:** default is 1. Number of blocks after the operation has been seen in a block.
 
-Configuration for the SubscribeProvider (streamer):
+### Limit the fee per operation
+
+Set `config.maxFeeMutez` to a nonnegative safe integer in mutez. The default has no limit. An invalid limit raises `InvalidFeeLimitError` before signing.
+
+Taquito decodes the unsigned bytes locally before each operation signature, including counter retries. This check applies to the Contract API, batches, `prepare.toPreapply`, and the default wallet provider. It works with any forger whose output the local codec can decode. If decoding fails, Taquito refuses to sign.
+
+Each fee in a batch must stay at or below the limit, including any reveal fee. A higher fee raises `FeeLimitExceededError`. The limit covers estimated and explicit fees. It does not cap the batch total, transfers, or storage burn. Check fees separately when you sign outside Taquito or use an external wallet.
+
+For fee estimates, Taquito uses the default value for any malformed `mempool/filter` field. A price ratio needs a nonnegative numerator and a positive denominator.
+
+```typescript
+import { FeeLimitExceededError } from '@taquito/taquito';
+
+Tezos.setProvider({ config: { maxFeeMutez: 100000 } });
+
+try {
+  const op = await Tezos.contract.transfer({ to: 'tz1...', amount: 1 });
+  await op.confirmation();
+} catch (e) {
+  if (e instanceof FeeLimitExceededError) {
+    console.error(`Fee of ${e.fee} mutez exceeds the limit of ${e.maxFeeMutez} mutez.`);
+  } else {
+    throw e;
+  }
+}
+```
+
+### Cache contract definitions
+
+`Tezos.contract.at()` and `Tezos.wallet.at()` at `head` keep the contract code, entry points and parsed schemas in memory. A later `at()` for the same address on the same RPC client reads only the storage. The cache holds up to 256 contracts per RPC client and drops the least recently used one first. `atExactBlock()`, and `at()` at an earlier block, do not use the cache. Neither does a toolkit with a `ContractsLibrary` extension, because each `at()` call then wraps the read provider in a new object.
+
+Set `config.cacheContractDefinitions` to `false` to turn the cache off. A long-running process can call `Tezos.clearContractCache()` after a protocol migration, which can rewrite contract code.
+
+```typescript
+Tezos.setProvider({ config: { cacheContractDefinitions: false } });
+
+// or keep the cache and empty it when needed
+Tezos.clearContractCache();
+```
+
+### Configure the SubscribeProvider
 - **streamerPollingIntervalMilliseconds:** default is 20000 milliseconds
 - **shouldObservableSubscriptionRetry:** default is false. Indicate if we want to retry on error.
 - **observableSubscriptionRetryFunction:** default is retry(). Indicates what strategy to use on error.

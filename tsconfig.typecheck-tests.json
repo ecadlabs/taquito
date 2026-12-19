@@ -20,9 +20,11 @@
     "packages/taquito/test/contract/fa21.spec.ts",
     "packages/taquito-rpc/test/big-map-values*.spec.ts",
     "packages/taquito-rpc/test/aggregate-proofs*.spec.ts",
+    "test-fixtures/rpc-zk-rollup-constant.types.ts",
     "packages/taquito-signer/test/aggregate-proof*.spec.ts",
     "packages/taquito/test/contract/smart-rollup-whitelist.spec.ts",
     "packages/taquito-timelock/test/protocol-compatibility.spec.ts",
+    "integration-tests/originate-known-contracts.ts",
     "integration-tests/__tests__/contract/big-map-values.spec.ts",
     "integration-tests/__tests__/contract/fa21.spec.ts",
     "integration-tests/__tests__/contract/operations/smart-rollup-originate.spec.ts",
@@ -37,9 +39,7 @@
     "packages/taquito-sapling/test/sapling-tx-builder/output-order.spec.ts",
     "packages/taquito-sapling/test/sapling-tx-builder/shuffle-outputs.spec.ts",
     "packages/taquito-local-forging/test/michelson/codec.spec.ts",
-    "packages/taquito-michel-codec/test/micheline-parser.spec.ts",
-    "packages/taquito-michel-codec/test/michelson-types.spec.ts",
-    "packages/taquito-michel-codec/test/tz4-validation.spec.ts",
+    "packages/taquito-michel-codec/test/**/*.ts",
     "test-fixtures/consumers/sapling-output-order.types.ts"
   ]
 }
