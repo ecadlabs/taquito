@@ -53,6 +53,7 @@ import { BatchGasLimitExceededError, RevealEstimateError } from './errors';
 import { ContractMethodObject, ContractProvider } from '../contract';
 import { Provider } from '../provider';
 import { PrepareProvider } from '../prepare/prepare-provider';
+import { settleInOrder } from '../settle-in-order';
 import { getRevealOperationSize } from '../constants';
 import { PreparedOperation } from '../prepare';
 import {
@@ -107,6 +108,13 @@ export class RPCEstimateProvider extends Provider implements EstimationProvider 
   ) {
     super(context);
     this.prepare = new PrepareProvider(context, identity);
+  }
+
+  private async getProtocolConstantsForEstimate(preparedOperation: PreparedOperation) {
+    return (
+      this.prepare.getProtocolConstantsForPrepared(preparedOperation) ??
+      this.context.readProvider.getProtocolConstants('head')
+    );
   }
 
   private async getKeys(): Promise<{
@@ -374,27 +382,33 @@ export class RPCEstimateProvider extends Provider implements EstimationProvider 
       | 'hard_gas_limit_per_block'
     >
   ) {
-    let feeParams: FeeParams = DEFAULT_FEE_PARAMS;
-    try {
+    // These reads do not depend on each other; start them together.
+    const [feeParams, forgedOperation, chainId] = await settleInOrder([
       // Tezos X / Tezlink nodes expose the current fee acceptance thresholds through
       // `mempool/filter`. On L1 these values are usually close to Taquito's historical
       // defaults, but on Tezos X the byte fee is higher and the gas-price component is
       // dynamic, so hardcoded L1 constants can underprice operations.
-      feeParams = feeParamsFromMempoolFilter(
-        await this.rpc.getMempoolFilter({ include_default: true })
-      );
-    } catch {
-      // Fall back to L1 defaults when the endpoint is missing or unavailable.
-    }
+      (async (): Promise<FeeParams> => {
+        try {
+          return feeParamsFromMempoolFilter(
+            await this.rpc.getMempoolFilter({ include_default: true })
+          );
+        } catch {
+          // Fall back to L1 defaults when the endpoint is missing or unavailable.
+          return DEFAULT_FEE_PARAMS;
+        }
+      })(),
+      this.forge(op),
+      this.context.readProvider.getChainId(),
+    ]);
 
-    const forgedOperation = await this.forge(op);
     const {
       opbytes: initialOpBytes,
       opOb: { branch, contents },
     } = forgedOperation;
     const operation: RPCSimulateOperationParam = {
       operation: { branch, contents, signature: STUB_SIGNATURE },
-      chain_id: await this.context.readProvider.getChainId(),
+      chain_id: chainId,
     };
 
     let currentOperation = operation;
@@ -513,7 +527,7 @@ export class RPCEstimateProvider extends Provider implements EstimationProvider 
    */
   async originate(params: OriginateParams) {
     const preparedOperation = await this.prepare.originate(params);
-    const protocolConstants = await this.context.readProvider.getProtocolConstants('head');
+    const protocolConstants = await this.getProtocolConstantsForEstimate(preparedOperation);
 
     const estimateProperties = await this.calculateEstimates(preparedOperation, protocolConstants);
 
@@ -551,7 +565,7 @@ export class RPCEstimateProvider extends Provider implements EstimationProvider 
       gasLimit,
       ...rest,
     });
-    const protocolConstants = await this.context.readProvider.getProtocolConstants('head');
+    const protocolConstants = await this.getProtocolConstantsForEstimate(preparedOperation);
     const estimateProperties = await this.calculateEstimates(preparedOperation, protocolConstants);
 
     if (preparedOperation.opOb.contents[0].kind === 'reveal') {
@@ -592,7 +606,7 @@ export class RPCEstimateProvider extends Provider implements EstimationProvider 
       gasLimit,
       ...rest,
     });
-    const protocolConstants = await this.context.readProvider.getProtocolConstants('head');
+    const protocolConstants = await this.getProtocolConstantsForEstimate(preparedOperation);
     const estimateProperties = await this.calculateEstimates(preparedOperation, protocolConstants);
 
     if (preparedOperation.opOb.contents[0].kind === 'reveal') {
@@ -633,7 +647,7 @@ export class RPCEstimateProvider extends Provider implements EstimationProvider 
       gasLimit,
       ...rest,
     });
-    const protocolConstants = await this.context.readProvider.getProtocolConstants('head');
+    const protocolConstants = await this.getProtocolConstantsForEstimate(preparedOperation);
     const estimateProperties = await this.calculateEstimates(preparedOperation, protocolConstants);
 
     if (preparedOperation.opOb.contents[0].kind === 'reveal') {
@@ -675,7 +689,7 @@ export class RPCEstimateProvider extends Provider implements EstimationProvider 
       gasLimit,
       ...rest,
     });
-    const protocolConstants = await this.context.readProvider.getProtocolConstants('head');
+    const protocolConstants = await this.getProtocolConstantsForEstimate(preparedOperation);
     const estimateProperties = await this.calculateEstimates(preparedOperation, protocolConstants);
 
     if (preparedOperation.opOb.contents[0].kind === 'reveal') {
@@ -703,13 +717,13 @@ export class RPCEstimateProvider extends Provider implements EstimationProvider 
     if (rest.source && sourceValidation !== ValidationResult.VALID) {
       throw new InvalidAddressError(rest.source, sourceValidation);
     }
-    const protocolConstants = await this.context.readProvider.getProtocolConstants('head');
     const preparedOperation = await this.prepare.transferTicket({
       fee,
       storageLimit,
       gasLimit,
       ...rest,
     });
+    const protocolConstants = await this.getProtocolConstantsForEstimate(preparedOperation);
 
     const estimateProperties = await this.calculateEstimates(preparedOperation, protocolConstants);
 
@@ -743,7 +757,7 @@ export class RPCEstimateProvider extends Provider implements EstimationProvider 
       gasLimit,
       ...rest,
     });
-    const protocolConstants = await this.context.readProvider.getProtocolConstants('head');
+    const protocolConstants = await this.getProtocolConstantsForEstimate(preparedOperation);
 
     const estimateProperties = await this.calculateEstimates(preparedOperation, protocolConstants);
 
@@ -762,8 +776,8 @@ export class RPCEstimateProvider extends Provider implements EstimationProvider 
    * @returns An array of Estimate objects. If a reveal operation is needed, the first element of the array is the Estimate for the reveal operation.
    */
   async batch(params: ParamsWithKind[]) {
-    const protocolConstants = await this.context.readProvider.getProtocolConstants('head');
     const preparedOperations = await this.prepare.batch(params);
+    const protocolConstants = await this.getProtocolConstantsForEstimate(preparedOperations);
 
     const estimateProperties = await this.calculateEstimates(preparedOperations, protocolConstants);
 
@@ -790,13 +804,12 @@ export class RPCEstimateProvider extends Provider implements EstimationProvider 
     source?: string
   ) {
     const pkh = (await this.getKeys()).publicKeyHash;
-    const protocolConstants = await this.context.readProvider.getProtocolConstants('head');
-
     const checkSource = source || pkh;
     const preparedOperation = await this.prepare.registerDelegate(
       { fee, storageLimit, gasLimit, ...rest },
       checkSource
     );
+    const protocolConstants = await this.getProtocolConstantsForEstimate(preparedOperation);
 
     const estimateProperties = await this.calculateEstimates(preparedOperation, protocolConstants);
 
@@ -869,7 +882,7 @@ export class RPCEstimateProvider extends Provider implements EstimationProvider 
       gasLimit,
       ...rest,
     });
-    const protocolConstants = await this.context.readProvider.getProtocolConstants('head');
+    const protocolConstants = await this.getProtocolConstantsForEstimate(preparedOperation);
 
     const estimateProperties = await this.calculateEstimates(preparedOperation, protocolConstants);
 
@@ -893,13 +906,13 @@ export class RPCEstimateProvider extends Provider implements EstimationProvider 
     if (rest.amount <= 0) {
       throw new InvalidAmountError(rest.amount.toString());
     }
-    const protocolConstants = await this.context.readProvider.getProtocolConstants('head');
     const preparedOperation = await this.prepare.increasePaidStorage({
       fee,
       storageLimit,
       gasLimit,
       ...rest,
     });
+    const protocolConstants = await this.getProtocolConstantsForEstimate(preparedOperation);
 
     const estimateProperties = await this.calculateEstimates(preparedOperation, protocolConstants);
 
@@ -930,8 +943,8 @@ export class RPCEstimateProvider extends Provider implements EstimationProvider 
         );
       }
     }
-    const protocolConstants = await this.context.readProvider.getProtocolConstants('head');
     const preparedOperation = await this.prepare.updateConsensusKey(params);
+    const protocolConstants = await this.getProtocolConstantsForEstimate(preparedOperation);
 
     const estimateProperties = await this.calculateEstimates(preparedOperation, protocolConstants);
     if (preparedOperation.opOb.contents[0].kind === 'reveal') {
@@ -956,8 +969,8 @@ export class RPCEstimateProvider extends Provider implements EstimationProvider 
     if (!params.proof) {
       throw new InvalidProofError('Proof is required to set a bls account as companion key ');
     }
-    const protocolConstants = await this.context.readProvider.getProtocolConstants('head');
     const preparedOperation = await this.prepare.updateCompanionKey(params);
+    const protocolConstants = await this.getProtocolConstantsForEstimate(preparedOperation);
 
     const estimateProperties = await this.calculateEstimates(preparedOperation, protocolConstants);
     if (preparedOperation.opOb.contents[0].kind === 'reveal') {
@@ -977,8 +990,8 @@ export class RPCEstimateProvider extends Provider implements EstimationProvider 
    * @param params SmartRollupAddMessages operation parameter
    */
   async smartRollupAddMessages(params: SmartRollupAddMessagesParams) {
-    const protocolConstants = await this.context.readProvider.getProtocolConstants('head');
     const preparedOperation = await this.prepare.smartRollupAddMessages(params);
+    const protocolConstants = await this.getProtocolConstantsForEstimate(preparedOperation);
 
     const estimateProperties = await this.calculateEstimates(preparedOperation, protocolConstants);
 
@@ -998,8 +1011,8 @@ export class RPCEstimateProvider extends Provider implements EstimationProvider 
    * @param params SmartRollupOriginate operation parameter
    */
   async smartRollupOriginate(params: SmartRollupOriginateParams) {
-    const protocolConstants = await this.context.readProvider.getProtocolConstants('head');
     const preparedOperation = await this.prepare.smartRollupOriginate(params);
+    const protocolConstants = await this.getProtocolConstantsForEstimate(preparedOperation);
 
     const estimateProperties = await this.calculateEstimates(preparedOperation, protocolConstants);
     if (preparedOperation.opOb.contents[0].kind === 'reveal') {
@@ -1019,8 +1032,8 @@ export class RPCEstimateProvider extends Provider implements EstimationProvider 
    * @param params SmartRollupExecuteOutboxMessage operation parameter
    */
   async smartRollupExecuteOutboxMessage(params: SmartRollupExecuteOutboxMessageParams) {
-    const protocolConstants = await this.context.readProvider.getProtocolConstants('head');
     const preparedOperation = await this.prepare.smartRollupExecuteOutboxMessage(params);
+    const protocolConstants = await this.getProtocolConstantsForEstimate(preparedOperation);
 
     const estimateProperties = await this.calculateEstimates(preparedOperation, protocolConstants);
     if (preparedOperation.opOb.contents[0].kind === 'reveal') {
@@ -1039,8 +1052,8 @@ export class RPCEstimateProvider extends Provider implements EstimationProvider 
    * @param contractMethod ContractMethodObject for the contract call
    */
   async contractCall(contractMethod: ContractMethodObject<ContractProvider>) {
-    const protocolConstants = await this.context.readProvider.getProtocolConstants('head');
     const preparedOperation = await this.prepare.contractCall(contractMethod);
+    const protocolConstants = await this.getProtocolConstantsForEstimate(preparedOperation);
 
     const estimateProperties = await this.calculateEstimates(preparedOperation, protocolConstants);
 

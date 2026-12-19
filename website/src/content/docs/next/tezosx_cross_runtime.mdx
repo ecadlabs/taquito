@@ -167,6 +167,10 @@ const estimate = await Tezos.estimate.transfer(transfer);
 Configure `Tezos` with the target Michelson RPC and a signer for the Michelson sender before
 estimating. The EVM account address can be lowercase or EIP-55 checksummed. For an EOA whose
 native status is unknown to the gateway, supply the matching raw or uncompressed secp256k1
-public key in hex. You can omit the key when the gateway can establish that the account is native
+public key in hex. `buildTezosAliasMaterialization` checks that the key matches the EVM address.
+It writes the uncompressed key into the transfer parameters as lowercase hex with a `0x04` prefix.
+Equivalent inputs produce the same transfer parameters.
+
+You can omit the key when the gateway can establish that the account is native
 from chain state. The transfer parameters work with `Tezos.contract.transfer` and
 `Tezos.wallet.transfer`.

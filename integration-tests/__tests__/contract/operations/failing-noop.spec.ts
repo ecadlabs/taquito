@@ -1,7 +1,10 @@
 import { CONFIGS } from "../../../config";
 import { OpKind, TezosToolkit } from "@taquito/taquito";
 import { InMemorySigner } from "@taquito/signer";
+import { LocalForger } from "@taquito/local-forging";
 import { verifySignature } from "@taquito/utils";
+
+const MAINNET_GENESIS = 'BLockGenesisGenesisGenesisGenesisGenesisf79b5d1CoW2';
 
 CONFIGS().forEach(({ rpc, lib }) => {
   let signerAlice = new InMemorySigner('edsk3QoqBuvdamxouPhin7swCvkQNgq4jP5KZPbwWNnwdZpSpJiEbq')
@@ -39,7 +42,11 @@ CONFIGS().forEach(({ rpc, lib }) => {
     let Mainnet: TezosToolkit;
 
     beforeAll(async () => {
-      Mainnet = new TezosToolkit('https://rpc.tzkt.io/mainnet'); // public archive node to fetch genesis block
+      // Mainnet's genesis hash never changes, and a local forger needs no protocol lookup,
+      // so this test sends no request to a mainnet node.
+      Mainnet = new TezosToolkit('https://mainnet.invalid');
+      vi.spyOn(Mainnet.rpc, 'getBlockHash').mockResolvedValue(MAINNET_GENESIS);
+      Mainnet.setForgerProvider(new LocalForger());
       Mainnet.setSignerProvider(signerAlice); // alice's secret key
     });
 
@@ -52,13 +59,14 @@ CONFIGS().forEach(({ rpc, lib }) => {
         bytes: '8fcf233671b6a04fcf679d2a381c2544ea6c1ea29ba6157776ed8424c7ccd00b110000000b48656c6c6f20576f726c64',
         signature: 'edsigtYFkwJo6uVY5J1KnjnMFsj3Y1MKD9vqmtX2sF2u6yyg6fLJWn6Cy1CcbwJAkmEq5Zxvh49uYkMtHHGbeBm8LqBJg2uYjqG',
         signedContent: {
-          branch: 'BLockGenesisGenesisGenesisGenesisGenesisf79b5d1CoW2',
+          branch: MAINNET_GENESIS,
           contents: [{
             kind: OpKind.FAILING_NOOP,
             arbitrary: '48656C6C6F20576F726C64'
           }]
         }
       });
+      expect(Mainnet.rpc.getBlockHash).toHaveBeenCalledWith({ block: '0' });
     });
   });
 })
