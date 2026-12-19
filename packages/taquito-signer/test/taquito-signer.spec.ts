@@ -2,6 +2,7 @@ import { InvalidCurveError, InvalidMnemonicError, ToBeImplemented } from '../src
 import { InMemorySigner } from '../src/taquito-signer';
 import { InvalidDerivationPathError, InvalidKeyError, InvalidPassphraseError } from '@taquito/core';
 import { runInNewContext } from 'node:vm';
+import { b58Encode, PrefixV2, verifySignature } from '@taquito/utils';
 
 const serialize = (value: unknown): string => {
   try {
@@ -153,6 +154,16 @@ describe('inmemory-signer', () => {
     expect((await signer.sign('1234', new Uint8Array([3]))).sig).toEqual(
       'sigeeho3jK4MZKsyqcTc9mjhtz9w6enG3AFniufgUXCuXFW7VjShxLoNmxqkQSRYUwP1LHRMere5LrvxcqLgU9KmDGN356Yz'
     );
+  });
+
+  it('Tz1 64 bytes whose public half is not the seed public key', () => {
+    // Seed of 32 bytes 0x07 followed by 32 bytes 0x09. publicKey() used to report the 0x09
+    // bytes while sign() used the seed, so the reported account could not verify signatures.
+    const mismatched = b58Encode(
+      Uint8Array.from([...new Array(32).fill(0x07), ...new Array(32).fill(0x09)]),
+      PrefixV2.Ed25519SecretKey
+    );
+    expect(() => new InMemorySigner(mismatched)).toThrow(InvalidKeyError);
   });
 
   it('Tz1 32 bytes', async () => {
@@ -326,6 +337,18 @@ describe('inmemory-signer', () => {
     expect((await signer.provePossession())?.prefixSig).toEqual(
       'BLsigAp94rBWCJU7yM7X5F4zSw15AKkW1JZ5dwkqa2Xjdo1y4jhcQKVf6Sh7GFV261MUEx3WbfStUkP83tmKRpAucD4NEo1bLCB3s1TM4ByDUYZ1vUV5qsAWFLagvbnHfn61DnouoxmTij'
     );
+  });
+
+  it('Tz4 sig is a decodable BLsig, like prefixSig and the remote signer', async () => {
+    const signer = new InMemorySigner('BLsk2zk6pBGysG9BJn4u3XNtFnJQ1wpUYz6sQMTZQdfxQaiBWkqLyh');
+    const publicKey = await signer.publicKey();
+    const signed = await signer.sign(`03${'11'.repeat(32)}`);
+    // Octez has no generic `sig` encoding for 96-byte BLS signatures.
+    expect(signed.sig).toBe(signed.prefixSig);
+    expect(verifySignature(signed.bytes, publicKey, signed.sig)).toBe(true);
+
+    const proof = await signer.provePossession();
+    expect(proof.sig).toBe(proof.prefixSig);
   });
 
   it('Should instantiate tz1 from mnemonic from in memory signer', async () => {

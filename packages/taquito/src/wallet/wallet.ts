@@ -30,9 +30,12 @@ import {
   InvalidFinalizeUnstakeAmountError,
 } from '@taquito/core';
 import { validateAddress, validateContractAddress, ValidationResult } from '@taquito/utils';
-import { EntrypointsResponse, OperationContentsFailingNoop, ScriptedContracts } from '@taquito/rpc';
+import { OperationContentsFailingNoop } from '@taquito/rpc';
 import { BlockIdentifier } from '../read-provider/interface';
-import { isNotFoundError, retryOnNotFound } from '../contract/not-found-retry';
+import {
+  loadContractDefinitionForAt,
+  loadContractDefinitionForExactBlock,
+} from '../contract/contract-definition-cache';
 
 export interface PKHOption {
   forceRefetch?: boolean;
@@ -685,47 +688,30 @@ export class Wallet {
     if (addressValidation !== ValidationResult.VALID) {
       throw new InvalidContractAddressError(address, addressValidation);
     }
-    const rpc = this.context.withExtensions().rpc;
-    const readProvider = this.context.withExtensions().readProvider;
+    const extendedContext = this.context.withExtensions();
+    const rpc = extendedContext.rpc;
+    const readProvider = extendedContext.readProvider;
+    const useCache = this.context.config.cacheContractDefinitions !== false;
 
-    const loadContractState = async (
-      requestedBlock: BlockIdentifier
-    ): Promise<{ script: ScriptedContracts; entrypoints: EntrypointsResponse }> => {
-      const script = await readProvider.getScript(address, requestedBlock);
-      const entrypoints =
-        requestedBlock === 'head'
-          ? await readProvider.getEntrypoints(address)
-          : await rpc.getEntrypoints(address, { block: String(requestedBlock) });
-
-      return { script, entrypoints };
-    };
-
-    let contractState: { script: ScriptedContracts; entrypoints: EntrypointsResponse };
-
-    try {
-      contractState = await loadContractState(block);
-    } catch (error) {
-      // Newly originated contracts can be visible at the operation's inclusion level in one RPC
-      // call and still lag on another endpoint of the same rolling node. Retry at head so
-      // wallet op.contract() behaves like octez-client, which resolves the originated contract
-      // after confirmation instead of pinning itself to a stale context forever. The head index
-      // can lag briefly as well, so bound a few retries there too.
-      if (block !== 'head' && isNotFoundError(error)) {
-        contractState = await retryOnNotFound(() => loadContractState('head'));
-      } else {
-        throw error;
-      }
-    }
+    const definition = await loadContractDefinitionForAt(
+      address,
+      block,
+      rpc,
+      readProvider,
+      this.context.contractDefinitionCache,
+      useCache
+    );
 
     const abs = new ContractAbstraction(
       address,
-      contractState.script,
+      definition.script,
       this,
       this.context.contract,
-      contractState.entrypoints,
+      definition.entrypoints,
       rpc,
       readProvider,
-      'head'
+      'head',
+      definition.schemas
     );
     return contractAbstractionComposer(abs, this.context);
   }
@@ -741,19 +727,30 @@ export class Wallet {
       throw new InvalidContractAddressError(address, addressValidation);
     }
 
-    const rpc = this.context.withExtensions().rpc;
-    const readProvider = this.context.withExtensions().readProvider;
-    const script = await readProvider.getScript(address, block);
-    const entrypoints = await rpc.getEntrypoints(address, { block: String(block) });
-    const abs = new ContractAbstraction(
+    const extendedContext = this.context.withExtensions();
+    const rpc = extendedContext.rpc;
+    const readProvider = extendedContext.readProvider;
+    const useCache = this.context.config.cacheContractDefinitions !== false;
+
+    const definition = await loadContractDefinitionForExactBlock(
       address,
-      script,
-      this,
-      this.context.contract,
-      entrypoints,
+      block,
       rpc,
       readProvider,
-      block
+      this.context.contractDefinitionCache,
+      useCache
+    );
+
+    const abs = new ContractAbstraction(
+      address,
+      definition.script,
+      this,
+      this.context.contract,
+      definition.entrypoints,
+      rpc,
+      readProvider,
+      block,
+      definition.schemas
     );
 
     return contractAbstractionComposer(abs, this.context);

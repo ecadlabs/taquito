@@ -217,28 +217,20 @@ describe('simulation counter recovery', () => {
     const cache = new RpcClientCache(rpc);
     const context = new Context(cache);
     const provider = new SimulationProvider(context);
-    const getContract = vi.spyOn(rpc, 'getContract').mockResolvedValue({
-      balance: new BigNumber(1000000),
-      counter: '154',
-      script: { code: [], storage: { prim: 'Unit' } },
-    });
+    const getCounter = vi.spyOn(rpc, 'getCounter').mockResolvedValue('154');
     const simulate = vi
       .spyOn(rpc, 'simulateOperation')
       .mockRejectedValueOnce(counterError('155', '155'))
       .mockResolvedValue({ contents: [] });
     try {
       expect(await context.readProvider.getCounter(source, 'head')).toBe('154');
-      getContract.mockResolvedValue({
-        balance: new BigNumber(1000000),
-        counter: '155',
-        script: { code: [], storage: { prim: 'Unit' } },
-      });
+      getCounter.mockResolvedValue('155');
 
       const result = await provider.run(request([transaction('155')]));
 
       expect(counters(result.op)).toEqual(['156']);
-      expect(getContract).toHaveBeenCalledTimes(2);
-      expect(getContract.mock.calls[1]).toEqual([source, { block: 'head' }]);
+      expect(getCounter).toHaveBeenCalledTimes(2);
+      expect(getCounter.mock.calls[1]).toEqual([source, { block: 'head' }]);
       expect(simulate).toHaveBeenCalledTimes(2);
     } finally {
       cache.deleteAllCachedData();

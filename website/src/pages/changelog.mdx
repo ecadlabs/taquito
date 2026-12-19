@@ -15,6 +15,34 @@ layout: ../layouts/MarkdownLayout.astro
 - `OperationContentsSmartRollupCement` no longer includes `commitment`. Remove that field when you construct a cement operation.
 - `SmartRollupRefutationMoveStepDissection.tick` now has type `string`. Use decimal strings such as `"0"` and `"22000000000"` in refutations. The wallet request checks follow both RPC changes.
 
+### `@taquito/tezosx` EVM public keys in alias materialization
+
+- `buildTezosAliasMaterialization` now sends an EVM public key as lowercase hex with a `0x04` prefix, whichever accepted form the caller passes. It previously sent the caller's string unchanged, so the same key gave different transfer parameters depending on its prefixes and letter case. The Horus kernel accepts all of these forms, so requests built with earlier versions still work.
+
+### Faster hex conversion
+
+- `hex2buf`, `buf2hex`, `Uint8ArrayConsumer.fromHexString`, and the michel-codec pack and unpack paths now convert hex with lookup tables instead of per-byte `parseInt` and `toString(16)`. Accepted inputs, outputs, and error messages are unchanged.
+
+### `@taquito/michel-codec` packing of large values
+
+- `packData` and `packDataBytes` now write length prefixes in place instead of packing each nested sequence into a temporary buffer and copying it into its parent. A `bytes` literal of 130,000 bytes or more no longer throws `RangeError`, and deeply nested values pack up to five times faster. Packed bytes are unchanged. A length that does not fit in 32 bits now throws `RangeError` instead of wrapping.
+
+### Fee estimates and signing limits
+
+- Fee estimates use the default for each invalid `mempool/filter` field. Ratio numerators must be nonnegative and denominators must be positive.
+- Set `config.maxFeeMutez` to a nonnegative safe integer to cap each operation fee. Taquito decodes unsigned bytes locally before each signature, including counter retries. It refuses to sign undecodable bytes and throws `FeeLimitExceededError` for fees above the limit. The limit excludes storage burn, detached signatures and external wallets. It is off by default.
+
+### `@taquito/signer` 64-byte `edsk` keys
+
+- `InMemorySigner` now throws `InvalidKeyError` for a 64-byte `edsk` whose second half is not the public key of its first half. Such a key used to report one account from `publicKey()` and sign as another.
+
+### `@taquito/local-forging` integer validation
+
+- Use decimal digit strings for Zarith fields such as `fee`, `counter` and `amount`. Other inputs throw `TypeError`. Michelson `int` literals must match `-?[0-9]+` or the codec throws `UnexpectedMichelsonValueError`.
+- Fixed-width encoders reject fractions, incomplete decimal strings and out-of-range values with `TypeError`. The codec treats `slot` as unsigned 16-bit and DAL `slot_index` as unsigned 8-bit. Voting periods accept signed 32-bit integers. Levels and rounds require nonnegative 32-bit signed integers.
+- Decoded Zarith values of 10^21 and above are now exact decimals instead of `1e+21`.
+- `@taquito/local-forging` no longer depends on `bignumber.js`.
+
 ### GET rate-limit retries
 
 - HTTP GET requests can retry HTTP 429 responses within the existing shared retry budget. Valid `Retry-After` delays up to 30 seconds are honored, with the existing backoff used for missing or invalid headers. External aborts cancel rate-limit, gateway-status and transport retry waits.
@@ -33,9 +61,18 @@ layout: ../layouts/MarkdownLayout.astro
 ### Beacon imports and declarations
 
 - Fixed native Node.js imports of `@taquito/beacon-wallet` and `@taquito/beacon-wallet/types`. Browser imports retain their ESM routes. Published Beacon declarations now explicitly include their required Chrome types for strict TypeScript consumers.
+### `@taquito/local-forging` entrypoint names
+
+- Entrypoints named after `Object.prototype` members, such as `toString` or `constructor`, now forge as named entrypoints. They used to produce the JavaScript function source instead of hex.
+- The 31-byte entrypoint limit is now counted in UTF-8 bytes, and also applies to the `transfer_ticket` entrypoint. `OversizedEntryPointError` messages now give the length in bytes.
+
 ### HTTP response-body timeouts
 
 - HTTP request timeouts now remain active while reading successful response bodies. JSON parse errors and other non-abort body errors still propagate unchanged. This fixes an existing issue across supported Node.js versions and browsers.
+
+### Michelson constructor validation
+
+- Typed packing and unpacking reject `Some`, `None`, `Left` and `Right` values with an incorrect number of arguments with `MichelsonTypeError`. Valid nested values retain their encoding.
 
 ### tz5 and ML-DSA-44
 
