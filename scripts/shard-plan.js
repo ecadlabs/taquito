@@ -49,7 +49,7 @@ function planShards(files, timings, count) {
 /**
  * Builds the file-duration report that integration-tests/file-duration-reporter.ts writes.
  * `diagnostic().duration` is the module's run time including beforeAll/afterAll hooks, the
- * same number the default reporter prints after each file.
+ * same number the default reporter prints after each file. It does not include import time.
  *
  * @param {ReadonlyArray<{ moduleId: string, state(): string, diagnostic(): { duration: number } }>} testModules
  */
@@ -65,8 +65,10 @@ function fileDurationReport(testModules) {
 
 // A file line of Vitest's default reporter in a CI job log, for example
 // "<timestamp>  ✓  integration-tests  __tests__/a.spec.ts (14 tests) 233215ms".
-// A skipped file (↓) has no duration.
+// A skipped file (↓) has no duration. GitHub serves job logs with the reporter's colour codes,
+// which ANSI_COLOUR removes before matching.
 const LOG_FILE_LINE = /\s([✓↓×❯])\s+(?:\S+\s+)?(\S+\.spec\.ts) \([^)]*\)(?: (\d+)ms)?\s*$/;
+const ANSI_COLOUR = /\x1b\[[0-9;]*m/g;
 
 /** Returns `{ file, ms }` for every file with a known duration, or `ms: 0` if it was skipped. */
 function readDurations(reportPath) {
@@ -75,10 +77,14 @@ function readDurations(reportPath) {
   try {
     report = JSON.parse(text);
   } catch {
-    return text.split('\n').flatMap((line) => {
-      const match = LOG_FILE_LINE.exec(line);
-      if (!match) return [];
-      const [, symbol, file, ms] = match;
+    const matches = text
+      .split('\n')
+      .map((line) => LOG_FILE_LINE.exec(line.replace(ANSI_COLOUR, '')))
+      .filter(Boolean);
+    if (matches.length === 0) {
+      throw new Error(`${reportPath} has no Vitest file lines, so it gives no timings`);
+    }
+    return matches.flatMap(([, symbol, file, ms]) => {
       if (ms !== undefined) return [{ file, ms: Number(ms) }];
       return symbol === '↓' ? [{ file, ms: 0 }] : [];
     });
@@ -91,7 +97,8 @@ function readDurations(reportPath) {
   if (Array.isArray(report.testResults)) {
     throw new Error(
       `${reportPath} is a Vitest JSON report. It times each file from its first test to its ` +
-        'last, so its times leave out hooks and imports. Use file-durations.json or the job log.'
+        'last, so its times leave out beforeAll and afterAll hooks. Use file-durations.json or ' +
+        'the job log.'
     );
   }
   throw new Error(`${reportPath} is neither a file-duration report nor a Vitest job log`);

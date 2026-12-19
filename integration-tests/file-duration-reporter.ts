@@ -4,7 +4,7 @@ import type { Reporter, TestModule, Vitest } from 'vitest/node';
 import { fileDurationReport } from '../scripts/shard-plan.js';
 
 // Writes each test file's run time, beforeAll/afterAll hooks included, to
-// test-reports/file-durations.json. `node scripts/shard-plan.js update` reads it to refresh
+// test-reports/file-durations.json. Import time is not included. `node scripts/shard-plan.js update` reads it to refresh
 // shard-timings.json. Vitest's JSON report times a file from its first test to its last, so it
 // leaves the hooks out.
 export class FileDurationReporter implements Reporter {

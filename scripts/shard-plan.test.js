@@ -51,13 +51,40 @@ test('shard-plan: reads per-file durations from a CI job log', (t) => {
   });
 });
 
+test('shard-plan: reads job logs with colour codes, as GitHub serves them', (t) => {
+  const log = [
+    '2026-12-18T12:29:28.9972918Z  \x1b[32m✓\x1b[39m \x1b[30m\x1b[43m integration-tests \x1b[49m\x1b[39m' +
+      ' __tests__/contract/a.spec.ts \x1b[2m(\x1b[22m\x1b[2m14 tests\x1b[22m\x1b[2m)\x1b[22m' +
+      '\x1b[33m 233215\x1b[2mms\x1b[22m\x1b[39m',
+    '2026-12-18T12:03:31.0103552Z  \x1b[2m\x1b[90m↓\x1b[39m\x1b[22m \x1b[30m\x1b[43m integration-tests' +
+      ' \x1b[49m\x1b[39m __tests__/contract/security-b.spec.ts \x1b[2m(\x1b[22m\x1b[2m1 test\x1b[22m' +
+      '\x1b[2m | \x1b[22m\x1b[33m1 skipped\x1b[39m\x1b[2m)\x1b[22m',
+    '',
+  ].join('\n');
+  const { file } = tempFile(t, 'job.log', log);
+
+  assert.deepEqual(timingsFromReports([file], '/unused'), {
+    '__tests__/contract/a.spec.ts': 233_215,
+    '__tests__/contract/security-b.spec.ts': 0,
+  });
+});
+
+test('shard-plan: refuses a log without file lines', (t) => {
+  const { file } = tempFile(t, 'job.log', 'Run npm -w integration-tests run test\nError: exit 1\n');
+
+  assert.throws(() => timingsFromReports([file], '/unused'), /no Vitest file lines/);
+});
+
 test('shard-plan: refuses Vitest JSON reports, whose file times leave out hooks', (t) => {
   const report = JSON.stringify({
     testResults: [{ name: '/x/integration-tests/__tests__/a.spec.ts', startTime: 0, endTime: 1 }],
   });
   const { file } = tempFile(t, 'results.json', report);
 
-  assert.throws(() => timingsFromReports([file], '/x/integration-tests'), /leave out hooks/);
+  assert.throws(
+    () => timingsFromReports([file], '/x/integration-tests'),
+    /leave out beforeAll and afterAll hooks/
+  );
 });
 
 test('shard-plan: untimed files count as the median of the timings above 0 ms', () => {
