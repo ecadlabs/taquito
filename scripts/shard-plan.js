@@ -3,8 +3,10 @@
 // long as the others. Vitest's own --shard splits by file count, which left one Shadownet shard
 // at 30 minutes and another at 15.
 //
-// Refresh the timings from a CI run's itest-files-* artifacts (Vitest JSON reports):
-//   node scripts/shard-plan.js update <results.json>... > integration-tests/shard-timings.json
+// Refresh the timings from a CI run's itest-files-* artifacts (file-durations.json), or from the
+// shard job logs of a run that predates them:
+//   node scripts/shard-plan.js update <file-durations.json or job log>... \
+//     > integration-tests/shard-timings.json
 
 const { readFileSync } = require('node:fs');
 const path = require('node:path');
@@ -44,19 +46,64 @@ function planShards(files, timings, count) {
   return shards.map((shard) => shard.files);
 }
 
-const SKIPPED_STATUSES = new Set(['skipped', 'pending', 'todo', 'disabled']);
+/**
+ * Builds the file-duration report that integration-tests/file-duration-reporter.ts writes.
+ * `diagnostic().duration` is the module's run time including beforeAll/afterAll hooks, the
+ * same number the default reporter prints after each file.
+ *
+ * @param {ReadonlyArray<{ moduleId: string, state(): string, diagnostic(): { duration: number } }>} testModules
+ */
+function fileDurationReport(testModules) {
+  return {
+    files: testModules.map((testModule) => ({
+      file: testModule.moduleId,
+      state: testModule.state(),
+      durationMs: Math.round(testModule.diagnostic().duration || 0),
+    })),
+  };
+}
 
-/** True when a file reported tests and every one of them was skipped, so it ran in 0 ms. */
-function allSkipped(result) {
-  const tests = result.assertionResults ?? [];
-  return tests.length > 0 && tests.every((test) => SKIPPED_STATUSES.has(test.status));
+// A file line of Vitest's default reporter in a CI job log, for example
+// "<timestamp>  ✓  integration-tests  __tests__/a.spec.ts (14 tests) 233215ms".
+// A skipped file (↓) has no duration.
+const LOG_FILE_LINE = /\s([✓↓×❯])\s+(?:\S+\s+)?(\S+\.spec\.ts) \([^)]*\)(?: (\d+)ms)?\s*$/;
+
+/** Returns `{ file, ms }` for every file with a known duration, or `ms: 0` if it was skipped. */
+function readDurations(reportPath) {
+  const text = readFileSync(reportPath, 'utf8');
+  let report;
+  try {
+    report = JSON.parse(text);
+  } catch {
+    return text.split('\n').flatMap((line) => {
+      const match = LOG_FILE_LINE.exec(line);
+      if (!match) return [];
+      const [, symbol, file, ms] = match;
+      if (ms !== undefined) return [{ file, ms: Number(ms) }];
+      return symbol === '↓' ? [{ file, ms: 0 }] : [];
+    });
+  }
+  if (Array.isArray(report.files)) {
+    return report.files
+      .filter(({ durationMs, state }) => durationMs > 0 || state === 'skipped')
+      .map(({ file, durationMs }) => ({ file, ms: durationMs }));
+  }
+  if (Array.isArray(report.testResults)) {
+    throw new Error(
+      `${reportPath} is a Vitest JSON report. It times each file from its first test to its ` +
+        'last, so its times leave out hooks and imports. Use file-durations.json or the job log.'
+    );
+  }
+  throw new Error(`${reportPath} is neither a file-duration report nor a Vitest job log`);
 }
 
 /**
  * Returns a report's test file path relative to `root`. Reports from CI hold the runner's
  * absolute paths, so a path outside `root` is cut after the last `/<root name>/` in it.
+ * Job logs already print paths relative to `root`.
  */
 function relativeFile(name, root) {
+  if (!path.isAbsolute(name)) return name.split(path.sep).join('/');
   const file = path.relative(root, name).split(path.sep).join('/');
   if (!file.startsWith('../')) return file;
   const marker = `/${path.basename(root)}/`;
@@ -66,33 +113,25 @@ function relativeFile(name, root) {
 }
 
 /**
- * Reads per-file durations from Vitest JSON reports (one per shard) into a sorted timings map.
- * Files whose tests are all skipped get 0 ms. Other files without a positive duration (for
- * example a file that failed to load) are left out and count as the median when planning.
+ * Reads per-file durations, hooks included, from file-duration reports or CI job logs (one per
+ * shard) into a sorted timings map. Skipped files get 0 ms. Other files without a positive
+ * duration (for example a file that failed to load) are left out and count as the median when
+ * planning.
  */
 function timingsFromReports(reportPaths, root) {
   const timings = {};
   for (const reportPath of reportPaths) {
-    const report = JSON.parse(readFileSync(reportPath, 'utf8'));
-    for (const result of report.testResults ?? []) {
-      if (!result.name) continue;
-      const file = relativeFile(result.name, root);
-      if (result.endTime > result.startTime) {
-        timings[file] = Math.round(result.endTime - result.startTime);
-      } else if (allSkipped(result)) {
-        timings[file] = 0;
-      }
-    }
+    for (const { file, ms } of readDurations(reportPath)) timings[relativeFile(file, root)] = ms;
   }
   return Object.fromEntries(Object.entries(timings).sort(([a], [b]) => (a < b ? -1 : 1)));
 }
 
-module.exports = { planShards, timingsFromReports };
+module.exports = { fileDurationReport, planShards, timingsFromReports };
 
 if (require.main === module) {
   const [command, ...reports] = process.argv.slice(2);
   if (command !== 'update' || reports.length === 0) {
-    console.error('usage: node scripts/shard-plan.js update <vitest json report>...');
+    console.error('usage: node scripts/shard-plan.js update <file-durations.json or job log>...');
     process.exit(2);
   }
   const root = path.join(__dirname, '..', 'integration-tests');

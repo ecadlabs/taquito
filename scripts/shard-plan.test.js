@@ -3,52 +3,61 @@ const assert = require('node:assert/strict');
 const { mkdtempSync, rmSync, writeFileSync } = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { planShards, timingsFromReports } = require('./shard-plan');
+const { fileDurationReport, planShards, timingsFromReports } = require('./shard-plan');
 const timings = require('../integration-tests/shard-timings.json');
 
-test('shard-plan: records 0 ms for files whose tests were all skipped', (t) => {
+function tempFile(t, name, contents) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'shard-plan-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const root = path.join(dir, 'integration-tests');
-  const result = (file, startTime, endTime, statuses) => ({
-    name: path.join(root, '__tests__', file),
-    startTime,
-    endTime,
-    assertionResults: statuses.map((status) => ({ status })),
-  });
-  const report = path.join(dir, 'results.json');
-  writeFileSync(
-    report,
-    JSON.stringify({
-      testResults: [
-        result('ran.spec.ts', 1_000, 4_000, ['passed', 'skipped']),
-        result('skipped.spec.ts', 5_000, 5_000, ['skipped', 'skipped']),
-        result('failed-to-load.spec.ts', 6_000, 6_000, []),
-      ],
-    })
-  );
+  const file = path.join(dir, name);
+  writeFileSync(file, contents);
+  return { dir, file };
+}
 
-  assert.deepEqual(timingsFromReports([report], root), {
-    '__tests__/ran.spec.ts': 3_000,
+test('shard-plan: reports module durations with hooks, written under another checkout path', (t) => {
+  const ci = '/home/runner/work/taquito/taquito/integration-tests/__tests__';
+  const testModule = (name, duration, state) => ({
+    moduleId: `${ci}/${name}`,
+    state: () => state,
+    diagnostic: () => ({ duration }),
+  });
+  const report = fileDurationReport([
+    testModule('ran.spec.ts', 47_812.4, 'passed'),
+    testModule('skipped.spec.ts', 0, 'skipped'),
+    testModule('failed-to-load.spec.ts', 0, 'failed'),
+  ]);
+  const { dir, file } = tempFile(t, 'file-durations.json', JSON.stringify(report));
+
+  assert.deepEqual(timingsFromReports([file], path.join(dir, 'integration-tests')), {
+    '__tests__/ran.spec.ts': 47_812,
     '__tests__/skipped.spec.ts': 0,
   });
 });
 
-test('shard-plan: reads CI reports written under another checkout path', (t) => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'shard-plan-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const report = path.join(dir, 'results.json');
-  const ciFile = '/home/runner/work/taquito/taquito/integration-tests/__tests__/contract/a.spec.ts';
-  writeFileSync(
-    report,
-    JSON.stringify({
-      testResults: [{ name: ciFile, startTime: 0, endTime: 2_000, assertionResults: [] }],
-    })
-  );
+test('shard-plan: reads per-file durations from a CI job log', (t) => {
+  const log = [
+    '2026-12-18T12:29:28.9972918Z  ✓  integration-tests  __tests__/contract/a.spec.ts (14 tests) 233215ms',
+    '2026-12-18T12:29:29.0000000Z        ✓ originates a contract  12000ms',
+    '2026-12-18T12:32:14.3470655Z  ↓  integration-tests  __tests__/contract/security-b.spec.ts (3 tests | 3 skipped)',
+    '2026-12-18T12:33:00.0000000Z  ❯  integration-tests  __tests__/c.spec.ts (2 tests | 1 failed) 5000ms',
+    '',
+  ].join('\n');
+  const { file } = tempFile(t, 'job.log', log);
 
-  assert.deepEqual(timingsFromReports([report], path.join(dir, 'integration-tests')), {
-    '__tests__/contract/a.spec.ts': 2_000,
+  assert.deepEqual(timingsFromReports([file], '/unused'), {
+    '__tests__/c.spec.ts': 5_000,
+    '__tests__/contract/a.spec.ts': 233_215,
+    '__tests__/contract/security-b.spec.ts': 0,
   });
+});
+
+test('shard-plan: refuses Vitest JSON reports, whose file times leave out hooks', (t) => {
+  const report = JSON.stringify({
+    testResults: [{ name: '/x/integration-tests/__tests__/a.spec.ts', startTime: 0, endTime: 1 }],
+  });
+  const { file } = tempFile(t, 'results.json', report);
+
+  assert.throws(() => timingsFromReports([file], '/x/integration-tests'), /leave out hooks/);
 });
 
 test('shard-plan: untimed files count as the median of the timings above 0 ms', () => {

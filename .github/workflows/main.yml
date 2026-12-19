@@ -358,7 +358,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: itest-files-${{ matrix.network.name }}-${{ matrix.shard }}
-          path: integration-tests/test-reports/results.json
+          path: integration-tests/test-reports/file-durations.json
           if-no-files-found: warn
           retention-days: 30
 
