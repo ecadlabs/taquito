@@ -1,11 +1,11 @@
-import { CONFIGS, waitForRpcState } from "../../config";
+import { CONFIGS, createRpcClient, waitForRpcState } from "../../config";
 import { PrefixV2 } from "@taquito/utils";
 import { UnitValue, OpKind, TezosToolkit } from "@taquito/taquito";
 import crypto from 'crypto';
-import { PvmKind, RpcClient } from "@taquito/rpc";
+import { PvmKind } from "@taquito/rpc";
 import { sequentialTestSuite } from '../../sequential-test';
 
-CONFIGS().forEach(({ lib, rpc, setup, createAddress, knownBaker, knownTicketContract }) => {
+CONFIGS().forEach(({ lib, rpc, networkName, setup, createAddress, knownBaker, knownTicketContract }) => {
   const Tezos = lib;
 
   const createFundedTz4 = async () => {
@@ -261,7 +261,7 @@ CONFIGS().forEach(({ lib, rpc, setup, createAddress, knownBaker, knownTicketCont
     });
 
     it('verify that transferTicket fee and gas is sufficient', async () => {
-      const client = new RpcClient(rpc);
+      const client = createRpcClient(rpc, networkName);
       const tz4Pkh = await Tz4.signer.publicKeyHash();
       const ticketContract = await Tezos.contract.at(knownTicketContract);
       const ticket = { ticketer: knownTicketContract, content_type: { prim: 'string' }, content: { string: 'Ticket' } };

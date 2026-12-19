@@ -156,6 +156,8 @@ Refer to the top-level `package.json` for available scripts. Common commands:
 - `npm run build-docs`: Generates TypeDoc API documentation
 - `npm run clean`: Removes `node_modules` directories across the monorepo
 - `npm run typecheck:tests`: Strictly checks selected contract and wallet tests, provider compatibility and configured-network fixtures. CI runs it after the build.
+- `npm run typecheck:tooling`: Checks the shared and package Vitest configurations. CI runs it after the build.
+- `npm run lint:tooling`: Runs ESLint on the shared Vitest configurations and the Playwright configuration, which the workspace lint skips.
 - `npx nx build <package-name>`: Builds a single package (e.g., `npx nx build @taquito/taquito`)
 - `npx nx test <package-name>`: Runs unit tests for a single package (e.g., `npx nx test @taquito/taquito`)
 

@@ -33,9 +33,10 @@ contractsLibrary.addContract({
 
 Tezos.addExtension(contractsLibrary);
 
-// The script en entrypoints are loaded from the contractsLibrary instead of the RPC
+// The script and entrypoints are loaded from the contractsLibrary instead of the RPC
 const contract = await Tezos.contract.at('contractAddress1');
 ```
+
 ### Type-only ABIs
 
 Instead of a full script and entry points, a contract can be registered with its `parameter` and `storage` types, plus optional on-chain views and events. The library derives the entry points from the `parameter` type.

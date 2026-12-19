@@ -55,3 +55,6 @@ Finally, when the Observable reaches the number of confirmations required, the w
 
 >[!NOTE]
 > `currentConfirmation` counts the blocks from the block that includes the operation to the current head, on the head's branch. If a reorg removes the inclusion block and the operation is included again at a later level, the count restarts from the new inclusion block, so an event can carry a lower `currentConfirmation` than the one before it, and `evts` gets longer.
+
+>[!NOTE]
+> Until the requested number of confirmations is reached, Taquito does not check that the head is on the branch of the inclusion block, except while it looks for the operation again after a reorg. So `currentConfirmation` in the events before the last one is provisional: a reorg can drop the blocks it counted. The event with `completed: true` is checked; wait for it before acting on the count.

@@ -41,9 +41,11 @@ import {
   RPCRunScriptViewParam,
   RPCRunViewParam,
   RunCodeResult,
+  TraceCodeResult,
   RunScriptViewResult,
   RunViewResult,
   SaplingDiffResponse,
+  SaplingDiffOffsets,
   ScriptResponse,
   StorageResponse,
   UnparsingMode,
@@ -136,6 +138,7 @@ export interface RpcClientInterface {
   getEntrypoints(contract: string, options?: RPCOptions): Promise<EntrypointsResponse>;
   simulateOperation(op: RPCSimulateOperationParam, options?: RPCOptions): Promise<PreapplyResponse>;
   runCode(code: RPCRunCodeParam, options?: RPCOptions): Promise<RunCodeResult>;
+  traceCode?(code: RPCRunCodeParam, options?: RPCOptions): Promise<TraceCodeResult>;
   runScriptView(
     viewScriptParams: RPCRunScriptViewParam,
     options?: RPCOptions
@@ -149,8 +152,18 @@ export interface RpcClientInterface {
   getRpcUrl(): string;
   getCurrentPeriod(options?: RPCOptions): Promise<VotingPeriodBlockResult>;
   getSuccessorPeriod(options?: RPCOptions): Promise<VotingPeriodBlockResult>;
-  getSaplingDiffById(id: string, options?: RPCOptions): Promise<SaplingDiffResponse>;
-  getSaplingDiffByContract(contract: string, options?: RPCOptions): Promise<SaplingDiffResponse>;
+  /** Set to true only if both Sapling diff methods forward offsets to the node. */
+  readonly supportsSaplingDiffOffsets?: boolean;
+  getSaplingDiffById(
+    id: string,
+    options?: RPCOptions,
+    offsets?: SaplingDiffOffsets
+  ): Promise<SaplingDiffResponse>;
+  getSaplingDiffByContract(
+    contract: string,
+    options?: RPCOptions,
+    offsets?: SaplingDiffOffsets
+  ): Promise<SaplingDiffResponse>;
   getProtocols(options?: RPCOptions): Promise<ProtocolsResponse>;
   getProtocolActivations(protocol?: string): Promise<ProtocolActivationsResponse>;
   getStorageUsedSpace(contract: string, options?: RPCOptions): Promise<string>;
