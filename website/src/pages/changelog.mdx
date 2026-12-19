@@ -6,6 +6,11 @@ layout: ../layouts/MarkdownLayout.astro
 ---
 # Unreleased
 
+### `@taquito/sapling` note positions in transaction history
+
+- Incoming and outgoing entries from `SaplingTransactionViewer.getIncomingAndOutgoingTransactions` and `getIncomingAndOutgoingTransactionsRaw` include `position`, the index of the note in the pool's commitment list. A note the viewing key both sent and received, such as change, appears in both lists with the same position. A payment to one of your own addresses also appears in both lists, so a matching position does not tell you whether a note is change.
+- `position` is a required field on `SaplingIncomingTransaction` and `SaplingOutgoingTransaction`. Code that builds these objects, such as test fixtures, or compares results with `toEqual`, must include it.
+
 ### `@taquito/tezosx` EVM public keys in alias materialization
 
 - `buildTezosAliasMaterialization` now sends an EVM public key as lowercase hex with a `0x04` prefix, whichever accepted form the caller passes. It previously sent the caller's string unchanged, so the same key gave different transfer parameters depending on its prefixes and letter case. The Horus kernel accepts all of these forms, so requests built with earlier versions still work.
