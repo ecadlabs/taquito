@@ -479,6 +479,56 @@ describe('PrepareProvider test', () => {
       });
     });
 
+    it.each([
+      {
+        type: { prim: 'set', args: [{ prim: 'list', args: [{ prim: 'nat' }] }] },
+        storage: () => [],
+        reason: 'list: type is not comparable',
+      },
+      {
+        type: {
+          prim: 'big_map',
+          args: [{ prim: 'nat' }, { prim: 'big_map', args: [{ prim: 'nat' }, { prim: 'nat' }] }],
+        },
+        storage: () => new MichelsonMap(),
+        reason: "big_map: type can't be used inside a big_map",
+      },
+      {
+        type: {
+          prim: 'lambda',
+          args: [{ prim: 'contract', args: [{ prim: 'operation' }] }, { prim: 'unit' }],
+        },
+        storage: () => [],
+        reason: "operation: type can't be used as part of a parameter",
+      },
+      {
+        type: { prim: 'option', args: [{ prim: 'contract', args: [{ prim: 'unit' }] }] },
+        storage: () => null,
+        reason: "contract: type can't be used as part of a storage",
+      },
+    ])('names the michel-codec reason: $reason', async ({ type, storage, reason }) => {
+      const code = [{ prim: 'storage', args: [type] }];
+      const error = {
+        name: 'InvalidCodeParameter',
+        message: `The storage section must contain one Michelson type: ${reason}`,
+        data: code,
+      };
+      await expect(prepareProvider.originate({ code, storage: storage() })).rejects.toMatchObject(
+        error
+      );
+      await expect(createOriginationOperation({ code, storage: storage() })).rejects.toMatchObject(
+        error
+      );
+    });
+
+    it('keeps the message for a structural error without a michel-codec reason', async () => {
+      const code = [{ prim: 'storage', args: [{ prim: 'pair', args: [{ prim: 'nat' }] }] }];
+      await expect(createOriginationOperation({ code, storage: {} })).rejects.toMatchObject({
+        message: 'The storage section must contain one Michelson type',
+        data: code,
+      });
+    });
+
     it('preserves a global constant in a Sapling memo size', async () => {
       mockReadProvider.isAccountRevealed.mockResolvedValue(true);
       const constant = {

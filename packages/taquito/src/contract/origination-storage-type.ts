@@ -22,12 +22,18 @@ function withConstantPlaceholders(node: Expr): Expr {
     : { ...node, args: node.args.map(withConstantPlaceholders) };
 }
 
-// Runs a michel-codec type class check, such as comparable or passable.
+// Carries michel-codec's reason for a failed type class check up to requireStorageType.
+class TypeClassFailure {
+  constructor(readonly reason: string) {}
+}
+
+// Runs a michel-codec type class check, such as comparable or passable. A failure throws
+// TypeClassFailure, which ends the whole check like a false result would.
 function satisfies(check: (ex: Expr) => boolean, node: Expr): boolean {
   try {
     return check(withConstantPlaceholders(node));
-  } catch {
-    return false;
+  } catch (err) {
+    throw new TypeClassFailure(err instanceof Error ? err.message : String(err));
   }
 }
 
@@ -131,10 +137,18 @@ function isStorageType(node: unknown): node is Expr {
 // The storage section check of michel-codec's assertMichelsonContract: no `operation`, and no
 // `contract` outside a lambda. Octez rejects both (unexpected_operation, unexpected_contract).
 export function requireStorageType(node: unknown, code: object[]): Expr {
-  if (!isStorageType(node) || !satisfies(assertMichelsonStorableType, node)) {
-    throw new InvalidCodeParameter('The storage section must contain one Michelson type', code);
+  const message = 'The storage section must contain one Michelson type';
+  try {
+    if (isStorageType(node) && satisfies(assertMichelsonStorableType, node)) {
+      return node;
+    }
+  } catch (err) {
+    if (err instanceof TypeClassFailure) {
+      throw new InvalidCodeParameter(`${message}: ${err.reason}`, code);
+    }
+    throw err;
   }
-  return node;
+  throw new InvalidCodeParameter(message, code);
 }
 
 export function getOriginationStorageType(code: object[]): Expr {
