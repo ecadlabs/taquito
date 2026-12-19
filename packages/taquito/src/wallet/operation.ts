@@ -2,7 +2,6 @@ import { BlockResponse, OperationContentsAndResult, OperationResultStatusEnum } 
 import {
   combineLatest,
   defer,
-  EMPTY,
   firstValueFrom,
   from,
   lastValueFrom,
@@ -253,16 +252,34 @@ export class WalletOperation {
     return blocks.has(inclusionBlock.hash);
   }
 
-  private async inclusionOnBranch(head: BlockResponse, inclusion: BlockResponse) {
+  // Resolves to the block that includes the operation on the head's branch, or to undefined
+  // when the operation is not on that branch. Rejects when a read fails. Once `isCancelled`
+  // returns true, it makes no further reads and records nothing.
+  private async inclusionOnBranch(
+    head: BlockResponse,
+    inclusion: BlockResponse,
+    isCancelled: () => boolean
+  ) {
     const { readProvider } = this.context;
+    // Behind a load balancer, the node answering may not have seen the polled head yet and
+    // answers 404 for it and its new ancestors. Retry for up to 1.4 s before failing.
+    const stopIfCancelled = () => {
+      if (isCancelled()) throw new Error('Branch check cancelled');
+    };
+    const read = async <T>(load: () => Promise<T>) => {
+      const value = await retryOnNotFound(() => {
+        stopIfCancelled();
+        return load();
+      });
+      stopIfCancelled();
+      return value;
+    };
     const distance = head.header.level - inclusion.header.level;
     let ancestor = head.header.predecessor;
     if (distance > 1) {
       const headHash = head.hash;
       if (!isBlockHashIdentifier(headHash)) return inclusion;
-      // Behind a load balancer, the node answering may not have seen the polled head yet and
-      // answers 404 for it and its new ancestors. Retry for up to 1.4 s before failing.
-      ancestor = await retryOnNotFound(() => readProvider.getBlockHash(`${headHash}~${distance}`));
+      ancestor = await read(() => readProvider.getBlockHash(`${headHash}~${distance}`));
     }
     if (ancestor === inclusion.hash) return inclusion;
 
@@ -272,7 +289,7 @@ export class WalletOperation {
     for (let i = 0; i < Math.min(distance, MAX_REINCLUSION_SEARCH); i++) {
       const hash = block.header.predecessor;
       if (!isBlockHashIdentifier(hash)) break;
-      const parent = await retryOnNotFound(() => readProvider.getBlock(hash));
+      const parent = await read(() => readProvider.getBlock(hash));
       if (parent.hash !== hash || parent.header.level !== block.header.level - 1) break;
       if (this.recordInclusion(parent)) return parent;
       block = parent;
@@ -286,17 +303,35 @@ export class WalletOperation {
     return undefined;
   }
 
-  // When a read fails, the branch is not verified: emit nothing, leave the state unchanged and
-  // let the next head check again. The head observable's timeout still bounds the wait.
-  private verifyOnBranch(head: BlockResponse, inclusion: BlockResponse) {
-    return from(this.inclusionOnBranch(head, inclusion)).pipe(
-      map((found) => {
-        if (!found) return this.orphan(inclusion, head);
-        this.orphaned = undefined;
-        return this.recordInclusion(found);
-      }),
-      catchError(() => EMPTY)
-    );
+  // Emits the inclusion block on the head's branch, or undefined when the operation is off it.
+  // When a read fails, the branch is not verified: it completes without emitting, leaves the
+  // state unchanged and the next head checks again. The head observable's timeout still bounds
+  // the wait. Unsubscribing stops the reads.
+  private verifyOnBranch(
+    head: BlockResponse,
+    inclusion: BlockResponse
+  ): Observable<BlockResponse | undefined> {
+    return new Observable((subscriber) => {
+      let cancelled = false;
+      this.inclusionOnBranch(head, inclusion, () => cancelled).then(
+        (found) => {
+          if (cancelled) return;
+          if (found) {
+            this.orphaned = undefined;
+            subscriber.next(this.recordInclusion(found));
+          } else {
+            subscriber.next(this.orphan(inclusion, head));
+          }
+          subscriber.complete();
+        },
+        () => {
+          if (!cancelled) subscriber.complete();
+        }
+      );
+      return () => {
+        cancelled = true;
+      };
+    });
   }
 
   private confirmationInclusion(

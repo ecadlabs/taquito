@@ -643,6 +643,44 @@ describe('WalletOperation', () => {
       expect(events).toEqual([false, false]);
     });
 
+    it('stops reading blocks once the confirmation subscription ends', async () => {
+      const inclusion = chainBlock(validBlockHashA, 10, blockHash1, true);
+      const second = chainBlock(validBlockHashB, 11, validBlockHashA);
+      // Level 12 points to a branch where the operation is in a replacement block at level 10.
+      const head = chainBlock(validBlockHashC, 12, validBlockHashE);
+      const parent = chainBlock(validBlockHashE, 11, validBlockHashF);
+      const replacement = chainBlock(validBlockHashF, 10, blockHash1, true);
+      let resolveParent: (block: BlockResponse) => void = () => undefined;
+      const readProvider = {
+        getBlockHash: vi.fn().mockResolvedValue(validBlockHashF),
+        getBlock: vi
+          .fn()
+          .mockReturnValueOnce(new Promise((resolve) => (resolveParent = resolve)))
+          .mockResolvedValue(replacement),
+      };
+      const heads = new Subject<BlockResponse>();
+      const op = new WalletOperation(
+        opHash,
+        { config: {}, readProvider } as unknown as Context,
+        heads
+      );
+      const included: string[] = [];
+      op['_includedInBlock'].subscribe((block) => included.push(block.hash));
+      const subscription = op.confirmationObservable(3).subscribe();
+      for (const block of [inclusion, second, head]) {
+        heads.next(block);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+      expect(readProvider.getBlock).toHaveBeenCalledTimes(1);
+
+      subscription.unsubscribe();
+      resolveParent(parent);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(readProvider.getBlock).toHaveBeenCalledTimes(1);
+      expect(included).toEqual([validBlockHashA]);
+    });
+
     it('restarts the count when a reorg moves the inclusion to a later level', async () => {
       const inclusion = chainBlock(validBlockHashA, 10, blockHash1, true);
       const onInclusion = chainBlock(validBlockHashB, 11, validBlockHashA);
