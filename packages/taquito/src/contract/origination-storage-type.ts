@@ -1,18 +1,29 @@
-import { Expr, assertMichelsonComparableType, isMichelsonType } from '@taquito/michel-codec';
+import {
+  Expr,
+  assertMichelsonBigMapStorableType,
+  assertMichelsonComparableType,
+  assertMichelsonPassableType,
+  isMichelsonType,
+} from '@taquito/michel-codec';
 import { InvalidCodeParameter } from './errors';
 
-// A global constant is not expanded yet, so it counts as comparable here. MichelCodecParser
-// checks the type again after it expands constants.
-function withConstantsAsUnit(node: Expr): Expr {
-  if (Array.isArray(node)) return node.map(withConstantsAsUnit);
+// Global constants are not expanded yet. Put in values that pass michel-codec's checks: `unit`
+// for a type and `0` for a Sapling memo size, which isStorageType has already checked.
+// MichelCodecParser checks the type again after it expands constants.
+function withConstantPlaceholders(node: Expr): Expr {
+  if (Array.isArray(node)) return node.map(withConstantPlaceholders);
   if (!('prim' in node)) return node;
   if (node.prim === 'constant') return { prim: 'unit' };
-  return node.args === undefined ? node : { ...node, args: node.args.map(withConstantsAsUnit) };
+  if (node.prim.startsWith('sapling_')) return { ...node, args: [{ int: '0' }] };
+  return node.args === undefined
+    ? node
+    : { ...node, args: node.args.map(withConstantPlaceholders) };
 }
 
-function isComparableType(node: Expr): boolean {
+// Runs a michel-codec type class check, such as comparable or passable.
+function satisfies(check: (ex: Expr) => boolean, node: Expr): boolean {
   try {
-    return assertMichelsonComparableType(withConstantsAsUnit(node));
+    return check(withConstantPlaceholders(node));
   } catch {
     return false;
   }
@@ -80,9 +91,19 @@ function isStorageType(node: unknown): node is Expr {
     case 'pair':
       return isPairArgs(args);
     case 'map':
+      return (
+        count === 2 &&
+        isStorageType(args[0]) &&
+        satisfies(assertMichelsonComparableType, args[0]) &&
+        isStorageType(args[1])
+      );
     case 'big_map':
       return (
-        count === 2 && isStorageType(args[0]) && isComparableType(args[0]) && isStorageType(args[1])
+        count === 2 &&
+        isStorageType(args[0]) &&
+        satisfies(assertMichelsonComparableType, args[0]) &&
+        isStorageType(args[1]) &&
+        satisfies(assertMichelsonBigMapStorableType, args[1])
       );
     case 'or':
     case 'lambda':
@@ -90,10 +111,15 @@ function isStorageType(node: unknown): node is Expr {
     case 'set':
     case 'ticket':
     case 'ticket_deprecated':
-      return count === 1 && isStorageType(args[0]) && isComparableType(args[0]);
+      return (
+        count === 1 && isStorageType(args[0]) && satisfies(assertMichelsonComparableType, args[0])
+      );
+    case 'contract':
+      return (
+        count === 1 && isStorageType(args[0]) && satisfies(assertMichelsonPassableType, args[0])
+      );
     case 'option':
     case 'list':
-    case 'contract':
       return count === 1 && isStorageType(args[0]);
     default:
       return count === 0 && isMichelsonType({ prim: node.prim });

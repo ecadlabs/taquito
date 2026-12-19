@@ -333,6 +333,81 @@ describe('PrepareProvider test', () => {
       });
     });
 
+    describe('big_map values and contract parameters', () => {
+      const nat = { prim: 'nat' };
+      const unit = { prim: 'unit' };
+      const operation = { prim: 'operation' };
+      const memoConstant = {
+        prim: 'constant',
+        args: [{ string: 'expruu5BTdW7ajqJ9XPTF3kgcV78pRiaBW3Gq31mgp3WSYjjUBYxre' }],
+      };
+
+      const inBigMap = (value: Expr) => ({
+        type: { prim: 'big_map', args: [nat, value] },
+        storage: () => new MichelsonMap(),
+        init: [],
+      });
+      const inContract = (param: Expr) => ({
+        type: { prim: 'option', args: [{ prim: 'contract', args: [param] }] },
+        storage: () => null,
+        init: { prim: 'None' },
+      });
+      const named = (cs: { type: Expr }[]) =>
+        cs.map((c) => ({ ...c, name: emitMicheline(c.type) }));
+
+      const invalid = named([
+        inBigMap({ prim: 'big_map', args: [nat, nat] }),
+        inBigMap(operation),
+        inBigMap({ prim: 'sapling_state', args: [{ int: '8' }] }),
+        inBigMap({ prim: 'pair', args: [nat, { prim: 'big_map', args: [nat, nat] }] }),
+        inBigMap({ prim: 'option', args: [operation] }),
+        inBigMap({ prim: 'list', args: [{ prim: 'sapling_state', args: [{ int: '8' }] }] }),
+        inBigMap({ prim: 'contract', args: [operation] }),
+        inContract(operation),
+        inContract({ prim: 'pair', args: [nat, operation] }),
+        inContract({ prim: 'list', args: [operation] }),
+        inContract({ prim: 'or', args: [unit, operation] }),
+        inContract({ prim: 'big_map', args: [nat, operation] }),
+        inContract({ prim: 'contract', args: [operation] }),
+      ]);
+
+      const valid = named([
+        inBigMap({ prim: 'pair', args: [nat, { prim: 'string' }] }),
+        inBigMap({ prim: 'ticket', args: [nat] }),
+        inBigMap({ prim: 'map', args: [nat, { prim: 'set', args: [nat] }] }),
+        inBigMap({ prim: 'lambda', args: [unit, { prim: 'list', args: [operation] }] }),
+        inBigMap({ prim: 'sapling_transaction', args: [{ int: '8' }] }),
+        inContract(unit),
+        inContract(nat),
+        inContract({ prim: 'pair', args: [{ prim: 'address' }, nat] }),
+        inContract({ prim: 'big_map', args: [nat, nat] }),
+        inContract({ prim: 'ticket', args: [nat] }),
+        inContract({ prim: 'lambda', args: [unit, { prim: 'list', args: [operation] }] }),
+        inContract({ prim: 'sapling_transaction', args: [memoConstant] }),
+      ]);
+
+      it.each(invalid)('rejects $name', async ({ type, storage }) => {
+        const code = [{ prim: 'storage', args: [type] }];
+        await expect(
+          prepareProvider.originate({ code, storage: storage() })
+        ).rejects.toBeInstanceOf(InvalidCodeParameter);
+        await expect(
+          createOriginationOperation({ code, storage: storage() })
+        ).rejects.toBeInstanceOf(InvalidCodeParameter);
+      });
+
+      it.each(valid)('encodes $name', async ({ type, storage, init }) => {
+        mockReadProvider.isAccountRevealed.mockResolvedValue(true);
+        const code = [{ prim: 'storage', args: [type] }];
+        const prepared = await prepareProvider.originate({ code, storage: storage() });
+        expect(prepared.opOb.contents).toEqual([
+          expect.objectContaining({ script: { code, storage: init } }),
+        ]);
+        const op = await createOriginationOperation({ code, storage: storage() });
+        expect(op.script).toEqual({ code, storage: init });
+      });
+    });
+
     it('preserves a global constant in a Sapling memo size', async () => {
       mockReadProvider.isAccountRevealed.mockResolvedValue(true);
       const constant = {
