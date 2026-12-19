@@ -79,7 +79,7 @@ The preview then requires nonempty, even-length hex with an optional `0x` prefix
 
 The `signed_message_text` label is a display convention. It does not prove a domain, a timestamp or freshness.
 
-`decodedText` holds exactly the signed string, so it can contain characters that change how it displays. When it contains a control character other than tab and line feed (U+0000 to U+001F, U+007F to U+009F) or a bidirectional control such as U+202E RIGHT-TO-LEFT OVERRIDE, the result also has `hasControlCharacters: true`. Show such text with those characters escaped, or warn the user.
+`decodedText` holds exactly the signed string, so it can contain characters that change how it displays. When it contains a control character other than tab and line feed (U+0000 to U+001F, U+007F to U+009F) or a bidirectional control such as U+202E RIGHT-TO-LEFT OVERRIDE, the result also has `hasControlCharacters: true`. Show such text with those characters escaped, or warn the user. The flag does not cover invisible characters such as U+200B ZERO WIDTH SPACE or U+FEFF, or right-to-left letters, which can also change how text displays. A wallet that needs to rule those out has to check for them itself.
 
 `raw_bytes` that start with a consensus watermark get `consensusWatermark: true`. The watermarks are `01` and `02` (legacy block and endorsement), `11` (block), `12` (preattestation) and `13` (attestation), each followed by at least one byte. A baker or consensus key that signs such bytes can be slashed for double signing. Beacon's `WalletClient` only logs a warning for these payloads, so the preview stays valid. A wallet should refuse to sign them with a baker or consensus key, or at least warn the user prominently.
 

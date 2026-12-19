@@ -72,7 +72,7 @@ export const packMessageText = (text: string): string => {
 export type SignPayloadSigningType = 'raw' | 'operation' | 'micheline';
 
 /**
- * Result of {@link inspectSignPayload}.
+ * Result of {@link inspectSignPayload} and {@link inspectSignPayloadByPrefix}.
  *
  * `kind` describes the bytes, not the signing type the dApp asked for. `validation` says how far
  * the bytes were checked. `valid: false` means the payload is invalid or not supported by the
