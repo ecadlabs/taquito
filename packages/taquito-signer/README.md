@@ -50,6 +50,14 @@ Tezos.setProvider({
 
 The following link can be used to fund an address on the different testnets: https://teztnets.com/.
 
+### BLS12-381 (tz4)
+
+For BLS keys, `SignResult.sig` and `SignResult.prefixSig` both use `BLsig`, and so
+does the result of `provePossession()`. Octez encodes only 64-byte signatures with
+the untyped `sig` prefix, so a 96-byte BLS signature has no `sig` form. `RemoteSigner`
+returns the same `BLsig` value for tz4 keys. `SignResult.sbytes` includes the `ff03`
+marker before the 96-byte signature.
+
 ### ML-DSA-44 (tz5)
 
 `InMemorySigner.fromSecretKey` accepts Octez `mdsk` secret keys and `mdesk`

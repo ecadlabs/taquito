@@ -1,20 +1,24 @@
 import { InvalidHexStringError } from '@taquito/core';
+import { hex2buf } from '@taquito/utils';
 import { OperationDecodingError } from './errors';
 
 export class Uint8ArrayConsumer {
+  /** Accepts an even number of hex digits in either case. Unlike `hex2buf`, a `0x` prefix is rejected. */
   static fromHexString(hex: string) {
-    const lowHex = hex.toLowerCase();
-    if (/^(([a-f]|\d){2})*$/.test(lowHex)) {
-      const arr = new Uint8Array(
-        (lowHex.match(/([a-z]|\d){2}/g) || []).map((byte) => parseInt(byte, 16))
-      );
-      return new Uint8ArrayConsumer(arr);
-    } else {
-      throw new InvalidHexStringError(lowHex);
+    if (!hex.startsWith('0x')) {
+      try {
+        return new Uint8ArrayConsumer(hex2buf(hex));
+      } catch {
+        // reported below with the same error as before
+      }
     }
+    throw new InvalidHexStringError(hex.toLowerCase());
   }
 
-  constructor(private readonly arr: Uint8Array, private offset: number = 0) {
+  constructor(
+    private readonly arr: Uint8Array,
+    private offset: number = 0
+  ) {
     if (!Number.isInteger(offset) || offset < 0 || offset > arr.length) {
       throw new OperationDecodingError(
         `Invalid offset ${offset} for buffer of length ${arr.length}`

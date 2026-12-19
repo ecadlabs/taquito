@@ -19,7 +19,9 @@ export default defineConfig({
       name: 'chromium',
       use: {
         browserName: 'chromium',
-        channel: 'chrome',
+        ...(process.env.PLAYWRIGHT_CHROMIUM_CHANNEL === ''
+          ? {}
+          : { channel: process.env.PLAYWRIGHT_CHROMIUM_CHANNEL ?? 'chrome' }),
       },
     },
     {

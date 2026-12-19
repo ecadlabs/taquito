@@ -1692,7 +1692,6 @@ describe('RPCEstimateProvider test wallet', () => {
       mockRpcClient.getManagerKey.mockResolvedValue(null);
       mockRpcClient.getConstants
         .mockResolvedValueOnce(highLimits)
-        .mockResolvedValueOnce(highLimits)
         .mockResolvedValueOnce(lowLimits)
         .mockResolvedValue(highLimits);
 
@@ -1817,7 +1816,6 @@ describe('RPCEstimateProvider test wallet', () => {
 
       mockRpcClient.getConstants
         .mockResolvedValueOnce(highLimits)
-        .mockResolvedValueOnce(highLimits)
         .mockResolvedValueOnce(lowLimits)
         .mockResolvedValue(highLimits);
 
@@ -1910,7 +1908,6 @@ describe('RPCEstimateProvider test wallet', () => {
       };
 
       mockRpcClient.getConstants
-        .mockResolvedValueOnce(highLimits)
         .mockResolvedValueOnce(highLimits)
         .mockResolvedValueOnce(lowLimits)
         .mockResolvedValue(highLimits);

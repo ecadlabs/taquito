@@ -11,7 +11,14 @@ import {
 } from '@taquito/rpc';
 import type BigNumberJs from 'bignumber.js';
 type BigNumber = InstanceType<typeof BigNumberJs>;
-import { BigMapQuery, BlockIdentifier, SaplingStateQuery, TzReadProvider } from './interface';
+import {
+  BigMapQuery,
+  BlockConfirmationSummary,
+  BlockIdentifier,
+  isBlockHashIdentifier,
+  SaplingStateQuery,
+  TzReadProvider,
+} from './interface';
 
 /**
  * Converts calls from TzReadProvider into calls to the wrapped RpcClient in a format it can understand.
@@ -98,6 +105,9 @@ export class RpcReadAdapter implements TzReadProvider {
    * @returns Note: The code must be in the JSON format and not contain global constant
    */
   async getScript(contract: string, block: BlockIdentifier): Promise<ScriptedContracts> {
+    if (typeof this.rpc.getScript === 'function') {
+      return this.rpc.getScript(contract, { block: String(block) });
+    }
     const { script } = await this.rpc.getContract(contract, { block: String(block) });
     return script;
   }
@@ -122,6 +132,10 @@ export class RpcReadAdapter implements TzReadProvider {
    * Access the block level
    */
   async getBlockLevel(block: BlockIdentifier): Promise<number> {
+    if (typeof this.rpc.getBlockHeaderShell === 'function') {
+      const { level } = await this.rpc.getBlockHeaderShell({ block: String(block) });
+      return level;
+    }
     const { level } = await this.rpc.getBlockHeader({ block: String(block) });
     return level;
   }
@@ -132,6 +146,10 @@ export class RpcReadAdapter implements TzReadProvider {
    * @param block from which we want to retrieve the counter
    */
   async getCounter(pkh: string, block: BlockIdentifier): Promise<string> {
+    if (typeof this.rpc.getCounter === 'function') {
+      const counter = await this.rpc.getCounter(pkh, { block: String(block) });
+      return counter || '0';
+    }
     const { counter } = await this.rpc.getContract(pkh, { block: String(block) });
     return counter || '0';
   }
@@ -142,6 +160,10 @@ export class RpcReadAdapter implements TzReadProvider {
    * @returns date ISO format zero UTC offset ("2022-01-19T22:37:07Z")
    */
   async getBlockTimestamp(block: BlockIdentifier): Promise<string> {
+    if (typeof this.rpc.getBlockHeaderShell === 'function') {
+      const { timestamp } = await this.rpc.getBlockHeaderShell({ block: String(block) });
+      return timestamp;
+    }
     const { timestamp } = await this.rpc.getBlockHeader({ block: String(block) });
     return timestamp;
   }
@@ -233,6 +255,45 @@ export class RpcReadAdapter implements TzReadProvider {
    */
   async getBlock(block: BlockIdentifier): Promise<BlockResponse> {
     return this.rpc.getBlock({ block: String(block) });
+  }
+
+  /**
+   * Return minimal block metadata and operation hashes needed to track operation confirmation
+   * without downloading full block contents and receipts.
+   * @param block from which we want to retrieve the summary
+   */
+  async getBlockConfirmationSummary(block: BlockIdentifier): Promise<BlockConfirmationSummary> {
+    const blockId = String(block);
+    if (
+      typeof this.rpc.getBlockHeaderShell === 'function' &&
+      typeof this.rpc.getOperationHashes === 'function'
+    ) {
+      const hash = isBlockHashIdentifier(blockId)
+        ? blockId
+        : await this.rpc.getBlockHash({ block: blockId });
+      const [header, operationHashes] = await Promise.all([
+        this.rpc.getBlockHeaderShell({ block: hash }),
+        this.rpc.getOperationHashes({ block: hash }),
+      ]);
+      return {
+        hash,
+        header: {
+          level: header.level,
+          predecessor: header.predecessor,
+        },
+        operationHashes,
+      };
+    }
+
+    const fullBlock = await this.rpc.getBlock({ block: blockId });
+    return {
+      hash: fullBlock.hash,
+      header: {
+        level: fullBlock.header.level,
+        predecessor: fullBlock.header.predecessor,
+      },
+      operationHashes: fullBlock.operations.map((pass) => pass.map((op) => op.hash)),
+    };
   }
 
   /**
