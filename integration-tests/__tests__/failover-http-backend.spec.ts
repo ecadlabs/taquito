@@ -207,6 +207,217 @@ describe('FailoverHttpBackend', () => {
     });
   });
 
+  // CI run 50384717685: the primary answered 503, so the branch, forge and preapply came from the
+  // fallback, while the injection went to the primary, which did not know the branch yet.
+  it('sends the injection to the endpoint that served the branch after a failover', async () => {
+    const branch = 'BLHnM65uAXDV7LrppKf3HLLPvccKDnfXVFQ2qxSiUXJ1eR3MaCB';
+    const unknownBranch = JSON.stringify([
+      { kind: 'permanent', id: 'async_injection_failed' },
+      { kind: 'temporary', id: 'failure', msg: 'Unknown branch (BLHnM65uAXDV), cannot inject.' },
+    ]);
+    const calls: string[] = [];
+    let primaryAnswers = 0;
+    fetchMock.mockImplementation(async (input: string) => {
+      const url = new URL(String(input));
+      calls.push(`${url.origin}${url.pathname}`);
+      if (url.origin === 'https://primary.example') {
+        // Two 503s, then back up but behind the fallback.
+        if (primaryAnswers++ < 2) return new Response('Service Unavailable', { status: 503 });
+        if (url.pathname === '/injection/operation') {
+          return new Response(unknownBranch, { status: 500 });
+        }
+        return new Response(JSON.stringify('BLprimary'), { status: 200 });
+      }
+      if (url.pathname === '/injection/operation') {
+        return new Response(JSON.stringify('ooInjected'), { status: 200 });
+      }
+      return new Response(JSON.stringify(branch), { status: 200 });
+    });
+    const backend = new FailoverHttpBackend(
+      'https://primary.example',
+      ['https://secondary.example'],
+      { schedule: { endpointRetryDelayMs: 0 } }
+    );
+
+    await expect(
+      backend.createRequest({ url: 'https://primary.example/chains/main/blocks/head~2/hash' })
+    ).resolves.toBe(branch);
+    await expect(
+      backend.createRequest(
+        { url: 'https://primary.example/injection/operation', method: 'POST' },
+        'deadbeef'
+      )
+    ).resolves.toBe('ooInjected');
+
+    expect(calls).toEqual([
+      'https://primary.example/chains/main/blocks/head~2/hash',
+      'https://primary.example/chains/main/blocks/head~2/hash',
+      'https://secondary.example/chains/main/blocks/head~2/hash',
+      'https://secondary.example/injection/operation',
+    ]);
+  });
+
+  it('stays on the fallback until it fails, then tries the primary again', async () => {
+    const calls: string[] = [];
+    let primaryDown = true;
+    let secondaryDown = false;
+    fetchMock.mockImplementation(async (input: string) => {
+      const { origin } = new URL(String(input));
+      calls.push(origin);
+      const down = origin === 'https://primary.example' ? primaryDown : secondaryDown;
+      return down
+        ? new Response('Service Unavailable', { status: 503 })
+        : new Response(JSON.stringify({ origin }), { status: 200 });
+    });
+    const backend = new FailoverHttpBackend(
+      'https://primary.example',
+      ['https://secondary.example'],
+      { schedule: { endpointRetryDelayMs: 0 } }
+    );
+    const header = { url: 'https://primary.example/chains/main/blocks/head/header' };
+
+    await backend.createRequest(header);
+    primaryDown = false;
+    await backend.createRequest(header);
+    secondaryDown = true;
+    await backend.createRequest(header);
+    await backend.createRequest(header);
+
+    expect(calls).toEqual([
+      'https://primary.example',
+      'https://primary.example',
+      'https://secondary.example',
+      'https://secondary.example',
+      'https://secondary.example',
+      'https://secondary.example',
+      'https://primary.example',
+      'https://primary.example',
+    ]);
+  });
+
+  // config.ts builds one backend for `lib` and one per `createAddress()` toolkit.
+  it('moves every backend that shares the current endpoint', async () => {
+    const calls: string[] = [];
+    fetchMock.mockImplementation(async (input: string) => {
+      const url = new URL(String(input));
+      calls.push(`${url.origin}${url.pathname}`);
+      return url.origin === 'https://primary.example'
+        ? new Response('Service Unavailable', { status: 503 })
+        : new Response(JSON.stringify('ok'), { status: 200 });
+    });
+    const currentEndpoint = {};
+    const create = () =>
+      new FailoverHttpBackend('https://primary.example', ['https://secondary.example'], {
+        currentEndpoint,
+        schedule: { endpointRetryDelayMs: 0 },
+      });
+    const lib = create();
+    const created = create();
+
+    await lib.createRequest({ url: 'https://primary.example/chains/main/blocks/head/header' });
+    await created.createRequest(
+      { url: 'https://primary.example/injection/operation', method: 'POST' },
+      'deadbeef'
+    );
+
+    expect(calls).toEqual([
+      'https://primary.example/chains/main/blocks/head/header',
+      'https://primary.example/chains/main/blocks/head/header',
+      'https://secondary.example/chains/main/blocks/head/header',
+      'https://secondary.example/injection/operation',
+    ]);
+  });
+
+  it('starts on its primary when the shared endpoint is not in its list', async () => {
+    const calls: string[] = [];
+    fetchMock.mockImplementation(async (input: string) => {
+      calls.push(new URL(String(input)).origin);
+      return new Response(JSON.stringify('ok'), { status: 200 });
+    });
+    const backend = new FailoverHttpBackend(
+      'https://primary.example',
+      ['https://secondary.example'],
+      { currentEndpoint: { url: 'https://elsewhere.example' } }
+    );
+
+    await backend.createRequest({ url: 'https://primary.example/chains/main/blocks/head/header' });
+    await backend.createRequest(
+      { url: 'https://primary.example/injection/operation', method: 'POST' },
+      'deadbeef'
+    );
+
+    expect(calls).toEqual(['https://primary.example', 'https://primary.example']);
+  });
+
+  it('keeps the switch when a request that started before it is answered by the primary', async () => {
+    const calls: string[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    fetchMock.mockImplementation(async (input: string) => {
+      const url = new URL(String(input));
+      calls.push(`${url.origin}${url.pathname}`);
+      if (url.origin === 'https://primary.example') {
+        if (url.pathname.endsWith('/hash')) {
+          await gate;
+          return new Response(JSON.stringify('BLslow'), { status: 200 });
+        }
+        return new Response('Service Unavailable', { status: 503 });
+      }
+      return new Response(JSON.stringify('ok'), { status: 200 });
+    });
+    const backend = new FailoverHttpBackend(
+      'https://primary.example',
+      ['https://secondary.example'],
+      { schedule: { endpointRetryDelayMs: 0 } }
+    );
+
+    const slow = backend.createRequest({
+      url: 'https://primary.example/chains/main/blocks/head~2/hash',
+    });
+    await backend.createRequest({ url: 'https://primary.example/chains/main/blocks/head/header' });
+    release();
+    await expect(slow).resolves.toBe('BLslow');
+    await backend.createRequest(
+      { url: 'https://primary.example/injection/operation', method: 'POST' },
+      'deadbeef'
+    );
+
+    expect(calls.at(-1)).toBe('https://secondary.example/injection/operation');
+  });
+
+  it('goes round four endpoints in order from the current one', async () => {
+    const [primary, b, c, d] = [
+      'https://primary.example',
+      'https://b.example',
+      'https://c.example',
+      'https://d.example',
+    ];
+    const down = new Set([primary]);
+    const calls: string[] = [];
+    fetchMock.mockImplementation(async (input: string) => {
+      const { origin } = new URL(String(input));
+      calls.push(origin);
+      return down.has(origin)
+        ? new Response('Service Unavailable', { status: 503 })
+        : new Response(JSON.stringify({ origin }), { status: 200 });
+    });
+    const backend = new FailoverHttpBackend(primary, [b, c, d], {
+      schedule: { endpointRetryDelayMs: 0 },
+    });
+    const header = { url: `${primary}/chains/main/blocks/head/header` };
+
+    await backend.createRequest(header);
+    down.add(b);
+    await backend.createRequest(header);
+    down.add(c);
+    await backend.createRequest(header);
+    down.add(d);
+    down.delete(primary);
+    await backend.createRequest(header);
+
+    expect(calls).toEqual([primary, primary, b, b, b, c, c, c, d, d, d, primary]);
+  });
+
   it('classifies transient vs protocol 500 bodies accurately', () => {
     expect(isTransientHttp500Body('<html>500</html>')).toBe(true);
     expect(
