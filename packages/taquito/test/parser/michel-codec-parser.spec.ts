@@ -180,6 +180,29 @@ describe('MichelCodec parser', () => {
       ).rejects.toBeInstanceOf(InvalidCodeParameter);
     });
 
+    it('rejects a global constant which expands to a type a contract cannot store', async () => {
+      const context = new Context(mockRpcClient as any);
+      context.globalConstantsProvider = mockGlobalConstantsProvider;
+      mockGlobalConstantsProvider.getGlobalConstantByHash.mockResolvedValue({
+        prim: 'list',
+        args: [{ prim: 'operation' }],
+      });
+      const code = [
+        {
+          prim: 'storage',
+          args: [
+            {
+              prim: 'constant',
+              args: [{ string: 'expruu5BTdW7ajqJ9XPTF3kgcV78pRiaBW3Gq31mgp3WSYjjUBYxre' }],
+            },
+          ],
+        },
+      ];
+      await expect(
+        new MichelCodecParser(context).prepareCodeOrigination({ code, storage: [] })
+      ).rejects.toBeInstanceOf(InvalidCodeParameter);
+    });
+
     describe('a set key given as a global constant', () => {
       const code = [
         {

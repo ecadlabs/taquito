@@ -3,6 +3,7 @@ import {
   assertMichelsonBigMapStorableType,
   assertMichelsonComparableType,
   assertMichelsonPassableType,
+  assertMichelsonStorableType,
   isMichelsonType,
 } from '@taquito/michel-codec';
 import { InvalidCodeParameter } from './errors';
@@ -10,8 +11,9 @@ import { InvalidCodeParameter } from './errors';
 // Global constants are not expanded yet. Put in values that pass michel-codec's checks: `unit`
 // for a type and `0` for a Sapling memo size, which isStorageType has already checked.
 // MichelCodecParser checks the type again after it expands constants.
+// michel-codec's type class checks skip sequence-form pairs, so those are checked as `pair`.
 function withConstantPlaceholders(node: Expr): Expr {
-  if (Array.isArray(node)) return node.map(withConstantPlaceholders);
+  if (Array.isArray(node)) return { prim: 'pair', args: node.map(withConstantPlaceholders) };
   if (!('prim' in node)) return node;
   if (node.prim === 'constant') return { prim: 'unit' };
   if (node.prim.startsWith('sapling_')) return { ...node, args: [{ int: '0' }] };
@@ -126,8 +128,10 @@ function isStorageType(node: unknown): node is Expr {
   }
 }
 
+// The storage section check of michel-codec's assertMichelsonContract: no `operation`, and no
+// `contract` outside a lambda. Octez rejects both (unexpected_operation, unexpected_contract).
 export function requireStorageType(node: unknown, code: object[]): Expr {
-  if (!isStorageType(node)) {
+  if (!isStorageType(node) || !satisfies(assertMichelsonStorableType, node)) {
     throw new InvalidCodeParameter('The storage section must contain one Michelson type', code);
   }
   return node;

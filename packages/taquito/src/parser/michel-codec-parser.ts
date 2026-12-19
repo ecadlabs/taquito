@@ -48,7 +48,7 @@ export class MichelCodecParser implements ParserProvider {
    * @param params Origination parameters with `code` and either `init` or `storage`
    * @returns The same parameters object, with `code` and `init` in JSON Michelson and `storage` removed
    * @throws {@link InvalidCodeParameter} if the code cannot be parsed, or if `storage` is set and
-   * the storage section is missing or does not hold exactly one valid Michelson type, also after
+   * the storage section is missing or does not hold exactly one Michelson type that a contract can store, also after
    * global constant expansion
    */
   async prepareCodeOrigination(params: OriginateParams): Promise<OriginateParams> {

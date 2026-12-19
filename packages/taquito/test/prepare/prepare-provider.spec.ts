@@ -411,6 +411,74 @@ describe('PrepareProvider test', () => {
       });
     });
 
+    describe('types a contract can store', () => {
+      const nat = { prim: 'nat' };
+      const unit = { prim: 'unit' };
+      const operation = { prim: 'operation' };
+      const contractUnit = { prim: 'contract', args: [unit] };
+      const lambda = (param: Expr, result: Expr) => ({ prim: 'lambda', args: [param, result] });
+      const lambdaCode = [{ prim: 'DROP' }, { prim: 'UNIT' }];
+      const named = (cs: { type: Expr }[]) =>
+        cs.map((c) => ({ ...c, name: emitMicheline(c.type) }));
+
+      // Octez rejects each of these storage types (unexpected_operation or unexpected_contract).
+      const invalid = named([
+        { type: operation, storage: () => 'operation' },
+        { type: contractUnit, storage: () => 'KT1Fe71jyjrxFg9ZrYqtvaX7uQjcLo7svE4D' },
+        { type: { prim: 'option', args: [contractUnit] }, storage: () => null },
+        { type: { prim: 'option', args: [operation] }, storage: () => null },
+        { type: { prim: 'list', args: [operation] }, storage: () => [] },
+        { type: { prim: 'list', args: [contractUnit] }, storage: () => [] },
+        { type: { prim: 'map', args: [nat, contractUnit] }, storage: () => new MichelsonMap() },
+        { type: { prim: 'big_map', args: [nat, contractUnit] }, storage: () => new MichelsonMap() },
+        {
+          type: { prim: 'pair', args: [nat, { prim: 'option', args: [contractUnit] }] },
+          storage: () => ({ 0: 1, 1: null }),
+        },
+        {
+          type: [nat, { prim: 'option', args: [contractUnit] }],
+          storage: () => ({ 0: 1, 1: null }),
+        },
+      ]);
+
+      // Octez accepts these: a lambda type may mention operation and contract.
+      const valid = named([
+        { type: lambda(contractUnit, unit), storage: () => lambdaCode, init: lambdaCode },
+        { type: lambda(unit, operation), storage: () => lambdaCode, init: lambdaCode },
+        {
+          type: { prim: 'big_map', args: [nat, lambda(contractUnit, unit)] },
+          storage: () => new MichelsonMap(),
+          init: [],
+        },
+        {
+          type: { prim: 'option', args: [lambda(unit, { prim: 'list', args: [operation] })] },
+          storage: () => null,
+          init: { prim: 'None' },
+        },
+      ]);
+
+      it.each(invalid)('rejects $name', async ({ type, storage }) => {
+        const code = [{ prim: 'storage', args: [type] }];
+        await expect(
+          prepareProvider.originate({ code, storage: storage() })
+        ).rejects.toBeInstanceOf(InvalidCodeParameter);
+        await expect(
+          createOriginationOperation({ code, storage: storage() })
+        ).rejects.toBeInstanceOf(InvalidCodeParameter);
+      });
+
+      it.each(valid)('encodes $name', async ({ type, storage, init }) => {
+        mockReadProvider.isAccountRevealed.mockResolvedValue(true);
+        const code = [{ prim: 'storage', args: [type] }];
+        const prepared = await prepareProvider.originate({ code, storage: storage() });
+        expect(prepared.opOb.contents).toEqual([
+          expect.objectContaining({ script: { code, storage: init } }),
+        ]);
+        const op = await createOriginationOperation({ code, storage: storage() });
+        expect(op.script).toEqual({ code, storage: init });
+      });
+    });
+
     it('preserves a global constant in a Sapling memo size', async () => {
       mockReadProvider.isAccountRevealed.mockResolvedValue(true);
       const constant = {
