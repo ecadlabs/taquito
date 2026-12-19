@@ -6,6 +6,12 @@ layout: ../layouts/MarkdownLayout.astro
 ---
 # Unreleased
 
+### `@taquito/rpc` Sapling diff offsets
+
+- `getSaplingDiffById` and `getSaplingDiffByContract` take an optional third argument, `{ offsetCommitment, offsetNullifier }`. A client that already holds N commitments and M nullifiers passes them to fetch only the newer entries. The response `root` is still the root of the whole state.
+- Each offset must be an integer from 0 to 4294967295. Other values throw `ParameterValidationError` before any request is sent. `RpcClientCache` caches offset requests under their own key, and calls without offsets send the same request as before.
+- Custom RPC clients can set `supportsSaplingDiffOffsets` to `true` if both methods forward offsets. Otherwise, `RpcClientCache` rejects nonzero offsets with `UnsupportedActionError`. Existing clients can still fetch the full state with zero or omitted offsets.
+
 ### `@taquito/tezosx` EVM public keys in alias materialization
 
 - `buildTezosAliasMaterialization` now sends an EVM public key as lowercase hex with a `0x04` prefix, whichever accepted form the caller passes. It previously sent the caller's string unchanged, so the same key gave different transfer parameters depending on its prefixes and letter case. The Horus kernel accepts all of these forms, so requests built with earlier versions still work.
