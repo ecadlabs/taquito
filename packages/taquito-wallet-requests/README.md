@@ -33,6 +33,6 @@ if (preview.valid && preview.kind === 'signed_message_text') {
 const payload = packMessageText('Tezos Signed Message: example.org 2026-12-03T10:00:00Z Log in');
 ```
 
-`inspectSignPayload` applies the signing-type rules of Beacon's `WalletClient` first, so a request that `WalletClient` rejects is never valid here.
+`inspectSignPayload` applies the signing-type rules of Beacon's `WalletClient` first, so a request that `WalletClient` rejects is never valid here. That includes a request without a signing type. For a payload that has no signing type by design, such as a WalletConnect `tezos_sign` request, use `inspectSignPayloadByPrefix(payload)`.
 
 See the [Wallet request checks](https://taquito.io/docs/wallet_requests) guide for details and limits.

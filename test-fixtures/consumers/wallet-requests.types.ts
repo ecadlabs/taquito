@@ -1,5 +1,6 @@
 import {
   inspectSignPayload,
+  inspectSignPayloadByPrefix,
   isPartialTezosOperation,
   sanitizePartialTezosOperations,
   type SignPayloadInspection,
@@ -33,4 +34,7 @@ const withFee: WalletPartialTezosOperation = { kind: OpKind.DELEGATION, fee: '1'
 const unchecked: ValidatedWalletPartialTezosOperation = delegation;
 // @ts-expect-error signing types are raw, operation or micheline
 inspectSignPayload('00', 'text');
-void [operations, withFee, unchecked];
+// @ts-expect-error a request without a signing type goes to inspectSignPayloadByPrefix
+inspectSignPayload('050007');
+const byPrefix: SignPayloadInspection = inspectSignPayloadByPrefix('050007');
+void [operations, withFee, unchecked, byPrefix];

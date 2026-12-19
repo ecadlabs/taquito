@@ -11,6 +11,8 @@ export default async function ({ assert, load }) {
     decodedText: 'Tezos Signed Message: é',
   });
   assert.equal(api.inspectSignPayload('0300', 'raw').valid, false);
+  assert.equal(api.inspectSignPayload(payload, undefined).valid, false);
+  assert.equal(api.inspectSignPayloadByPrefix(payload).kind, 'signed_message_text');
 
   const delegation = { kind: 'delegation', delegate: 'tz1VSUr8wwNhLAzempoch5d6hLRiTh8Cjcjb' };
   assert.equal(api.isPartialTezosOperation(delegation), true);

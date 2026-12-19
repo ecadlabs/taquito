@@ -3,6 +3,7 @@ import { assertSignPayloadConsistent } from '@ecadlabs/beacon-utils';
 import { packDataBytes } from '@taquito/michel-codec';
 import {
   inspectSignPayload,
+  inspectSignPayloadByPrefix,
   packMessageText,
   type SignPayloadSigningType,
 } from '../src/taquito-wallet-requests';
@@ -166,18 +167,32 @@ describe('inspectSignPayload with raw and operation requests', () => {
     expect(inspectSignPayload('03', 'operation')).toMatchObject({ valid: false });
   });
 
-  it('describes bytes by their prefix when no signing type is given', () => {
-    expect(inspectSignPayload('03ab')).toMatchObject({ valid: true, kind: 'operation' });
-    expect(inspectSignPayload('050007')).toMatchObject({ valid: true, kind: 'micheline' });
-    expect(inspectSignPayload('05ff')).toMatchObject({ valid: false });
-    expect(inspectSignPayload('ab')).toMatchObject({ valid: true, kind: 'raw_bytes' });
+  it('rejects a request that omits the signing type, as Beacon does', () => {
+    const request = JSON.parse(
+      JSON.stringify({ payload: packMessageText('Tezos Signed Message: hi') })
+    ) as { payload: string; signingType: SignPayloadSigningType };
+    const rejectedAsBeacon = {
+      valid: false,
+      reason: 'Unsupported signing type "undefined". Expected "raw", "operation", or "micheline".',
+    };
+    expect(inspectSignPayload(request.payload, request.signingType)).toEqual(rejectedAsBeacon);
+    expect(inspectSignPayload('0300ab', request.signingType)).toEqual(rejectedAsBeacon);
+  });
+});
+
+describe('inspectSignPayloadByPrefix', () => {
+  it('describes bytes by their prefix', () => {
+    expect(inspectSignPayloadByPrefix('03ab')).toMatchObject({ valid: true, kind: 'operation' });
+    expect(inspectSignPayloadByPrefix('050007')).toMatchObject({ valid: true, kind: 'micheline' });
+    expect(inspectSignPayloadByPrefix('05ff')).toMatchObject({ valid: false });
+    expect(inspectSignPayloadByPrefix('ab')).toMatchObject({ valid: true, kind: 'raw_bytes' });
   });
 });
 
 describe('agreement with Beacon WalletClient', () => {
   // [signing type, payload, Beacon accepts, preview is valid]
   // The preview is stricter where Beacon accepts: it requires hex and decodes 05 payloads.
-  const requests: [string, string, boolean, boolean][] = [
+  const requests: [unknown, string, boolean, boolean][] = [
     ['raw', '0300', false, false],
     ['raw', '0x03abcd', false, false],
     ['raw', '0X03AB', false, false],
@@ -199,6 +214,9 @@ describe('agreement with Beacon WalletClient', () => {
     ['micheline', '050', false, false],
     ['micheline', '', false, false],
     ['unknown', '050007', false, false],
+    [undefined, '050007', false, false],
+    [undefined, '0300ab', false, false],
+    [null, '050007', false, false],
   ];
 
   it.each(requests)(

@@ -198,55 +198,11 @@ const inspectMicheline = (normalizedHex: string): SignPayloadInspection => {
   }
 };
 
-/**
- * Describes the bytes of a TZIP-10 sign request so a wallet can show the user what they sign.
- * It does not change the request.
- *
- * With a signing type, the payload must first pass the rules of `assertSignPayloadConsistent`
- * from `@ecadlabs/beacon-utils`, which Beacon's `WalletClient` applies to every incoming sign
- * request. A request that check rejects is never reported as valid here, and `reason` is
- * Beacon's message. One example is a `raw` payload that starts with the `03` operation watermark.
- *
- * On top of that check, the payload must be nonempty, even-length hex with an optional `0x`
- * prefix, and at most 1 MiB. `raw` text is not guessed into bytes.
- *
- * - `05` payloads are decoded. A top-level string or bytes value is read directly, so it can use
- *   the full 1 MiB. Other values are decoded with `@taquito/michel-codec` up to 8 KiB and must
- *   re-encode to the same bytes. The codec drops a leading byte order mark from a nested string,
- *   so such a value fails that comparison. A string gets `decodedText`, and the kind
- *   `signed_message_text` when it starts with `Tezos Signed Message: `. That label is a display
- *   convention, not proof of a domain or freshness.
- * - `03` payloads get `validation: 'watermark_only'`. The preview does not decode the operation.
- * - Other `raw` payloads are `raw_bytes`. A `raw` payload that is not valid packed Micheline also
- *   falls back to `raw_bytes`; a `micheline` request does not.
- *
- * @param payload the request payload
- * @param signingType the request's signing type; without it the preview goes by the prefix
- * @returns a description of the bytes, or `valid: false` with a reason
- *
- * @example
- * ```typescript
- * import { inspectSignPayload } from '@taquito/wallet-requests';
- *
- * const preview = inspectSignPayload(request.payload, request.signingType);
- * if (!preview.valid) {
- *   // Reject the request, or warn the user: preview.reason
- * } else if (preview.kind === 'signed_message_text') {
- *   // Show preview.decodedText
- * }
- * ```
- */
-export const inspectSignPayload = (
+// The checks after Beacon's rules. `signingType` is undefined only for inspectSignPayloadByPrefix.
+const inspectBytes = (
   payload: string,
-  signingType?: SignPayloadSigningType
+  signingType: SignPayloadSigningType | undefined
 ): SignPayloadInspection => {
-  // Beacon's rules come first, so a request that WalletClient rejects gets the same message.
-  if (signingType !== undefined) {
-    const reason = signPayloadInconsistency(signingType, payload);
-    if (reason !== undefined) {
-      return rejected(reason);
-    }
-  }
   if (typeof payload !== 'string') {
     return rejected('Expected hex payload');
   }
@@ -263,8 +219,8 @@ export const inspectSignPayload = (
   if (signingType === 'micheline') {
     return inspectMicheline(normalizedHex);
   }
-  // A raw request with a 03 watermark was rejected above, so here 03 only marks an operation for
-  // an operation request or a request without a signing type.
+  // A raw request with a 03 watermark was rejected by Beacon's rules, so here 03 only marks an
+  // operation for an operation request or a payload inspected by its prefix.
   if (signingType === 'operation' || (normalizedHex.startsWith('03') && normalizedHex.length > 2)) {
     return normalizedHex.length > 2
       ? { valid: true, normalizedHex, kind: 'operation', validation: 'watermark_only' }
@@ -278,3 +234,75 @@ export const inspectSignPayload = (
   }
   return { valid: true, normalizedHex, kind: 'raw_bytes', validation: 'hex' };
 };
+
+/**
+ * Describes the bytes of a TZIP-10 sign request so a wallet can show the user what they sign.
+ * It does not change the request.
+ *
+ * The payload must first pass the rules of `assertSignPayloadConsistent` from
+ * `@ecadlabs/beacon-utils`, which Beacon's `WalletClient` applies to every incoming sign request.
+ * A request that check rejects is never reported as valid here, and `reason` is Beacon's message.
+ * Examples are a `raw` payload that starts with the `03` operation watermark, and a request
+ * without a signing type: `undefined`, `null` or any other value than `raw`, `operation` or
+ * `micheline` is rejected as Beacon rejects it. For a payload that comes without a signing type
+ * by design, use {@link inspectSignPayloadByPrefix}.
+ *
+ * On top of that check, the payload must be nonempty, even-length hex with an optional `0x`
+ * prefix, and at most 1 MiB. `raw` text is not guessed into bytes.
+ *
+ * - `05` payloads are decoded. A top-level string or bytes value is read directly, so it can use
+ *   the full 1 MiB. Other values are decoded with `@taquito/michel-codec` up to 8 KiB and must
+ *   re-encode to the same bytes. The codec drops a leading byte order mark from a nested string,
+ *   so such a value fails that comparison. A string gets `decodedText`, and the kind
+ *   `signed_message_text` when it starts with `Tezos Signed Message: `. That label is a display
+ *   convention, not proof of a domain or freshness.
+ * - `03` payloads get `validation: 'watermark_only'`. The preview does not decode the operation.
+ * - Other `raw` payloads are `raw_bytes`. A `raw` payload that is not valid packed Micheline also
+ *   falls back to `raw_bytes`; a `micheline` request does not.
+ *
+ * @param payload the request payload
+ * @param signingType the request's signing type, passed as received
+ * @returns a description of the bytes, or `valid: false` with a reason
+ *
+ * @example
+ * ```typescript
+ * import { inspectSignPayload } from '@taquito/wallet-requests';
+ *
+ * const preview = inspectSignPayload(request.payload, request.signingType);
+ * if (!preview.valid) {
+ *   // Reject the request, or warn the user: preview.reason
+ * } else if (preview.kind === 'signed_message_text') {
+ *   // Show preview.decodedText
+ * }
+ * ```
+ */
+export const inspectSignPayload = (
+  payload: string,
+  signingType: SignPayloadSigningType
+): SignPayloadInspection => {
+  // Beacon's rules come first, so a request that WalletClient rejects gets the same message.
+  const reason = signPayloadInconsistency(signingType, payload);
+  return reason === undefined ? inspectBytes(payload, signingType) : rejected(reason);
+};
+
+/**
+ * Describes sign-request bytes by their prefix, for a request that has no signing type by design,
+ * such as a WalletConnect `tezos_sign` request. Do not use it for a Beacon request whose
+ * `signingType` is missing; {@link inspectSignPayload} rejects that request as Beacon does.
+ *
+ * The payload must be nonempty, even-length hex with an optional `0x` prefix, at most 1 MiB. `03`
+ * followed by at least one byte is an `operation`. A `05` payload must be canonical packed
+ * Micheline, as for a `micheline` request. Anything else is `raw_bytes`.
+ *
+ * @param payload the request payload
+ * @returns a description of the bytes, or `valid: false` with a reason
+ *
+ * @example
+ * ```typescript
+ * import { inspectSignPayloadByPrefix } from '@taquito/wallet-requests';
+ *
+ * const preview = inspectSignPayloadByPrefix(params.payload);
+ * ```
+ */
+export const inspectSignPayloadByPrefix = (payload: string): SignPayloadInspection =>
+  inspectBytes(payload, undefined);

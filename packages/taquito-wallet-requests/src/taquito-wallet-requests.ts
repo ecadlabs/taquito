@@ -12,6 +12,7 @@ export {
 export {
   packMessageText,
   inspectSignPayload,
+  inspectSignPayloadByPrefix,
   type SignPayloadInspection,
   type SignPayloadSigningType,
 } from './sign-payload';

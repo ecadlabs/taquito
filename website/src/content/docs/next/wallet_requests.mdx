@@ -62,7 +62,9 @@ if (!preview.valid) {
 }
 ```
 
-Beacon's `SigningType` values can be passed as the signing type. With a signing type, the payload must first pass the rules that Beacon's `WalletClient` applies to every incoming sign request (`assertSignPayloadConsistent` in `@ecadlabs/beacon-utils`). A request that `WalletClient` rejects is never valid here, and `reason` is Beacon's error message. For example, a `raw` payload that starts with the `03` operation watermark is invalid. Without a signing type, the bytes are described by their prefix.
+Beacon's `SigningType` values can be passed as the signing type. The payload must first pass the rules that Beacon's `WalletClient` applies to every incoming sign request (`assertSignPayloadConsistent` in `@ecadlabs/beacon-utils`). A request that `WalletClient` rejects is never valid here, and `reason` is Beacon's error message. For example, a `raw` payload that starts with the `03` operation watermark is invalid, and so is a request whose `signingType` is missing, `undefined` or `null`.
+
+Some requests have no signing type by design, such as a WalletConnect `tezos_sign` request. For those, `inspectSignPayloadByPrefix(payload)` describes the bytes by their prefix: `03` followed by at least one byte is an operation, a `05` payload must be canonical packed Micheline, and anything else is `raw_bytes`. Don't use it for a Beacon request that lacks `signingType`; Beacon rejects that request.
 
 The preview then requires nonempty, even-length hex with an optional `0x` prefix, at most 1 MiB. It returns the hex in lowercase as `normalizedHex`. It does not guess whether `raw` text such as `Hello Tezos` should be encoded as UTF-8; such a payload is invalid here.
 
