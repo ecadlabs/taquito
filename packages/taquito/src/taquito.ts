@@ -16,7 +16,7 @@ import { format } from '@taquito/utils';
 import { GlobalConstantsProvider } from './global-constants/interface-global-constants-provider';
 import { NoopGlobalConstantsProvider } from './global-constants/noop-global-constants-provider';
 import { Packer } from './packer/interface';
-import { RpcPacker } from './packer/rpc-packer';
+import { MichelCodecPacker } from './packer/michel-codec-packer';
 import { TzReadProvider } from './read-provider/interface';
 import { RpcReadAdapter } from './read-provider/rpc-read-adapter';
 import { PreparationProvider } from './prepare/interface';
@@ -75,6 +75,7 @@ export {
   BigMapQuery,
   SaplingStateQuery,
   BlockIdentifier,
+  BlockConfirmationSummary,
   TzReadProvider,
 } from './read-provider/interface';
 export { RpcReadAdapter } from './read-provider/rpc-read-adapter';
@@ -279,16 +280,17 @@ export class TezosToolkit {
   }
 
   /**
-   * Sets Packer provider on the Tezos Taquito instance
+   * Sets Packer provider on the Tezos Taquito instance.
+   * Defaults to `MichelCodecPacker` for local packing without RPC round-trips.
    *
    * @param packer packer to use to interact with the Tezos network
    *
-   * @example Tezos.setPackerProvider(new MichelCodecPacker())
+   * @example Tezos.setPackerProvider(Tezos.getFactory(RpcPacker)())
    *
    */
   setPackerProvider(packer?: SetProviderOptions['packer']) {
     if (!this._options.packer && typeof packer === 'undefined') {
-      const p = this.getFactory(RpcPacker)();
+      const p = new MichelCodecPacker();
       this._context.setDefaultPacker(p);
       this._options.packer = p;
     } else if (typeof packer !== 'undefined') {
@@ -456,6 +458,17 @@ export class TezosToolkit {
    */
   get globalConstants() {
     return this._context.globalConstantsProvider;
+  }
+
+  /**
+   * Drop the contract code, entrypoints and parsed schemas that `contract.at()` and
+   * `wallet.at()` cache for `head` (see `config.cacheContractDefinitions`). A long-running
+   * process can call this after a protocol migration, which can rewrite contract code.
+   *
+   * @example Tezos.clearContractCache();
+   */
+  clearContractCache(): void {
+    this._context.clearContractCache();
   }
 
   /**

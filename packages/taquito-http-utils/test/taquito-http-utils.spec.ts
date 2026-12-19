@@ -1047,5 +1047,25 @@ describe('HttpBackend', () => {
         }),
       ]);
     });
+
+    it('serializes null-prototype query objects without throwing', async () => {
+      const mockFetch = vi.fn().mockResolvedValue(mockResponse({ body: '{"ok":true}' }));
+      vi.stubGlobal('fetch', mockFetch);
+      const backend = new HttpBackend();
+      const query = Object.create(null);
+      query.level = 42;
+      query.all = null;
+
+      await backend.createRequest({
+        url: 'https://rpc.example.com/blocks',
+        method: 'GET',
+        query,
+      });
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        'https://rpc.example.com/blocks?level=42&all',
+        expect.any(Object)
+      );
+    });
   });
 });

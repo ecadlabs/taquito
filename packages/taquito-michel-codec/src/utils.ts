@@ -432,7 +432,36 @@ export function parseDate(a: StringLiteral | IntLiteral): Date | null {
   return null;
 }
 
+const HEX_BYTES = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0'));
+// Value of each ASCII hex digit, or -1. Codes of 128 and above are checked before the lookup.
+const HEX_NIBBLES = new Int8Array(128).fill(-1);
+for (let i = 0; i < 16; i++) {
+  HEX_NIBBLES['0123456789abcdef'.charCodeAt(i)] = i;
+  HEX_NIBBLES['0123456789ABCDEF'.charCodeAt(i)] = i;
+}
+
 export function parseHex(s: string): number[] {
+  const res: number[] = [];
+  if (s.length % 2 === 0) {
+    for (let i = 0; i < s.length; i += 2) {
+      const hi = s.charCodeAt(i);
+      const lo = s.charCodeAt(i + 1);
+      const byte = hi < 128 && lo < 128 ? (HEX_NIBBLES[hi] << 4) | HEX_NIBBLES[lo] : -1;
+      if (byte < 0) {
+        break;
+      }
+      res.push(byte);
+    }
+    if (res.length * 2 === s.length) {
+      return res;
+    }
+  }
+  // Odd length or a character that is not a hex digit: keep the `parseInt` behaviour
+  // for those inputs, including the error it raises.
+  return parseHexWithParseInt(s);
+}
+
+function parseHexWithParseInt(s: string): number[] {
   const res: number[] = [];
   for (let i = 0; i < s.length; i += 2) {
     const ss = s.slice(i, i + 2);
@@ -445,6 +474,10 @@ export function parseHex(s: string): number[] {
   return res;
 }
 
-export function hexBytes(bytes: number[]): string {
-  return bytes.map((x) => ((x >> 4) & 0xf).toString(16) + (x & 0xf).toString(16)).join('');
+export function hexBytes(bytes: ArrayLike<number>): string {
+  let hex = '';
+  for (let i = 0; i < bytes.length; i++) {
+    hex += HEX_BYTES[bytes[i] & 0xff];
+  }
+  return hex;
 }

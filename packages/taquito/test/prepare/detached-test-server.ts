@@ -56,7 +56,21 @@ export async function fixtureServer() {
     else if (path.endsWith('/protocols'))
       value = { protocol: vector.protocol, next_protocol: vector.protocol };
     else if (path.endsWith('/hash')) value = vector.operation.branch;
+    else if (path.endsWith('/header/shell'))
+      value = {
+        level: 1,
+        proto: 1,
+        predecessor: vector.operation.branch,
+        timestamp: '2026-01-01T00:00:00Z',
+        validation_pass: 4,
+        operations_hash: '',
+        fitness: [],
+        context: '',
+      };
+    else if (path.endsWith('/operation_hashes'))
+      value = [[], [], [], injectedHash ? [injectedHash] : []];
     else if (path.endsWith('/header')) value = { hash: vector.operation.branch, level: 1 };
+    else if (path.endsWith('/counter')) value = '0';
     else if (path.endsWith('/manager_key')) value = revealed ? vector.publicKey : null;
     else if (path.endsWith('/balance')) value = '100000000';
     else if (path.endsWith('/chain_id')) value = 'NetXdQprcVkpaWU';
