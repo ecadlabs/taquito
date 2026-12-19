@@ -155,10 +155,20 @@ export const DEFAULT_FAILOVER_SCHEDULE: FailoverSchedule = {
   budgetMs: 120_000,
 };
 
+/** The endpoint that requests start on. `url` is unset until the first switch (primary). */
+export interface CurrentEndpoint {
+  url?: string;
+}
+
 export interface FailoverHttpBackendOptions {
   timeout?: number;
   onDiagnostic?: (payload: Record<string, unknown>) => void;
   schedule?: Partial<FailoverSchedule>;
+  /**
+   * Backends given the same object start on the same endpoint and switch together. Without it,
+   * each backend keeps its own.
+   */
+  currentEndpoint?: CurrentEndpoint;
 }
 
 // How a failed attempt affects the rest of the request.
@@ -200,8 +210,19 @@ const describeFailure = (error: unknown) => {
  * for idempotent read and simulation requests. It tries each endpoint once or twice, then the
  * next, and repeats passes over all endpoints until {@link FailoverSchedule.budgetMs} runs out.
  * These requests ignore `TAQUITO_HTTP_RETRY_COUNT`. Real Tezos protocol 500s never fail over.
- * `/injection/operation` and other requests go to the primary only, with the inherited
+ * `/injection/operation` and other requests go to the current endpoint only, with the inherited
  * `HttpBackend` retries.
+ *
+ * The current endpoint starts as the primary. When a request fails over and another endpoint
+ * answers, that endpoint becomes the current one, and every later request starts there until it
+ * fails. A node that is behind rejects a branch it has not seen yet, so the branch read and the
+ * injection of one operation should reach the same node. That holds unless any request in the
+ * file, from any toolkit sharing the current endpoint, fails over between the branch read and the
+ * injection: the injection then goes to the new node. Such requests include the operation's own
+ * reads, forge, simulation and preapply, confirmation polls, and other operations' requests. The
+ * branch read can also be an `RpcClientCache` hit up to `RPC_CACHE_MILLISECONDS` (default 1000) old,
+ * made for an earlier estimate or operation. With the branch at `head~2`, that injection fails
+ * only if the new node is 3 or more blocks behind the old one.
  */
 export class FailoverHttpBackend extends HttpBackend {
   private readonly primaryRpc: string;
@@ -209,6 +230,7 @@ export class FailoverHttpBackend extends HttpBackend {
   private readonly onDiagnostic?: (payload: Record<string, unknown>) => void;
   private readonly attemptTimeoutMs: number;
   private readonly schedule: FailoverSchedule;
+  private readonly currentEndpoint: CurrentEndpoint;
 
   constructor(
     primaryRpc: string,
@@ -224,16 +246,31 @@ export class FailoverHttpBackend extends HttpBackend {
     this.onDiagnostic = options?.onDiagnostic;
     this.attemptTimeoutMs = options?.timeout ?? 30000;
     this.schedule = { ...DEFAULT_FAILOVER_SCHEDULE, ...options?.schedule };
+    this.currentEndpoint = options?.currentEndpoint ?? {};
+  }
+
+  /** Index of the current endpoint; the primary when it is not one of this backend's. */
+  private get current(): number {
+    const { url } = this.currentEndpoint;
+    const index = url === undefined ? 0 : this.endpoints.indexOf(url);
+    return index < 0 ? 0 : index;
   }
 
   override async createRequest<T>(options: HttpRequestOptions, data?: object | string): Promise<T> {
+    const toPrimary = options.url.startsWith(this.primaryRpc);
     const canFailover =
       this.endpoints.length > 1 &&
-      options.url.startsWith(this.primaryRpc) &&
+      toPrimary &&
       isFailoverEligibleRequest(options.method, options.url);
 
     if (!canFailover) {
-      return this.runWithDiagnostics(() => super.createRequest<T>(options, data), options);
+      const routed: HttpRequestOptions = toPrimary
+        ? {
+            ...options,
+            url: `${this.endpoints[this.current]}${options.url.slice(this.primaryRpc.length)}`,
+          }
+        : options;
+      return this.runWithDiagnostics(() => super.createRequest<T>(routed, data), routed);
     }
 
     const { attemptsPerEndpoint, endpointRetryDelayMs, passDelayBaseMs, passDelayMaxMs, budgetMs } =
@@ -266,17 +303,21 @@ export class FailoverHttpBackend extends HttpBackend {
       return lastError;
     };
 
+    // Start on the current endpoint and go round the list from there.
+    const first = this.current;
+    const count = this.endpoints.length;
     for (;;) {
       passes++;
       let sawOutage = false;
-      for (let i = 0; i < this.endpoints.length; i++) {
-        const endpoint = this.endpoints[i];
+      for (let n = 0; n < count; n++) {
+        const index = (first + n) % count;
+        const endpoint = this.endpoints[index];
         const attemptOptions: HttpRequestOptions = { ...options, url: `${endpoint}${suffix}` };
         for (let attempt = 0; attempt < attemptsPerEndpoint; attempt++) {
           const remaining = deadline - Date.now();
           if (remaining <= 0) throw giveUp();
           try {
-            return await this.runWithDiagnostics(
+            const result = await this.runWithDiagnostics(
               () =>
                 this.requestOnce<T>(
                   {
@@ -287,6 +328,10 @@ export class FailoverHttpBackend extends HttpBackend {
                 ),
               attemptOptions
             );
+            // An answer from the endpoint this request started on leaves the current one alone,
+            // so a request that started before a switch does not undo it.
+            if (index !== first) this.switchTo(index, method, path);
+            return result;
           } catch (error) {
             if (options.signal?.aborted) throw error;
             const kind = this.classifyFailure(error, method, path);
@@ -298,8 +343,8 @@ export class FailoverHttpBackend extends HttpBackend {
             await sleep(Math.min(withJitter(endpointRetryDelayMs), remaining), options.signal);
           }
         }
-        const next = this.endpoints[i + 1];
-        if (next !== undefined) {
+        if (n + 1 < count) {
+          const next = this.endpoints[(index + 1) % count];
           this.onDiagnostic?.({
             stage: 'rpc-failover',
             method,
@@ -326,6 +371,19 @@ export class FailoverHttpBackend extends HttpBackend {
       });
       await sleep(delay, options.signal);
     }
+  }
+
+  private switchTo(index: number, method: string, path: string) {
+    const from = this.current;
+    if (index === from) return;
+    this.onDiagnostic?.({
+      stage: 'rpc-endpoint-switch',
+      fromEndpoint: this.endpoints[from],
+      toEndpoint: this.endpoints[index],
+      method,
+      path,
+    });
+    this.currentEndpoint.url = this.endpoints[index];
   }
 
   /** One attempt without the inherited retries, mirroring `HttpBackend` errors. */

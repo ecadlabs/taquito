@@ -1,10 +1,10 @@
-import { CONFIGS, waitForRpcState } from '../../config';
+import { CONFIGS, createRpcClient, waitForRpcState } from '../../config';
 import { DefaultContractType, TezosToolkit } from '@taquito/taquito';
-import { RpcClient, TicketTokenParams } from '@taquito/rpc';
+import { TicketTokenParams } from '@taquito/rpc';
 
-CONFIGS().forEach(({ lib, rpc, setup, createAddress, knownTicketContract }) => {
+CONFIGS().forEach(({ lib, rpc, networkName, setup, createAddress, knownTicketContract }) => {
   const Tezos = lib;
-  const client = new RpcClient(rpc);
+  const client = createRpcClient(rpc, networkName);
 
   let ticketSendContract: DefaultContractType;
   let recipient: TezosToolkit;
