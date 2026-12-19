@@ -155,7 +155,7 @@ export const DEFAULT_FAILOVER_SCHEDULE: FailoverSchedule = {
   budgetMs: 120_000,
 };
 
-/** The endpoint that requests start on. `url` is unset while that is the primary. */
+/** The endpoint that requests start on. `url` is unset until the first switch (primary). */
 export interface CurrentEndpoint {
   url?: string;
 }
@@ -216,11 +216,13 @@ const describeFailure = (error: unknown) => {
  * The current endpoint starts as the primary. When a request fails over and another endpoint
  * answers, that endpoint becomes the current one, and every later request starts there until it
  * fails. A node that is behind rejects a branch it has not seen yet, so the branch read and the
- * injection of one operation should reach the same node. That holds unless any request of the
- * operation after or alongside the branch read (counter, manager_key, RPC forge, simulation,
- * preapply), from this or another toolkit of the file, fails over first: the injection then goes
- * to the new node. With the branch at `head~2`, that injection fails only if the new node is 3 or
- * more blocks behind the old one.
+ * injection of one operation should reach the same node. That holds unless any request in the
+ * file, from any toolkit sharing the current endpoint, fails over between the branch read and the
+ * injection: the injection then goes to the new node. Such requests include the operation's own
+ * reads, forge, simulation and preapply, confirmation polls, and other operations' requests. The
+ * branch read can also be an `RpcClientCache` hit up to `RPC_CACHE_MILLISECONDS` (default 1000) old,
+ * made for an earlier estimate or operation. With the branch at `head~2`, that injection fails
+ * only if the new node is 3 or more blocks behind the old one.
  */
 export class FailoverHttpBackend extends HttpBackend {
   private readonly primaryRpc: string;
