@@ -1,3 +1,4 @@
+import { signOperation } from '../operations/sign-operation';
 import { HttpResponseError, STATUS_CODE } from '@taquito/http-utils';
 import { BigMapKeyType, MichelsonMap, MichelsonMapKey, Schema } from '@taquito/michelson-encoder';
 import {
@@ -19,8 +20,6 @@ import {
   OperationContentsUpdateConsensusKey,
   OperationContentsUpdateCompanionKey,
   ScriptResponse,
-  EntrypointsResponse,
-  ScriptedContracts,
 } from '@taquito/rpc';
 import {
   encodeExpr,
@@ -102,7 +101,11 @@ import { Provider } from '../provider';
 import { PrepareProvider } from '../prepare';
 import { FailingNoopOperation } from '../operations/failing-noop-operation';
 import { BlockIdentifier, isBlockHashIdentifier } from '../read-provider/interface';
-import { isNotFoundError, retryOnNotFound } from './not-found-retry';
+import { retryOnNotFound } from './not-found-retry';
+import {
+  loadContractDefinitionForAt,
+  loadContractDefinitionForExactBlock,
+} from './contract-definition-cache';
 
 export class RpcContractProvider extends Provider implements ContractProvider, StorageProvider {
   constructor(
@@ -998,7 +1001,7 @@ export class RpcContractProvider extends Provider implements ContractProvider, S
       branch: hash,
       contents: [op],
     });
-    const { prefixSig } = await this.signer.sign(forged, new Uint8Array([3]));
+    const { prefixSig } = await signOperation(this.context, forged);
     return {
       signature: prefixSig,
       bytes: forged,
@@ -1030,46 +1033,30 @@ export class RpcContractProvider extends Provider implements ContractProvider, S
     if (addressValidation !== ValidationResult.VALID) {
       throw new InvalidContractAddressError(address, addressValidation);
     }
-    const rpc = this.context.withExtensions().rpc;
-    const readProvider = this.context.withExtensions().readProvider;
+    const extendedContext = this.context.withExtensions();
+    const rpc = extendedContext.rpc;
+    const readProvider = extendedContext.readProvider;
+    const useCache = this.context.config.cacheContractDefinitions !== false;
 
-    const loadContractState = async (
-      requestedBlock: BlockIdentifier
-    ): Promise<{ script: ScriptedContracts; entrypoints: EntrypointsResponse }> => {
-      const script = await readProvider.getScript(address, requestedBlock);
-      const entrypoints =
-        requestedBlock === 'head'
-          ? await readProvider.getEntrypoints(address)
-          : await rpc.getEntrypoints(address, { block: String(requestedBlock) });
-
-      return { script, entrypoints };
-    };
-
-    let contractState: { script: ScriptedContracts; entrypoints: EntrypointsResponse };
-
-    try {
-      contractState = await loadContractState(block);
-    } catch (error) {
-      // Shadownet's rolling nodes occasionally 404 a just-originated contract at the exact
-      // inclusion level even after confirmation. Retry at head so the contract abstraction still
-      // resolves once the node's contract index catches up. The head index can lag briefly too,
-      // so give it a few bounded retries before surfacing the 404.
-      if (block !== 'head' && isNotFoundError(error)) {
-        contractState = await retryOnNotFound(() => loadContractState('head'));
-      } else {
-        throw error;
-      }
-    }
+    const definition = await loadContractDefinitionForAt(
+      address,
+      block,
+      rpc,
+      readProvider,
+      this.context.contractDefinitionCache,
+      useCache
+    );
 
     const abs = new ContractAbstraction(
       address,
-      contractState.script,
+      definition.script,
       this,
       this,
-      contractState.entrypoints,
+      definition.entrypoints,
       rpc,
       readProvider,
-      'head'
+      'head',
+      definition.schemas
     );
     return contractAbstractionComposer(abs, this.context);
   }
@@ -1084,19 +1071,30 @@ export class RpcContractProvider extends Provider implements ContractProvider, S
       throw new InvalidContractAddressError(address, addressValidation);
     }
 
-    const rpc = this.context.withExtensions().rpc;
-    const readProvider = this.context.withExtensions().readProvider;
-    const script = await readProvider.getScript(address, block);
-    const entrypoints = await rpc.getEntrypoints(address, { block: String(block) });
-    const abs = new ContractAbstraction(
+    const extendedContext = this.context.withExtensions();
+    const rpc = extendedContext.rpc;
+    const readProvider = extendedContext.readProvider;
+    const useCache = this.context.config.cacheContractDefinitions !== false;
+
+    const definition = await loadContractDefinitionForExactBlock(
       address,
-      script,
-      this,
-      this,
-      entrypoints,
+      block,
       rpc,
       readProvider,
-      block
+      this.context.contractDefinitionCache,
+      useCache
+    );
+
+    const abs = new ContractAbstraction(
+      address,
+      definition.script,
+      this,
+      this,
+      definition.entrypoints,
+      rpc,
+      readProvider,
+      block,
+      definition.schemas
     );
 
     return contractAbstractionComposer(abs, this.context);

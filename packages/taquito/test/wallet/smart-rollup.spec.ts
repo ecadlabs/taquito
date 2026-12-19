@@ -72,6 +72,16 @@ function setup(contents: OperationContentsAndResult[] = []) {
     hash: block.hash,
     content: { command: 'activate', hash: '', fitness: [], protocol_parameters: '' },
   });
+  vi.spyOn(rpc, 'getBlockHeaderShell').mockResolvedValue({
+    level: block.header.level,
+    proto: block.header.proto,
+    predecessor: block.header.predecessor,
+    timestamp: '2026-10-22T00:00:00Z',
+    validation_pass: block.header.validation_pass,
+    operations_hash: block.header.operations_hash,
+    fitness: block.header.fitness,
+    context: block.header.context,
+  });
   vi.spyOn(rpc, 'getBlockHash').mockResolvedValue(block.hash);
   vi.spyOn(rpc, 'getBlock').mockResolvedValue(block);
   return { tezos, provider, rpc };
@@ -262,7 +272,7 @@ it('defers mapping until send and anchors before submission', async () => {
   expect(provider.sendOperations).toHaveBeenCalledWith([
     { ...messages, kind: OpKind.SMART_ROLLUP_ADD_MESSAGES },
   ]);
-  expect(vi.mocked(rpc.getBlockHeader).mock.invocationCallOrder[0]).toBeLessThan(
+  expect(vi.mocked(rpc.getBlockHeaderShell).mock.invocationCallOrder[0]).toBeLessThan(
     vi.mocked(provider.sendOperations).mock.invocationCallOrder[0]
   );
   expect(rpc.getBlock).toHaveBeenCalledWith({ block: '100' });

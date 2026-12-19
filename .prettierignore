@@ -1,0 +1,3 @@
+# Recorded RPC responses. replay.js record rewrites shadownet-replay.json with its own
+# layout, and fa2-script.json is kept as the node returned it.
+scripts/wire-bench/fixtures/
