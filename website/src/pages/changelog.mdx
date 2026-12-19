@@ -10,10 +10,12 @@ layout: ../layouts/MarkdownLayout.astro
 
 - New package for wallets that receive requests from dApps. `sanitizePartialTezosOperations` copies the supported fields of requested manager operations and drops a dApp-supplied `source`, `fee` or `counter`. `isPartialTezosOperation` returns `false` for an operation that has them. `inspectSignPayload` describes the bytes of a TZIP-10 sign request and applies the same signing-type rules as Beacon's `WalletClient`, so it rejects a request without a signing type. `inspectSignPayloadByPrefix` describes a payload that has no signing type by design, such as a WalletConnect `tezos_sign` payload. Both mark raw bytes that start with a consensus watermark (`01`, `02`, `11`, `12`, `13`) with `consensusWatermark: true`, and decoded text that contains control or bidirectional control characters with `hasControlCharacters: true`. `packMessageText` packs text as a Michelson string.
 
-### `@taquito/rpc` smart rollup operation types
+### `@taquito/rpc` smart rollup operation types (breaking type changes)
 
-- `OperationContentsSmartRollupCement` no longer includes `commitment`. Remove that field when you construct a cement operation.
-- `SmartRollupRefutationMoveStepDissection.tick` now has type `string`. Use decimal strings such as `"0"` and `"22000000000"` in refutations. The wallet request checks follow both RPC changes.
+Both changes follow the Octez operation schema. Code that sets `commitment` or reads `tick` as a number no longer compiles.
+
+- **Breaking type change:** `OperationContentsSmartRollupCement` no longer includes `commitment`. Remove that field when you construct a cement operation.
+- **Breaking type change:** `SmartRollupRefutationMoveStepDissection.tick` now has type `string`. Use decimal strings such as `"0"` and `"22000000000"` in refutations. The wallet request checks follow both RPC changes.
 
 ### `@taquito/rpc` Sapling diff offsets
 
