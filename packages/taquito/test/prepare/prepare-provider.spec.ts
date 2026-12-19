@@ -347,10 +347,13 @@ describe('PrepareProvider test', () => {
         storage: () => new MichelsonMap(),
         init: [],
       });
+      // Octez rejects `contract` in storage except inside a lambda, so the parameter types are
+      // tested as `lambda (contract param) unit`.
+      const lambdaCode = [{ prim: 'DROP' }, { prim: 'UNIT' }];
       const inContract = (param: Expr) => ({
-        type: { prim: 'option', args: [{ prim: 'contract', args: [param] }] },
-        storage: () => null,
-        init: { prim: 'None' },
+        type: { prim: 'lambda', args: [{ prim: 'contract', args: [param] }, unit] },
+        storage: () => lambdaCode,
+        init: lambdaCode,
       });
       const named = (cs: { type: Expr }[]) =>
         cs.map((c) => ({ ...c, name: emitMicheline(c.type) }));
