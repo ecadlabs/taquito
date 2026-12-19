@@ -85,6 +85,12 @@ export type SignPayloadSigningType = 'raw' | 'operation' | 'micheline';
  * payloads, so the preview stays valid. A wallet should refuse to sign them with a baker or
  * consensus key, or at least warn the user prominently.
  *
+ * `hasControlCharacters: true` marks a `decodedText` that contains a control character other than
+ * tab and line feed (U+0000 to U+001F, U+007F to U+009F) or a bidirectional control character
+ * such as U+202E RIGHT-TO-LEFT OVERRIDE. Rendered as is, such text can display in a different order
+ * than it is stored, or hide parts of it. Show these characters escaped, or warn the user. The
+ * flag concerns display only: `decodedText` and `normalizedHex` still hold exactly the signed bytes.
+ *
  * @example
  * ```typescript
  * import { inspectSignPayload, type SignPayloadInspection } from '@taquito/wallet-requests';
@@ -101,6 +107,7 @@ export type SignPayloadInspection =
       kind: 'signed_message_text' | 'micheline';
       validation: 'canonical_micheline';
       decodedText?: string;
+      hasControlCharacters?: true;
     }
   | { valid: true; normalizedHex: string; kind: 'operation'; validation: 'watermark_only' }
   | {
@@ -120,6 +127,9 @@ const RAW_OPERATION_WATERMARK = /^(?:0x)?03[0-9a-f]{2}/i;
 // RAW_CONSENSUS_WATERMARK_RE in `@ecadlabs/beacon-utils` 4.9.0-ecad
 const RAW_CONSENSUS_WATERMARK = /^(?:0x)?(?:01|02|11|12|13)[0-9a-fA-F]{2}/i;
 const HEX = /^[0-9a-f]+$/i;
+// C0 and C1 controls other than tab and line feed, and the Unicode Bidi_Control characters
+// (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069).
+const CONTROL_CHARACTER = /(?![\t\n])[\p{Cc}\p{Bidi_Control}]/u;
 
 const rejected = (reason: string): SignPayloadInspection => ({ valid: false, reason });
 
@@ -170,6 +180,9 @@ const michelineResult = (normalizedHex: string, decodedText?: string): SignPaylo
   kind: decodedText?.startsWith(SIGNED_MESSAGE_PREFIX) ? 'signed_message_text' : 'micheline',
   validation: 'canonical_micheline',
   ...(decodedText !== undefined ? { decodedText } : {}),
+  ...(decodedText !== undefined && CONTROL_CHARACTER.test(decodedText)
+    ? { hasControlCharacters: true }
+    : {}),
 });
 
 const inspectScalar = (normalizedHex: string): SignPayloadInspection => {

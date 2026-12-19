@@ -56,6 +56,38 @@ describe('inspectSignPayload', () => {
       decodedText: 'é',
     });
   });
+
+  it.each([
+    ['a right-to-left override', 'pay ‮0001 ꜩ to Bob‬'],
+    ['a directional isolate', 'pay ⁧Bob⁩'],
+    ['a right-to-left mark', 'a‏b'],
+    ['an Arabic letter mark', 'a؜b'],
+    ['NUL', 'a\u0000b'],
+    ['a carriage return', 'a\rb'],
+    ['an escape', 'a\u001b[2Jb'],
+    ['DEL', 'a\u007fb'],
+    ['a C1 control', 'a\u0085b'],
+  ])('flags decoded text with %s', (_name, text) => {
+    const decodedText = 'Tezos Signed Message: ' + text;
+    const payload = packMessageText(decodedText);
+    expect(inspectSignPayload(payload, 'micheline')).toEqual({
+      valid: true,
+      normalizedHex: payload,
+      kind: 'signed_message_text',
+      validation: 'canonical_micheline',
+      decodedText,
+      hasControlCharacters: true,
+    });
+    expect(inspectSignPayload(payload, 'raw')).toMatchObject({ hasControlCharacters: true });
+  });
+
+  it('does not flag tabs, line feeds or other text', () => {
+    for (const text of ['a\tb\nc', 'é 🌍 ꜩ', '﻿a', 'Tezos Signed Message: hi', '']) {
+      expect(inspectSignPayload(packMessageText(text), 'micheline')).not.toHaveProperty(
+        'hasControlCharacters'
+      );
+    }
+  });
 });
 
 const len4 = (bytes: number) => bytes.toString(16).padStart(8, '0');
