@@ -848,6 +848,111 @@ describe('WalletOperation', () => {
         expect(error).toMatchObject({ offBranch: undefined, cause: expect.any(HttpResponseError) });
       });
 
+      // A finished search found the operation off the fork head; the canonical chain that
+      // follows still includes it, but its checks fail.
+      const forkThenCanonical = (seed: number) => {
+        const genesis = hashAt(seed);
+        const inclusion = chainBlock(hashAt(seed + 1), 10, genesis, true);
+        const second = chainBlock(hashAt(seed + 2), 11, inclusion.hash);
+        const fork10 = chainBlock(hashAt(seed + 3), 10, genesis);
+        const fork11 = chainBlock(hashAt(seed + 4), 11, fork10.hash);
+        const forkHead = chainBlock(hashAt(seed + 5), 12, fork11.hash);
+        const forkChild = chainBlock(hashAt(seed + 6), 13, forkHead.hash);
+        const third = chainBlock(hashAt(seed + 7), 12, second.hash);
+        const fourth = chainBlock(hashAt(seed + 8), 13, third.hash);
+        const fifth = chainBlock(hashAt(seed + 9), 14, fourth.hash);
+        const blocks = new Map([fork10, fork11].map((block) => [block.hash, block]));
+        const reads = { down: false };
+        const readProvider = {
+          getBlockHash: vi.fn(async () => {
+            if (reads.down) throw serverError();
+            return fork10.hash;
+          }),
+          getBlock: vi.fn(async (hash: string) => {
+            if (reads.down) throw serverError();
+            return blocks.get(hash);
+          }),
+        };
+        const heads = new Subject<BlockResponse>();
+        const op = new WalletOperation(
+          opHash,
+          { config: {}, readProvider } as unknown as Context,
+          heads
+        );
+        const push = async (...blocks: BlockResponse[]) => {
+          for (const block of blocks) {
+            heads.next(block);
+            await flush();
+          }
+        };
+        const timeOut = () =>
+          heads.error(new ConfirmationTimeoutError('Confirmation polling timed out'));
+        return {
+          op,
+          reads,
+          push,
+          timeOut,
+          inclusion,
+          second,
+          forkHead,
+          forkChild,
+          third,
+          fourth,
+          fifth,
+        };
+      };
+
+      it('does not report a reorg found on a fork head once later heads could not be checked', async () => {
+        const chain = forkThenCanonical(9000);
+        const pending = chain.op.confirmation(3).catch((e: unknown) => e);
+        await chain.push(chain.inclusion, chain.second, chain.forkHead);
+        chain.reads.down = true;
+        await chain.push(chain.third, chain.fourth, chain.fifth);
+        chain.timeOut();
+
+        const error = await pending;
+
+        expect(error).toBeInstanceOf(ConfirmationTimeoutError);
+        expect(error).toMatchObject({
+          offBranch: { inclusionBlockHash: chain.inclusion.hash, headHash: chain.forkHead.hash },
+          cause: expect.any(HttpResponseError),
+        });
+      });
+
+      it('does not report a reorg found by an earlier subscription once later heads could not be checked', async () => {
+        const chain = forkThenCanonical(9100);
+        const first = chain.op.confirmationObservable(3).subscribe({ error: () => undefined });
+        await chain.push(chain.inclusion, chain.second, chain.forkHead);
+        first.unsubscribe();
+        chain.reads.down = true;
+
+        const pending = chain.op.confirmation(3).catch((e: unknown) => e);
+        await chain.push(chain.third, chain.fourth);
+        chain.timeOut();
+
+        const error = await pending;
+
+        expect(error).toBeInstanceOf(ConfirmationTimeoutError);
+        expect(error).toMatchObject({ cause: expect.any(HttpResponseError) });
+      });
+
+      it('reports a reorg found on a fork head while later heads extend it', async () => {
+        const chain = forkThenCanonical(9200);
+        const pending = chain.op.confirmation(3).catch((e: unknown) => e);
+        await chain.push(chain.inclusion, chain.second, chain.forkHead);
+        chain.reads.down = true;
+        await chain.push(chain.forkChild);
+        chain.timeOut();
+
+        const error = await pending;
+
+        expect(error).toBeInstanceOf(OperationReorgError);
+        expect(error).toMatchObject({
+          inclusionBlockHash: chain.inclusion.hash,
+          headHash: chain.forkChild.hash,
+        });
+      });
+
       it('does not carry an unfinished check into a later confirmation call', async () => {
         const genesis = hashAt(9997);
         const inclusion = chainBlock(hashAt(21), 10, genesis, true);

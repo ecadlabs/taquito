@@ -21,10 +21,10 @@ export class ConfirmationTimeoutError extends NetworkError {
    * @param message Error message
    * @param cause Set by `WalletOperation` confirmation to the last failed read of a branch check
    * that had not finished when the wait timed out
-   * @param offBranch Set by `WalletOperation` confirmation when that unfinished check had found
-   * that the inclusion block is not an ancestor of `headHash`, but had not finished looking for a
-   * block on that branch that includes the operation again. It does not mean the operation was
-   * dropped.
+   * @param offBranch Set by `WalletOperation` confirmation when the inclusion block was found not
+   * to be an ancestor of `headHash`, but it is not known whether the latest head's branch includes
+   * the operation: the search for a block that includes it again had not finished, or a check on
+   * a later head had not finished. It does not mean the operation was dropped.
    */
   constructor(
     public readonly message: string,
