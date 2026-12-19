@@ -19,3 +19,16 @@ To inspect a file's active rules, use `npx eslint --print-config <file>`.
 The root workspace command skips workspaces without a lint script, including
 the examples and integration tests. The website is a separate project. The
 shared flat config lists the generated files and Rollup configs it ignores.
+
+## Packed package checks
+
+`npm run test:consumers` installs the built packages in a temporary project.
+Its browser step needs Playwright's Chromium. Install it from the repository
+root before the first run:
+
+```sh
+npx playwright install --with-deps chromium # on macOS, omit --with-deps
+```
+
+On Linux or WSL, `--with-deps` also installs Chromium's system libraries and
+may ask for administrator access.
