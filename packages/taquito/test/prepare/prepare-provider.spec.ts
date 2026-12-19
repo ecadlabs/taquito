@@ -529,6 +529,38 @@ describe('PrepareProvider test', () => {
       });
     });
 
+    // Octez accepts memo sizes 0 to 65535 and rejects others with invalid_syntactic_constant.
+    const memoType = (prim: string, memo: string) => ({
+      prim: 'option',
+      args: [{ prim, args: [{ int: memo }] }],
+    });
+    it.each([
+      ['sapling_state', '-1'],
+      ['sapling_state', '65536'],
+      ['sapling_state', '70000'],
+      ['sapling_transaction', '65536'],
+    ])('rejects %s with memo size %s', async (prim, memo) => {
+      const code = [{ prim: 'storage', args: [memoType(prim, memo)] }];
+      await expect(prepareProvider.originate({ code, storage: null })).rejects.toBeInstanceOf(
+        InvalidCodeParameter
+      );
+      await expect(createOriginationOperation({ code, storage: null })).rejects.toBeInstanceOf(
+        InvalidCodeParameter
+      );
+    });
+
+    it.each([
+      ['sapling_state', '0'],
+      ['sapling_state', '65535'],
+      ['sapling_state', '008'],
+      ['sapling_state', '-0'],
+      ['sapling_transaction', '65535'],
+    ])('encodes %s with memo size %s, which Octez accepts', async (prim, memo) => {
+      const code = [{ prim: 'storage', args: [memoType(prim, memo)] }];
+      const op = await createOriginationOperation({ code, storage: null });
+      expect(op.script).toEqual({ code, storage: { prim: 'None' } });
+    });
+
     it('preserves a global constant in a Sapling memo size', async () => {
       mockReadProvider.isAccountRevealed.mockResolvedValue(true);
       const constant = {

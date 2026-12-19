@@ -61,16 +61,23 @@ function isConstantArgs(args: unknown[]): boolean {
   );
 }
 
+// Octez accepts memo sizes 0 to 65535, also spelled `008` or `-0`, and rejects others with
+// invalid_syntactic_constant.
+const MAX_MEMO_SIZE = 65535;
+
 function isMemoSize(node: unknown): boolean {
   if (!node || typeof node !== 'object' || Array.isArray(node)) return false;
   if ('prim' in node) return node.prim === 'constant' && isStorageType(node);
-  return (
-    !('bytes' in node) &&
-    !('string' in node) &&
-    'int' in node &&
-    typeof node.int === 'string' &&
-    /^-?[0-9]+$/.test(node.int)
-  );
+  if (
+    'bytes' in node ||
+    'string' in node ||
+    !('int' in node) ||
+    typeof node.int !== 'string' ||
+    !/^-?[0-9]+$/.test(node.int)
+  )
+    return false;
+  const size = Number(node.int);
+  return size >= 0 && size <= MAX_MEMO_SIZE;
 }
 
 // Constants and legacy types can occur before the encoder has a fully expanded type.
