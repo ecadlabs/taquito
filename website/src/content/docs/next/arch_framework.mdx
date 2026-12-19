@@ -359,6 +359,13 @@ Several queries only apply to Originated Accounts:
 - **getEntryPoints** - fetches the entry point names and associated parameters of a specified Originated Account
 - **getSaplingDiffByContract** - fetches the Sapling State of a specified Smart Contract
 - **getSaplingDiffById** - fetches the Sapling State for a specified Sapling State Identity
+
+  Both methods accept `{ offsetCommitment, offsetNullifier }` as a third argument. Pass the number of commitments and nullifiers you already hold to fetch new entries. Each offset must be an integer from 0 to 4294967295. The response `root` covers the whole state. Check block ancestry before you append entries to a local copy.
+
+  With a custom `RpcClientInterface`, check `client.supportsSaplingDiffOffsets === true` before you request a partial diff. Set this property to `true` only if both methods forward offsets to the node. If you override either method on a subclass of `RpcClient` or `RpcClientCache`, override the getter to declare support.
+
+  Without that declaration, `RpcClientCache` rejects nonzero offsets with `UnsupportedActionError`. Omit the offsets or pass zeros to request the full state.
+
 - **getBigMapExpr** - Fetches the BigMap value for the specified Big Map identity and key. The key is represented in Binary Micheline, a binary encoding of Micheline (see packData RPC). The returned value is represented in JSON Micheline.
 - **getBigMapValuesPage** - Fetches one finite page of values for the specified Big Map identity, using an offset and a length. The keys are not returned and the order is unspecified. The returned values are represented in JSON Micheline.
 
@@ -391,6 +398,10 @@ The RPC Interface includes several processing endpoints:
   - **Input** - entrypoint arguments
 
   It returns the new Storage value as well as the results associated with executing the specified Transaction including any Internal Operations triggered as a result.
+
+- **traceCode** - TraceCode takes the same parameters as runCode. It returns the new storage, the operations the script emitted, any `lazy_storage_diff`, and a `trace` list. The first trace entry is the starting stack, `Pair parameter storage`. Each later entry has the `location` of an instruction, the `gas` it consumed and the `stack` after it ran. The emitted operations have not been applied, so they carry no `result`.
+
+  When the script fails, for example at `FAILWITH`, the node answers with an error and `traceCode` rejects with an `HttpResponseError`. Parse its `body` to read the errors: the `script_rejected` entry holds the failing `location`, the value it failed `with`, and the trace up to that instruction. `RpcClientCache` forwards traceCode without caching, and custom `RpcClientInterface` implementations may leave it out.
 
 - **runView** - RunView simulates a call to a TZIP-4 Callback View (see TZIP-4 section below) as if it were a Storage View. Rather than specifying a smart contract Entry Point callback to obtain the result, only the Callback View and the Callback View argument are specified; the result is obtained directly, and without incurring a gas or fee cost. See also [Lambda View](lambda_view) and [On-Chain Views](on_chain_views).
 
