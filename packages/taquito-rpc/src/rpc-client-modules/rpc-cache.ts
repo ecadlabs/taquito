@@ -120,6 +120,11 @@ export class RpcClientCache implements RpcClientInterface {
     private maxEntries = defaultMaxEntries
   ) {}
 
+  /**
+   * Returns a copy of the cached entries, keyed by cache key. Entries added later do not appear
+   * in it, and deleting a key from it does not change the cache; use `deleteAllCachedData()` to
+   * clear the cache.
+   */
   getAllCachedData(): CachedDataInterface {
     return Object.fromEntries(this._cache);
   }

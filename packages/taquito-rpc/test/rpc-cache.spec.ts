@@ -689,6 +689,21 @@ describe('RpcClientCache test', () => {
     boundedCache.deleteAllCachedData();
   });
 
+  it('returns a copy from getAllCachedData', async () => {
+    const cache = new RpcClientCache(mockRpcClient);
+    await cache.getBlockHash({ block: '1' });
+    const copy = cache.getAllCachedData();
+    await cache.getBlockHash({ block: '2' });
+    delete copy['rpcTest/getBlockHash/1/'];
+
+    expect(Object.keys(copy)).toEqual([]);
+    expect(Object.keys(cache.getAllCachedData())).toEqual([
+      'rpcTest/getBlockHash/1/',
+      'rpcTest/getBlockHash/2/',
+    ]);
+    cache.deleteAllCachedData();
+  });
+
   it.each(['__proto__', 'constructor', 'toString'])(
     'stores an entry whose key is %s',
     async (key) => {
