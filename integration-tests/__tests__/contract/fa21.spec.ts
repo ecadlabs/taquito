@@ -68,8 +68,11 @@ CONFIGS().forEach(({ lib: tezos, rpc, setup }) => {
             ],
           },
         ])
-        .send();
+        // This export needs 0 or 66 bytes of storage depending on ticket activity elsewhere on the
+        // chain. An estimate of 0 fails with storage_exhausted if inclusion needs 66.
+        .send({ storageLimit: 100 });
       await ticket.confirmation();
+      expect(ticket.status).toBe('applied');
       expect(
         await contract.contractViews
           .get_balance({ owner, token_id: 0 })

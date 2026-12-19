@@ -429,6 +429,12 @@ function readPublicKeyHash(rd: Reader): Address {
   return { type, hash: rd.readBytes(20) };
 }
 
+const utf8Decoder = new TextDecoder();
+
+function decodeUtf8(bytes: number[] | Uint8Array): string {
+  return utf8Decoder.decode(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
+}
+
 function readAddress(rd: Reader): Address {
   let address: Address;
   const tag = rd.readUint8();
@@ -464,8 +470,7 @@ function readAddress(rd: Reader): Address {
       throw new Error(`entrypoint name too long: ${rd.length}`);
     }
     // entry point
-    const dec = new TextDecoder();
-    address.entryPoint = dec.decode(new Uint8Array(rd.readBytes(rd.length)));
+    address.entryPoint = decodeUtf8(rd.readBytes(rd.length));
     if (address.entryPoint === 'default') {
       throw new Error('explicit default entrypoint is forbidden in binary address');
     }
@@ -746,14 +751,13 @@ function readExpr(rd: Reader): Expr {
     case Tag.String: {
       const length = rd.readUint32();
       const bytes = rd.readBytes(length);
-      const dec = new TextDecoder();
-      return { string: dec.decode(new Uint8Array(bytes)) };
+      return { string: decodeUtf8(bytes) };
     }
 
     case Tag.Bytes: {
       const length = rd.readUint32();
       const bytes = rd.readBytes(length);
-      const hex = hexBytes(Array.from(bytes));
+      const hex = hexBytes(bytes);
       return { bytes: hex };
     }
 
@@ -800,8 +804,7 @@ function readExpr(rd: Reader): Expr {
         const length = rd.readUint32();
         if (length !== 0) {
           const bytes = rd.readBytes(length);
-          const dec = new TextDecoder();
-          res.annots = dec.decode(new Uint8Array(bytes)).split(' ');
+          res.annots = decodeUtf8(bytes).split(' ');
         }
       }
       return res;

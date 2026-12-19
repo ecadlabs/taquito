@@ -9,10 +9,10 @@ const pkh = 'tz2RqxsYQyFuP9amsmrr25x9bUcBMWXGvjuD';
 describe('fresh-key setup with local HTTP fixtures', () => {
   let server: Server;
   let base: string;
-  let replies: Array<number | 'malformed' | 'invalid-key'>;
+  let replies: Array<number | 'malformed' | 'invalid-key' | 'proxy-500'>;
   let balance: string;
   let rpcStatus: number;
-  let balanceReplies: Array<{ status: number; value?: string }>;
+  let balanceReplies: Array<{ status: number; value?: unknown }>;
   let managerReplies: Array<{ status: number; value?: unknown }>;
   let revealed: boolean;
   let requests: Array<{ method: string; path: string; body: unknown }>;
@@ -41,6 +41,10 @@ describe('fresh-key setup with local HTTP fixtures', () => {
           response.end(JSON.stringify({ pkh }));
         } else if (reply === 'invalid-key') {
           response.end(JSON.stringify({ secret_key: 'invalid-key', pkh }));
+        } else if (reply === 'proxy-500') {
+          response
+            .writeHead(500, { 'Content-Type': 'text/html' })
+            .end('<html><body><h1>500 Internal Server Error</h1></body></html>');
         } else if (reply !== 200) {
           response.writeHead(reply).end(JSON.stringify({ error: 'fixture service unavailable' }));
         } else {
@@ -144,6 +148,15 @@ describe('fresh-key setup with local HTTP fixtures', () => {
         expect(warn).toHaveBeenCalled();
       }
     );
+
+    it('does not request another key after a keygen HTTP 500 with its own error body', async () => {
+      replies = [500, 200];
+      const selected = await config();
+      await expect(
+        selected.setup({ preferFreshKey: true, minBalanceMutez: 5000000, maxAttempts: 3 })
+      ).rejects.toMatchObject({ name: 'HttpResponseError', status: 500 });
+      expect(keyRequests).toBe(1);
+    });
 
     it('waits for the configured delay before the next direct request', async () => {
       replies = [504, 200];
@@ -277,7 +290,7 @@ describe('fresh-key setup with local HTTP fixtures', () => {
       }
     );
 
-    it.each([400, 401, 403, 404, 500])('does not retry a required HTTP %i read', async (status) => {
+    it.each([400, 401, 403, 404])('does not retry a required HTTP %i read', async (status) => {
       balanceReplies = [{ status }];
       const selected = await config();
       await expect(
@@ -285,6 +298,29 @@ describe('fresh-key setup with local HTTP fixtures', () => {
       ).rejects.toMatchObject({ status });
       expect(keyRequests).toBe(1);
       expect(rpcRequests).toBe(2);
+    });
+
+    it('does not retry a required HTTP 500 read with a Tezos protocol error body', async () => {
+      balanceReplies = [
+        {
+          status: 500,
+          value: [{ kind: 'permanent', id: 'proto.025.contract.balance_too_low' }],
+        },
+      ];
+      const selected = await config();
+      await expect(
+        selected.setup({ preferFreshKey: true, minBalanceMutez: 5000000 })
+      ).rejects.toMatchObject({ status: 500 });
+      expect(keyRequests).toBe(1);
+      expect(rpcRequests).toBe(2);
+    });
+
+    it('retries a required HTTP 500 read with a transient non-protocol body', async () => {
+      balanceReplies = [{ status: 500, value: { error: 'upstream proxy failure' } }];
+      const selected = await config();
+      await selected.setup({ preferFreshKey: true, minBalanceMutez: 5000000 });
+      expect(keyRequests).toBe(1);
+      expect(rpcRequests).toBe(3);
     });
 
     it.each(['not-a-balance', 'NaN', '-1', '1.5', 'Infinity'])(
@@ -443,7 +479,7 @@ describe('fresh-key setup with local HTTP fixtures', () => {
       expect(await selected.lib.signer.publicKeyHash()).toBe(pkh);
     });
 
-    it.each([400, 401, 403, 404, 500])(
+    it.each([400, 401, 403, 404])(
       'does not retry HTTP %i outside the selected transient statuses',
       async (status) => {
         replies = [status, 200];
@@ -458,6 +494,13 @@ describe('fresh-key setup with local HTTP fixtures', () => {
         expect(rpcRequests).toBe(0);
       }
     );
+
+    it('retries a keygen HTTP 500 error page from a proxy within attempt budget', async () => {
+      replies = ['proxy-500', 200];
+      const selected = await config();
+      await selected.setup({ preferFreshKey: true, maxAttempts: 3 });
+      expect(keyRequests).toBe(2);
+    });
 
     it('does not retry a malformed successful response', async () => {
       replies = ['malformed', 200];

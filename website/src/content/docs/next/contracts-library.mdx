@@ -33,6 +33,43 @@ contractsLibrary.addContract({
 
 Tezos.addExtension(contractsLibrary);
 
-// The script en entrypoints are loaded from the contractsLibrary instead of the RPC
+// The script and entrypoints are loaded from the contractsLibrary instead of the RPC
 const contract = await Tezos.contract.at('contractAddress1');
 ```
+
+### Type-only ABIs
+
+Instead of a full script and entry points, a contract can be registered with its `parameter` and `storage` types, plus optional on-chain views and events. The library derives the entry points from the `parameter` type.
+
+```ts
+contractsLibrary.addContractAbi({
+  contractAddress1: {
+    parameter: {
+      prim: 'or',
+      args: [
+        { prim: 'int', annots: ['%decrement'] },
+        { prim: 'int', annots: ['%increment'] },
+      ],
+    },
+    storage: { prim: 'int' },
+  },
+});
+```
+
+The library holds no storage value for these contracts, so read storage with `contract.storage()`, which queries the node. At `head`, `contract.script.storage` is the placeholder `{ prim: 'Unit' }`.
+
+### Generating ABIs with `taquito-pull-contracts`
+
+The `@taquito/contracts-library` package installs a `taquito-pull-contracts` command. It reads the scripts of the given contracts from a node and writes their ABIs as a TypeScript module that exports `contractsAbi`, or as JSON:
+
+```sh
+npx taquito-pull-contracts --rpc https://YOUR_PREFERRED_RPC_URL contractAddress1 contractAddress2 --out src/contracts-abi.ts
+```
+
+```ts
+import { contractsAbi } from './contracts-abi';
+
+contractsLibrary.addContractAbi(contractsAbi);
+```
+
+Options: `--out <file>`, `--format <ts|json>` (JSON by default when `--out` ends in `.json`) and `--block <id>` (default `head`). See the [package README](https://github.com/ecadlabs/taquito/tree/main/packages/taquito-contracts-library#pulling-abis-with-taquito-pull-contracts) for details.

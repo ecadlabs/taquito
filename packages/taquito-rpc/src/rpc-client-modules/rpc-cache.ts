@@ -26,6 +26,7 @@ import {
   BigMapKey,
   BigMapResponse,
   BlockHeaderResponse,
+  BlockHeaderShellResponse,
   BlockMetadata,
   BlockResponse,
   ConstantsResponse,
@@ -101,22 +102,26 @@ type RpcMethodParam =
   | SaplingDiffQueryArguments;
 
 const defaultTtl = 1000;
+const defaultMaxEntries = 10000;
 
-/***
+/**
  * RpcClientCache acts as a decorator over the RpcClient instance by caching responses for the period defined by the ttl.
  */
 export class RpcClientCache implements RpcClientInterface {
   private _cache: CachedDataInterface = {};
+  private _size = 0;
   /**
    *
    * @param rpcClient rpcClient responsible of the interaction with Tezos network through an rpc node
    * @param ttl number representing the time to live (default 1000 milliseconds)
+   * @param maxEntries maximum number of cached entries before oldest entries are evicted (default 10000)
    *
    * @example new RpcClientCache(new RpcClient('https://mainnet.tezos.ecadinfra.com/'))
    */
   constructor(
     private rpcClient: RpcClientInterface,
-    private ttl = defaultTtl
+    private ttl = defaultTtl,
+    private maxEntries = defaultMaxEntries
   ) {}
 
   getAllCachedData() {
@@ -160,11 +165,25 @@ export class RpcClientCache implements RpcClientInterface {
 
   private put<T>(key: string, response: Promise<T>) {
     this.remove(key);
+    if (this.maxEntries <= 0) {
+      return;
+    }
+    while (this._size >= this.maxEntries) {
+      const oldestKey = Object.keys(this._cache)[0];
+      if (oldestKey === undefined) {
+        break;
+      }
+      this.remove(oldestKey);
+    }
     const handle = setTimeout(() => {
       return this.remove(key);
     }, this.ttl);
+    if (typeof (handle as { unref?: () => void }).unref === 'function') {
+      (handle as { unref: () => void }).unref();
+    }
 
     this._cache[key] = { handle, response };
+    this._size++;
     Promise.resolve(response).catch(() => {
       if (this._cache[key]?.response === response) {
         this.remove(key);
@@ -176,6 +195,7 @@ export class RpcClientCache implements RpcClientInterface {
     if (key in this._cache) {
       clearTimeout(this._cache[key].handle);
       delete this._cache[key];
+      this._size--;
     }
   }
 
@@ -547,6 +567,32 @@ export class RpcClientCache implements RpcClientInterface {
   }
 
   /**
+   * @param address address from which we want to retrieve the counter
+   * @param options contains generic configuration for rpc calls to specified block (default to head)
+   * Access the counter of a contract, if any.
+   */
+  async getCounter(
+    address: string,
+    { block }: { block: string } = defaultRPCOptions
+  ): Promise<string> {
+    this.validateAddress(address);
+    const key = this.formatCacheKey(this.rpcClient.getRpcUrl(), RPCMethodName.GET_COUNTER, [
+      block,
+      address,
+    ]);
+    if (this.has(key)) {
+      return this.get(key);
+    } else {
+      const response =
+        typeof this.rpcClient.getCounter === 'function'
+          ? this.rpcClient.getCounter(address, { block })
+          : this.rpcClient.getContract(address, { block }).then(({ counter }) => counter || '0');
+      this.put(key, response);
+      return response;
+    }
+  }
+
+  /**
    * @param address contract address from which we want to retrieve the manager
    * @param options contains generic configuration for rpc calls to specified block (default to head)
    * Access the manager of an implicit contract
@@ -771,6 +817,63 @@ export class RpcClientCache implements RpcClientInterface {
       return this.get(key);
     } else {
       const response = this.rpcClient.getBlockHeader({ block });
+      this.put(key, response);
+      return response;
+    }
+  }
+
+  /**
+   * @param options contains generic configuration for rpc calls to specified block (default to head)
+   * The shell header of the block
+   */
+  async getBlockHeaderShell({
+    block,
+  }: RPCOptions = defaultRPCOptions): Promise<BlockHeaderShellResponse> {
+    const key = this.formatCacheKey(
+      this.rpcClient.getRpcUrl(),
+      RPCMethodName.GET_BLOCK_HEADER_SHELL,
+      [block]
+    );
+    if (this.has(key)) {
+      return this.get(key);
+    } else {
+      const response =
+        typeof this.rpcClient.getBlockHeaderShell === 'function'
+          ? this.rpcClient.getBlockHeaderShell({ block })
+          : this.getBlockHeader({ block }).then((header) => ({
+              level: header.level,
+              proto: header.proto,
+              predecessor: header.predecessor,
+              timestamp: header.timestamp,
+              validation_pass: header.validation_pass,
+              operations_hash: header.operations_hash,
+              fitness: header.fitness,
+              context: header.context,
+            }));
+      this.put(key, response);
+      return response;
+    }
+  }
+
+  /**
+   * @param options contains generic configuration for rpc calls to specified block (default to head)
+   * List of operation hashes included in the block, grouped by validation pass.
+   */
+  async getOperationHashes({ block }: RPCOptions = defaultRPCOptions): Promise<string[][]> {
+    const key = this.formatCacheKey(
+      this.rpcClient.getRpcUrl(),
+      RPCMethodName.GET_OPERATION_HASHES,
+      [block]
+    );
+    if (this.has(key)) {
+      return this.get(key);
+    } else {
+      const response =
+        typeof this.rpcClient.getOperationHashes === 'function'
+          ? this.rpcClient.getOperationHashes({ block })
+          : this.getBlock({ block }).then((fullBlock) =>
+              fullBlock.operations.map((pass) => pass.map((op) => op.hash))
+            );
       this.put(key, response);
       return response;
     }
