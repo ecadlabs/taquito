@@ -33,7 +33,7 @@ contractsLibrary.addContract({
 
 Tezos.addExtension(contractsLibrary);
 
-// The script en entrypoints are loaded from the contractsLibrary instead of the RPC
+// The script and entrypoints are loaded from the contractsLibrary instead of the RPC
 const contract = await Tezos.contract.at('contractAddress1');
 ```
 
