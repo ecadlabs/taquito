@@ -2687,6 +2687,35 @@ export type RunCodeResult = {
   lazy_storage_diff?: LazyStorageDiff;
 };
 
+/**
+ * An operation the traced script emitted. The node has not applied it, so unlike an
+ * `InternalOperationResult` it carries no `result`.
+ */
+export type TraceCodeOperation = Omit<InternalOperationResult, 'result'>;
+
+/**
+ * One entry of a `trace_code` trace. The first entry holds the starting stack,
+ * `Pair parameter storage`, at the location of the first instruction. Each later entry holds the
+ * stack after the instruction at `location` ran.
+ */
+export type TraceCodeStep = {
+  location: number;
+  gas: string;
+  stack: MichelsonV1Expression[];
+};
+
+/**
+ * The result of a `trace_code` run that completed. A run that fails, for example at `FAILWITH`,
+ * rejects with an `HttpResponseError` instead: its `body` holds the node's errors, and the
+ * `script_rejected` error carries the trace up to the failing instruction.
+ */
+export type TraceCodeResult = {
+  storage: MichelsonV1Expression;
+  operations: TraceCodeOperation[];
+  lazy_storage_diff?: LazyStorageDiff[];
+  trace: TraceCodeStep[];
+};
+
 export type RPCRunScriptViewParam = {
   contract: string;
   view: string;
@@ -3022,6 +3051,20 @@ export interface BlsThresholdSignaturesParams {
   public_key: string;
   message: string;
   signature_shares: BlsThresholdSignatureShare[];
+}
+
+/**
+ * Where a Sapling diff starts. Each offset is the number of entries the caller already has:
+ * `offsetCommitment` skips that many commitments and ciphertexts, `offsetNullifier` skips that
+ * many nullifiers. Both default to 0, which returns the whole state. Each must be an integer
+ * from 0 to 4294967295, the largest value the protocol accepts.
+ *
+ * The response `root` is always the root of the whole state, so offsets alone do not show that
+ * the entries a caller already has belong to the same chain.
+ */
+export interface SaplingDiffOffsets {
+  offsetCommitment?: number;
+  offsetNullifier?: number;
 }
 
 /** Finite big-map values pagination. Defaults to offset 0 and length 100. */

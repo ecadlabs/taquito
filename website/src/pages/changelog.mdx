@@ -27,6 +27,12 @@ layout: ../layouts/MarkdownLayout.astro
 
 - Number spellings that used to be accepted now throw. Zarith fields reject `"1.0"`, `"1."`, `" 1"`, `"+1"` and `"-0"` with `TypeError`. Michelson `int` values reject `"+5"`, `" 5"`, `"1.0"` and `""` with `UnexpectedMichelsonValueError`. The 16-bit `slot` field rejects `-1` with `TypeError`; it used to encode it as `ffff`, the same bytes as `65535`.
 
+### `@taquito/rpc` Sapling diff offsets
+
+- `getSaplingDiffById` and `getSaplingDiffByContract` take an optional third argument, `{ offsetCommitment, offsetNullifier }`. A client that already holds N commitments and M nullifiers passes them to fetch only the newer entries. The response `root` is still the root of the whole state.
+- Each offset must be an integer from 0 to 4294967295. Other values throw `ParameterValidationError` before any request is sent. `RpcClientCache` caches offset requests under their own key, and calls without offsets send the same request as before.
+- Custom RPC clients can set `supportsSaplingDiffOffsets` to `true` if both methods forward offsets. Otherwise, `RpcClientCache` rejects nonzero offsets with `UnsupportedActionError`. Existing clients can still fetch the full state with zero or omitted offsets.
+
 ### `@taquito/tezosx` EVM public keys in alias materialization
 
 - `buildTezosAliasMaterialization` now sends an EVM public key as lowercase hex with a `0x04` prefix, whichever accepted form the caller passes. It previously sent the caller's string unchanged, so the same key gave different transfer parameters depending on its prefixes and letter case. The Horus kernel accepts all of these forms, so requests built with earlier versions still work.
@@ -58,6 +64,11 @@ layout: ../layouts/MarkdownLayout.astro
 ### GET rate-limit retries
 
 - HTTP GET requests can retry HTTP 429 responses within the existing shared retry budget. Valid `Retry-After` delays up to 30 seconds are honored, with the existing backoff used for missing or invalid headers. External aborts cancel rate-limit, gateway-status and transport retry waits.
+
+### `@taquito/rpc` script tracing
+
+- Added `RpcClient.traceCode` for the node's `helpers/scripts/trace_code` RPC. It takes the same parameters as `runCode` and returns the new storage, the emitted operations, any `lazy_storage_diff` and the stack after each instruction. A failing script rejects with `HttpResponseError`, and the `script_rejected` error in its `body` holds the trace up to the failing instruction. Like `run_code`, the read-only `trace_code` POST retries transport failures and HTTP 502, 503 and 504.
+- `traceCode` is optional on `RpcClientInterface`, so custom clients still compile. `RpcClientCache` forwards it without caching.
 
 ### `@taquito/michel-codec` unpacking of nested values
 
