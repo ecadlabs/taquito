@@ -81,3 +81,22 @@ it.each([
   const HttpBackend = await load();
   expect(() => new HttpBackend(30000, options)).toThrow(RangeError);
 });
+
+// setTimeout fires delays of 2^31 ms or more after 1 ms, so a large backoff would retry at once.
+it.each([
+  { retryCount: 1, retryBaseMs: 2 ** 31, waits: [30000] },
+  { retryCount: 2, retryBaseMs: 20000, waits: [20000, 30000] },
+])('caps each backoff at 30 seconds (%o)', async ({ waits, ...options }) => {
+  vi.spyOn(Math, 'random').mockReturnValue(0);
+  const fetch = unavailable();
+  const HttpBackend = await load();
+  const pending = new HttpBackend(30000, options).createRequest(read);
+  const checked = expect(pending).rejects.toMatchObject({ status: 503 });
+  for (const [retry, wait] of waits.entries()) {
+    await vi.advanceTimersByTimeAsync(wait - 1);
+    expect(fetch).toHaveBeenCalledTimes(retry + 1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetch).toHaveBeenCalledTimes(retry + 2);
+  }
+  await checked;
+});
