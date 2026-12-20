@@ -30,7 +30,10 @@ it('sends the BLS wire payloads through the real HTTP backend', async () => {
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   try {
     const client = new RpcClientCache(
-      new RpcClient(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`, 'custom-chain')
+      new RpcClient(
+        `http://127.0.0.1:${(server.address() as AddressInfo).port}/`,
+        'NetXdQprcVkpaWU'
+      )
     );
     const proof = { public_key: blsFixture.public_key, proof: blsFixture.proof };
     expect(await client.aggregatePublicKeys([proof])).toEqual(

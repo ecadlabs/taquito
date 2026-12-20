@@ -108,14 +108,16 @@ import {
   ParameterValidationError,
 } from '@taquito/core';
 
-// Block identifiers accepted by Octez `parse_block`: a block hash, a level, or an alias,
-// optionally followed by one `~N`, `-N` or `+N` offset.
+// A subset of the block identifiers that Octez `parse_block` accepts: a block hash, a level, or an
+// alias, optionally followed by one `~N`, `-N` or `+N` offset in decimal. It leaves out OCaml
+// integer syntax such as `0x2` or `1_000` and leading or trailing delimiters and signs such as
+// `head~`, `~head` or `+5`.
 const BLOCK_ID =
   /^(head|genesis|checkpoint|savepoint|caboose|\d+|B[1-9A-HJ-NP-Za-km-z]{50})(?:([~+-])\d+)?$/;
 const NON_NEGATIVE_INTEGER = /^\d+$/;
 
-function isValidBlockId(block: unknown): boolean {
-  const match = BLOCK_ID.exec(String(block));
+function isValidBlockId(block: string): boolean {
+  const match = BLOCK_ID.exec(block);
   if (match === null) {
     return false;
   }
@@ -155,6 +157,8 @@ export { VERSION } from './version';
  * RpcClient allows interaction with Tezos network through an rpc node
  */
 export class RpcClient implements RpcClientInterface {
+  private checkedChain?: string;
+
   /**
    *
    * @param url rpc root url
@@ -182,16 +186,20 @@ export class RpcClient implements RpcClientInterface {
   }
 
   /**
-   * Returns `/chains/<chain>` after checking the chain against the Octez grammar:
-   * `main`, `test` or a Base58 chain id.
+   * Returns `/chains/<chain>` after checking the chain: `main`, `test` or a Base58 chain id,
+   * the forms Octez `parse_chain` accepts. The last chain that passed is remembered so that a
+   * client built with a chain id runs the checksum once.
    */
   private chainPath(): string {
-    const chain = this.chain;
-    if (chain !== 'main' && chain !== 'test') {
-      const chainValidation = validateChain(chain);
-      if (chainValidation !== ValidationResult.VALID) {
-        throw new InvalidChainIdError(chain, chainValidation);
+    const chain = String(this.chain);
+    if (chain !== this.checkedChain) {
+      if (chain !== 'main' && chain !== 'test') {
+        const chainValidation = validateChain(chain);
+        if (chainValidation !== ValidationResult.VALID) {
+          throw new InvalidChainIdError(chain, chainValidation);
+        }
       }
+      this.checkedChain = chain;
     }
     return `/chains/${chain}`;
   }
@@ -203,13 +211,14 @@ export class RpcClient implements RpcClientInterface {
    */
   private blockPath(block: string): string {
     const chainPath = this.chainPath();
-    if (!isValidBlockId(block)) {
+    const blockId = String(block);
+    if (!isValidBlockId(blockId)) {
       throw new InvalidBlockIdError(
-        block,
+        blockId,
         'expected a block hash, a level, or head, genesis, checkpoint, savepoint or caboose, with an optional ~N, -N or +N offset'
       );
     }
-    return `${chainPath}/blocks/${block}`;
+    return `${chainPath}/blocks/${blockId}`;
   }
 
   private validateAddress(address: string) {
@@ -221,6 +230,13 @@ export class RpcClient implements RpcClientInterface {
     // a URL path, where the node expects the bare address.
     if (address.includes('%')) {
       throw new InvalidAddressError(address, 'expected an address without an entrypoint');
+    }
+  }
+
+  private validateDestination(destination: string) {
+    // Octez destinations also include zk rollups, which validateAddress does not accept.
+    if (!isValidPrefixedValue(destination, [PrefixV2.ZkRollupHash])) {
+      this.validateAddress(destination);
     }
   }
 
@@ -598,17 +614,22 @@ export class RpcClient implements RpcClientInterface {
     expr: string,
     { block }: { block: string } = defaultRPCOptions
   ): Promise<BigMapResponse> {
-    if (!NON_NEGATIVE_INTEGER.test(String(id))) {
-      throw new InvalidBigMapParameterError('ID', `expected a non-negative integer, got "${id}"`);
+    const mapId = String(id);
+    const exprHash = String(expr);
+    if (!NON_NEGATIVE_INTEGER.test(mapId)) {
+      throw new InvalidBigMapParameterError(
+        'ID',
+        `expected a non-negative integer, got "${mapId}"`
+      );
     }
-    if (!isValidPrefixedValue(expr, [PrefixV2.ScriptExpr])) {
+    if (!isValidPrefixedValue(exprHash, [PrefixV2.ScriptExpr])) {
       throw new InvalidBigMapParameterError(
         'expression hash',
-        `expected a Base58 "expr" hash, got "${expr}"`
+        `expected a Base58 "expr" hash, got "${exprHash}"`
       );
     }
     return this.httpBackend.createRequest<BigMapResponse>({
-      url: this.createURL(`${this.blockPath(block)}/context/big_maps/${id}/${expr}`),
+      url: this.createURL(`${this.blockPath(block)}/context/big_maps/${mapId}/${exprHash}`),
       method: 'GET',
     });
   }
@@ -1280,14 +1301,15 @@ export class RpcClient implements RpcClientInterface {
     { block }: { block: string } = defaultRPCOptions,
     offsets: SaplingDiffOffsets = {}
   ): Promise<SaplingDiffResponse> {
-    if (!NON_NEGATIVE_INTEGER.test(String(id))) {
+    const stateId = String(id);
+    if (!NON_NEGATIVE_INTEGER.test(stateId)) {
       throw new ParameterValidationError(
-        `Invalid sapling state ID "${id}"`,
+        `Invalid sapling state ID "${stateId}"`,
         'expected a non-negative integer'
       );
     }
     return this.httpBackend.createRequest<SaplingDiffResponse>({
-      url: this.createURL(`${this.blockPath(block)}/context/sapling/${id}/get_diff`),
+      url: this.createURL(`${this.blockPath(block)}/context/sapling/${stateId}/get_diff`),
       method: 'GET',
       query: normalizeSaplingDiffOffsets(offsets),
     });
@@ -1523,7 +1545,7 @@ export class RpcClient implements RpcClientInterface {
     destination: string,
     { block }: RPCOptions = defaultRPCOptions
   ): Promise<DestinationIndexResponse> {
-    this.validateAddress(destination);
+    this.validateDestination(destination);
     return await this.httpBackend.createRequest<DestinationIndexResponse>({
       url: this.createURL(`${this.blockPath(block)}/context/destination/${destination}/index`),
       method: 'GET',

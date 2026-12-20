@@ -16,6 +16,7 @@ const TZ1 = 'tz1KqYu4VQG67fgq1Pfn93ASoZxhSW7mTDbC';
 const TZ4 = 'tz4HQ8VeXAyrZMhES1qLMJAc9uAVXjbMpS8u';
 const KT1 = 'KT1Fe71jyjrxFg9ZrYqtvaX7uQjcLo7svE4D';
 const SR1 = 'sr1J4MBaQqTGNwUqfcUusy3xUmH6HbMK7kYy';
+const EPX1 = 'epx18RJJqrYuJQqhB636BWvukU3XBNQGbtm8C';
 const BLOCK_HASH = 'BLockGenesisGenesisGenesisGenesisGenesisf79b5d1CoW2';
 const EXPR = encodeExpr('050100000003616263');
 
@@ -90,7 +91,12 @@ describe('block identifiers', () => {
     '-1',
     '1.5',
     'head~2~3',
+    // Octez parses the next five; Taquito accepts a subset without them.
     'head~',
+    '~head',
+    '+5',
+    '-0',
+    'head~0x2',
     'head~-1',
     'Head',
     ' head',
@@ -103,6 +109,14 @@ describe('block identifiers', () => {
     const { rpc, request } = setup();
     await expect(rpc.getBlockHeader({ block })).rejects.toBeInstanceOf(InvalidBlockIdError);
     expect(request).not.toHaveBeenCalled();
+  });
+
+  it('puts the checked string in the path when the value converts differently each time', async () => {
+    const { rpc, request } = setup();
+    const values = ['head', '../../../network/peers?'];
+    const shifty = { toString: () => values.shift() ?? 'head' };
+    await rpc.getBlockHeader({ block: shifty as unknown as string });
+    expect(requestedUrl(request)).toBe(`${ROOT}/chains/main/blocks/head/header`);
   });
 
   it('rejects a bad block on a POST helper before any request', async () => {
@@ -141,6 +155,14 @@ describe('chain identifiers', () => {
       expect(request).not.toHaveBeenCalled();
     }
   );
+
+  it('checks the chain again after it changes', async () => {
+    const { rpc, request } = setup('NetXdQprcVkpaWU');
+    await rpc.getChainId();
+    Object.assign(rpc, { chain: 'main/../../network/peers?' });
+    await expect(rpc.getChainId()).rejects.toBeInstanceOf(InvalidChainIdError);
+    expect(request).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('big map identifiers', () => {
@@ -171,6 +193,16 @@ describe('big map identifiers', () => {
     const { rpc, request } = setup();
     await expect(rpc.getBigMapExpr('1', expr)).rejects.toBeInstanceOf(InvalidBigMapParameterError);
     expect(request).not.toHaveBeenCalled();
+  });
+
+  it('puts the checked id in the path when the value converts differently each time', async () => {
+    const { rpc, request } = setup();
+    const values = ['1', '1/../../../../network/peers?'];
+    const shifty = { toString: () => values.shift() ?? '1' };
+    await rpc.getBigMapExpr(shifty as unknown as string, EXPR);
+    expect(requestedUrl(request)).toBe(
+      `${ROOT}/chains/main/blocks/head/context/big_maps/1/${EXPR}`
+    );
   });
 });
 
@@ -311,6 +343,18 @@ describe('addresses in path segments', () => {
         expect(request).not.toHaveBeenCalled();
       }
     });
+  });
+
+  it('getDestinationIndex also takes a zk rollup address', async () => {
+    const { rpc, request } = setup();
+    await rpc.getDestinationIndex(EPX1);
+    expect(requestedUrl(request)).toBe(
+      `${ROOT}/chains/main/blocks/head/context/destination/${EPX1}/index`
+    );
+    for (const bad of [`${EPX1.slice(0, -1)}D`, `${EPX1}%deposit`, `${EPX1}/../x`]) {
+      await expect(rpc.getDestinationIndex(bad), bad).rejects.toBeInstanceOf(InvalidAddressError);
+    }
+    expect(request).toHaveBeenCalledTimes(1);
   });
 
   it('rejects through RpcClientCache before any request', async () => {

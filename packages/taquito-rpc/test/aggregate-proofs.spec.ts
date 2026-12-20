@@ -7,7 +7,7 @@ afterEach(() => vi.restoreAllMocks());
 it('posts the aggregate key and exact proof array at the root BLS endpoint', async () => {
   const backend = new HttpBackend();
   const request = vi.spyOn(backend, 'createRequest').mockResolvedValue(fixtures.aggregateProof);
-  const client = new RpcClient('https://rpc.invalid///', 'other-chain', backend);
+  const client = new RpcClient('https://rpc.invalid///', 'NetXdQprcVkpaWU', backend);
   const body = {
     public_key: fixtures.aggregate.public_key,
     proofs: fixtures.members.map((m) => m.overrideProof),
@@ -19,9 +19,9 @@ it('posts the aggregate key and exact proof array at the root BLS endpoint', asy
   );
 });
 
-it.each([{proofs: []}, {proofs: fixtures.members.map((m) => m.selfProof)}])(
+it.each([{ proofs: [] }, { proofs: fixtures.members.map((m) => m.selfProof) }])(
   'preserves a null result without filtering the input %#',
-  async ({proofs}) => {
+  async ({ proofs }) => {
     const backend = new HttpBackend();
     const request = vi.spyOn(backend, 'createRequest').mockResolvedValue(null);
     const client = new RpcClient('https://rpc.invalid', undefined, backend);
