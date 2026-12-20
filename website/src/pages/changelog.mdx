@@ -8,7 +8,7 @@ layout: ../layouts/MarkdownLayout.astro
 
 ### `@taquito/rpc` identifiers in RPC paths
 
-- `RpcClient` now checks each identifier it puts into a URL path and throws before sending the request when one is invalid. These values used to reach the node, which answered with an HTTP error, and a value containing `/`, `?`, `#` or `..` could change which route was requested on the same node.
+- `RpcClient` now checks each identifier it puts into a URL path and throws before sending the request when one is invalid. Most of these values used to reach the node and come back as an HTTP error, and a value containing `/`, `?`, `#` or `..` could change which route was requested on the same node.
 - The block and chain checks accept a subset of what Octez `parse_block` and `parse_chain` accept.
 - Block (`{ block }` option): `InvalidBlockIdError`, new in `@taquito/core`, unless the value is a block hash, a level, `head`, `genesis`, `checkpoint`, `savepoint` or `caboose`, optionally followed by `~N`, `-N` or `+N` in decimal. As in Octez, `head` takes no `+N` and `genesis` takes only `+N`.
 - Chain (constructor argument): `InvalidChainIdError` unless the value is `main`, `test` or a Base58 chain id. Custom names such as `custom` now throw.
