@@ -90,16 +90,47 @@ import {
 } from './utils/utils';
 import {
   validateAddress,
+  validateBlock,
+  validateChain,
   validateContractAddress,
   ValidationResult,
   validateProtocol,
   InvalidProtocolHashError,
+  isValidPrefixedValue,
+  PrefixV2,
 } from '@taquito/utils';
 import {
   InvalidAddressError,
   InvalidBigMapParameterError,
+  InvalidBlockIdError,
+  InvalidChainIdError,
   InvalidContractAddressError,
+  ParameterValidationError,
 } from '@taquito/core';
+
+// Block identifiers accepted by Octez `parse_block`: a block hash, a level, or an alias,
+// optionally followed by one `~N`, `-N` or `+N` offset.
+const BLOCK_ID =
+  /^(head|genesis|checkpoint|savepoint|caboose|\d+|B[1-9A-HJ-NP-Za-km-z]{50})(?:([~+-])\d+)?$/;
+const NON_NEGATIVE_INTEGER = /^\d+$/;
+
+function isValidBlockId(block: unknown): boolean {
+  const match = BLOCK_ID.exec(String(block));
+  if (match === null) {
+    return false;
+  }
+  const [, base, offset] = match;
+  if (base === 'head') {
+    return offset !== '+';
+  }
+  if (base === 'genesis') {
+    return offset === undefined || offset === '+';
+  }
+  if (base.startsWith('B')) {
+    return validateBlock(base) === ValidationResult.VALID;
+  }
+  return true;
+}
 
 export { castToBigNumber } from './utils/utils';
 
@@ -150,10 +181,46 @@ export class RpcClient implements RpcClientInterface {
     return `${rootUrl}${path}`;
   }
 
+  /**
+   * Returns `/chains/<chain>` after checking the chain against the Octez grammar:
+   * `main`, `test` or a Base58 chain id.
+   */
+  private chainPath(): string {
+    const chain = this.chain;
+    if (chain !== 'main' && chain !== 'test') {
+      const chainValidation = validateChain(chain);
+      if (chainValidation !== ValidationResult.VALID) {
+        throw new InvalidChainIdError(chain, chainValidation);
+      }
+    }
+    return `/chains/${chain}`;
+  }
+
+  /**
+   * Returns `/chains/<chain>/blocks/<block>` after checking both identifiers.
+   * The block can be a hash, a level, `head`, `genesis`, `checkpoint`, `savepoint` or `caboose`,
+   * with an optional `~N`, `-N` or `+N` offset (`head` takes no `+N`, `genesis` takes only `+N`).
+   */
+  private blockPath(block: string): string {
+    const chainPath = this.chainPath();
+    if (!isValidBlockId(block)) {
+      throw new InvalidBlockIdError(
+        block,
+        'expected a block hash, a level, or head, genesis, checkpoint, savepoint or caboose, with an optional ~N, -N or +N offset'
+      );
+    }
+    return `${chainPath}/blocks/${block}`;
+  }
+
   private validateAddress(address: string) {
     const addressValidation = validateAddress(address);
     if (addressValidation !== ValidationResult.VALID) {
       throw new InvalidAddressError(address, addressValidation);
+    }
+    // validateAddress accepts a %entrypoint suffix, but every caller here puts the address in
+    // a URL path, where the node expects the bare address.
+    if (address.includes('%')) {
+      throw new InvalidAddressError(address, 'expected an address without an entrypoint');
     }
   }
 
@@ -171,7 +238,7 @@ export class RpcClient implements RpcClientInterface {
    */
   async getBlockHash({ block }: RPCOptions = defaultRPCOptions): Promise<string> {
     const hash = await this.httpBackend.createRequest<string>({
-      url: this.createURL(`/chains/${this.chain}/blocks/${block}/hash`),
+      url: this.createURL(`${this.blockPath(block)}/hash`),
       method: 'GET',
     });
     return hash;
@@ -184,7 +251,7 @@ export class RpcClient implements RpcClientInterface {
    */
   async getLiveBlocks({ block }: RPCOptions = defaultRPCOptions): Promise<string[]> {
     const blocks = await this.httpBackend.createRequest<string[]>({
-      url: this.createURL(`/chains/${this.chain}/blocks/${block}/live_blocks`),
+      url: this.createURL(`${this.blockPath(block)}/live_blocks`),
       method: 'GET',
     });
     return blocks;
@@ -202,9 +269,7 @@ export class RpcClient implements RpcClientInterface {
   ): Promise<BalanceResponse> {
     this.validateAddress(address);
     const balance = await this.httpBackend.createRequest<BalanceResponse>({
-      url: this.createURL(
-        `/chains/${this.chain}/blocks/${block}/context/contracts/${address}/balance`
-      ),
+      url: this.createURL(`${this.blockPath(block)}/context/contracts/${address}/balance`),
       method: 'GET',
     });
     return new BigNumber(balance);
@@ -221,9 +286,7 @@ export class RpcClient implements RpcClientInterface {
   ): Promise<BalanceResponse> {
     this.validateAddress(address);
     const balance = await this.httpBackend.createRequest<BalanceResponse>({
-      url: this.createURL(
-        `/chains/${this.chain}/blocks/${block}/context/contracts/${address}/spendable`
-      ),
+      url: this.createURL(`${this.blockPath(block)}/context/contracts/${address}/spendable`),
       method: 'GET',
     });
     return new BigNumber(balance);
@@ -242,7 +305,7 @@ export class RpcClient implements RpcClientInterface {
     this.validateAddress(address);
     const balance = await this.httpBackend.createRequest<BalanceResponse>({
       url: this.createURL(
-        `/chains/${this.chain}/blocks/${block}/context/contracts/${address}/balance_and_frozen_bonds`
+        `${this.blockPath(block)}/context/contracts/${address}/balance_and_frozen_bonds`
       ),
       method: 'GET',
     });
@@ -262,7 +325,7 @@ export class RpcClient implements RpcClientInterface {
     this.validateAddress(address);
     const balance = await this.httpBackend.createRequest<BalanceResponse>({
       url: this.createURL(
-        `/chains/${this.chain}/blocks/${block}/context/contracts/${address}/spendable_and_frozen_bonds`
+        `${this.blockPath(block)}/context/contracts/${address}/spendable_and_frozen_bonds`
       ),
       method: 'GET',
     });
@@ -281,9 +344,7 @@ export class RpcClient implements RpcClientInterface {
   ): Promise<BalanceResponse> {
     this.validateAddress(address);
     const balance = await this.httpBackend.createRequest<BalanceResponse>({
-      url: this.createURL(
-        `/chains/${this.chain}/blocks/${block}/context/contracts/${address}/full_balance`
-      ),
+      url: this.createURL(`${this.blockPath(block)}/context/contracts/${address}/full_balance`),
       method: 'GET',
     });
     return new BigNumber(balance);
@@ -301,9 +362,7 @@ export class RpcClient implements RpcClientInterface {
   ): Promise<BalanceResponse> {
     this.validateAddress(address);
     const balance = await this.httpBackend.createRequest<BalanceResponse>({
-      url: this.createURL(
-        `/chains/${this.chain}/blocks/${block}/context/contracts/${address}/staked_balance`
-      ),
+      url: this.createURL(`${this.blockPath(block)}/context/contracts/${address}/staked_balance`),
       method: 'GET',
     });
     return new BigNumber(balance);
@@ -322,7 +381,7 @@ export class RpcClient implements RpcClientInterface {
     this.validateAddress(address);
     const balance = await this.httpBackend.createRequest<BalanceResponse>({
       url: this.createURL(
-        `/chains/${this.chain}/blocks/${block}/context/contracts/${address}/unstaked_finalizable_balance`
+        `${this.blockPath(block)}/context/contracts/${address}/unstaked_finalizable_balance`
       ),
       method: 'GET',
     });
@@ -342,7 +401,7 @@ export class RpcClient implements RpcClientInterface {
     this.validateAddress(address);
     const balance = await this.httpBackend.createRequest<BalanceResponse>({
       url: this.createURL(
-        `/chains/${this.chain}/blocks/${block}/context/contracts/${address}/unstaked_frozen_balance`
+        `${this.blockPath(block)}/context/contracts/${address}/unstaked_frozen_balance`
       ),
       method: 'GET',
     });
@@ -361,9 +420,7 @@ export class RpcClient implements RpcClientInterface {
   ): Promise<UnstakeRequestsResponse> {
     this.validateAddress(address);
     const response = await this.httpBackend.createRequest<UnstakeRequestsResponse>({
-      url: this.createURL(
-        `/chains/${this.chain}/blocks/${block}/context/contracts/${address}/unstake_requests`
-      ),
+      url: this.createURL(`${this.blockPath(block)}/context/contracts/${address}/unstake_requests`),
       method: 'GET',
     });
     return response === null
@@ -401,9 +458,7 @@ export class RpcClient implements RpcClientInterface {
   ): Promise<StorageResponse> {
     this.validateContract(address);
     return this.httpBackend.createRequest<StorageResponse>({
-      url: this.createURL(
-        `/chains/${this.chain}/blocks/${block}/context/contracts/${address}/storage`
-      ),
+      url: this.createURL(`${this.blockPath(block)}/context/contracts/${address}/storage`),
       method: 'GET',
     });
   }
@@ -420,9 +475,7 @@ export class RpcClient implements RpcClientInterface {
   ): Promise<ScriptResponse> {
     this.validateContract(address);
     return this.httpBackend.createRequest<ScriptResponse>({
-      url: this.createURL(
-        `/chains/${this.chain}/blocks/${block}/context/contracts/${address}/script`
-      ),
+      url: this.createURL(`${this.blockPath(block)}/context/contracts/${address}/script`),
       method: 'GET',
     });
   }
@@ -442,7 +495,7 @@ export class RpcClient implements RpcClientInterface {
     return this.httpBackend.createRequest<ScriptResponse>(
       {
         url: this.createURL(
-          `/chains/${this.chain}/blocks/${block}/context/contracts/${address}/script/normalized`
+          `${this.blockPath(block)}/context/contracts/${address}/script/normalized`
         ),
         method: 'POST',
       },
@@ -462,7 +515,7 @@ export class RpcClient implements RpcClientInterface {
   ): Promise<ContractResponse> {
     this.validateAddress(address);
     const contractResponse = await this.httpBackend.createRequest<ContractResponse>({
-      url: this.createURL(`/chains/${this.chain}/blocks/${block}/context/contracts/${address}`),
+      url: this.createURL(`${this.blockPath(block)}/context/contracts/${address}`),
       method: 'GET',
     });
     return {
@@ -483,9 +536,7 @@ export class RpcClient implements RpcClientInterface {
   ): Promise<string> {
     this.validateAddress(address);
     const counter = await this.httpBackend.createRequest<string | undefined>({
-      url: this.createURL(
-        `/chains/${this.chain}/blocks/${block}/context/contracts/${address}/counter`
-      ),
+      url: this.createURL(`${this.blockPath(block)}/context/contracts/${address}/counter`),
       method: 'GET',
     });
     return counter ?? '0';
@@ -503,9 +554,7 @@ export class RpcClient implements RpcClientInterface {
   ): Promise<ManagerKeyResponse> {
     this.validateAddress(address);
     return this.httpBackend.createRequest<ManagerKeyResponse>({
-      url: this.createURL(
-        `/chains/${this.chain}/blocks/${block}/context/contracts/${address}/manager_key`
-      ),
+      url: this.createURL(`${this.blockPath(block)}/context/contracts/${address}/manager_key`),
       method: 'GET',
     });
   }
@@ -524,9 +573,7 @@ export class RpcClient implements RpcClientInterface {
     let delegate: DelegateResponse;
     try {
       delegate = await this.httpBackend.createRequest<DelegateResponse>({
-        url: this.createURL(
-          `/chains/${this.chain}/blocks/${block}/context/contracts/${address}/delegate`
-        ),
+        url: this.createURL(`${this.blockPath(block)}/context/contracts/${address}/delegate`),
         method: 'GET',
       });
     } catch (ex) {
@@ -551,8 +598,17 @@ export class RpcClient implements RpcClientInterface {
     expr: string,
     { block }: { block: string } = defaultRPCOptions
   ): Promise<BigMapResponse> {
+    if (!NON_NEGATIVE_INTEGER.test(String(id))) {
+      throw new InvalidBigMapParameterError('ID', `expected a non-negative integer, got "${id}"`);
+    }
+    if (!isValidPrefixedValue(expr, [PrefixV2.ScriptExpr])) {
+      throw new InvalidBigMapParameterError(
+        'expression hash',
+        `expected a Base58 "expr" hash, got "${expr}"`
+      );
+    }
     return this.httpBackend.createRequest<BigMapResponse>({
-      url: this.createURL(`/chains/${this.chain}/blocks/${block}/context/big_maps/${id}/${expr}`),
+      url: this.createURL(`${this.blockPath(block)}/context/big_maps/${id}/${expr}`),
       method: 'GET',
     });
   }
@@ -573,7 +629,7 @@ export class RpcClient implements RpcClientInterface {
       throw new InvalidBigMapParameterError('ID', `expected a non-negative integer, got "${id}"`);
     }
     return this.httpBackend.createRequest<MichelsonV1Expression[]>({
-      url: this.createURL(`/chains/${this.chain}/blocks/${block}/context/big_maps/${id}`),
+      url: this.createURL(`${this.blockPath(block)}/context/big_maps/${id}`),
       method: 'GET',
       query: normalizeBigMapPagination(page),
     });
@@ -590,7 +646,7 @@ export class RpcClient implements RpcClientInterface {
     { block }: { block: string } = defaultRPCOptions
   ): Promise<string[]> {
     return await this.httpBackend.createRequest<string[]>({
-      url: this.createURL(`/chains/${this.chain}/blocks/${block}/context/delegates`),
+      url: this.createURL(`${this.blockPath(block)}/context/delegates`),
       method: 'GET',
       query: args,
     });
@@ -608,7 +664,7 @@ export class RpcClient implements RpcClientInterface {
   ): Promise<DelegatesResponse> {
     this.validateAddress(address);
     const response = await this.httpBackend.createRequest<DelegatesResponse>({
-      url: this.createURL(`/chains/${this.chain}/blocks/${block}/context/delegates/${address}`),
+      url: this.createURL(`${this.blockPath(block)}/context/delegates/${address}`),
       method: 'GET',
     });
 
@@ -669,9 +725,7 @@ export class RpcClient implements RpcClientInterface {
   ): Promise<VotingInfoResponse> {
     this.validateAddress(address);
     return await this.httpBackend.createRequest<VotingInfoResponse>({
-      url: this.createURL(
-        `/chains/${this.chain}/blocks/${block}/context/delegates/${address}/voting_info`
-      ),
+      url: this.createURL(`${this.blockPath(block)}/context/delegates/${address}/voting_info`),
       method: 'GET',
     });
   }
@@ -683,7 +737,7 @@ export class RpcClient implements RpcClientInterface {
    */
   async getConstants({ block }: RPCOptions = defaultRPCOptions): Promise<ConstantsResponse> {
     const response = await this.httpBackend.createRequest<ConstantsResponse>({
-      url: this.createURL(`/chains/${this.chain}/blocks/${block}/context/constants`),
+      url: this.createURL(`${this.blockPath(block)}/context/constants`),
       method: 'GET',
     });
 
@@ -733,7 +787,7 @@ export class RpcClient implements RpcClientInterface {
    */
   async getBlock({ block, version }: RPCOptions = defaultRPCOptions): Promise<BlockResponse> {
     const requestOptions: HttpRequestOptions = {
-      url: this.createURL(`/chains/${this.chain}/blocks/${block}`),
+      url: this.createURL(this.blockPath(block)),
       method: 'GET',
     };
     if (version !== undefined) {
@@ -749,7 +803,7 @@ export class RpcClient implements RpcClientInterface {
    */
   async getBlockHeader({ block }: RPCOptions = defaultRPCOptions): Promise<BlockHeaderResponse> {
     const response = await this.httpBackend.createRequest<BlockHeaderResponse>({
-      url: this.createURL(`/chains/${this.chain}/blocks/${block}/header`),
+      url: this.createURL(`${this.blockPath(block)}/header`),
       method: 'GET',
     });
 
@@ -765,7 +819,7 @@ export class RpcClient implements RpcClientInterface {
     block,
   }: RPCOptions = defaultRPCOptions): Promise<BlockHeaderShellResponse> {
     return this.httpBackend.createRequest<BlockHeaderShellResponse>({
-      url: this.createURL(`/chains/${this.chain}/blocks/${block}/header/shell`),
+      url: this.createURL(`${this.blockPath(block)}/header/shell`),
       method: 'GET',
     });
   }
@@ -777,7 +831,7 @@ export class RpcClient implements RpcClientInterface {
    */
   async getOperationHashes({ block }: RPCOptions = defaultRPCOptions): Promise<string[][]> {
     return this.httpBackend.createRequest<string[][]>({
-      url: this.createURL(`/chains/${this.chain}/blocks/${block}/operation_hashes`),
+      url: this.createURL(`${this.blockPath(block)}/operation_hashes`),
       method: 'GET',
     });
   }
@@ -792,7 +846,7 @@ export class RpcClient implements RpcClientInterface {
     version,
   }: RPCOptions = defaultRPCOptions): Promise<BlockMetadata> {
     const requestOptions: HttpRequestOptions = {
-      url: this.createURL(`/chains/${this.chain}/blocks/${block}/metadata`),
+      url: this.createURL(`${this.blockPath(block)}/metadata`),
       method: 'GET',
     };
     if (version !== undefined) {
@@ -812,7 +866,7 @@ export class RpcClient implements RpcClientInterface {
     { block }: RPCOptions = defaultRPCOptions
   ): Promise<BakingRightsResponse> {
     const response = await this.httpBackend.createRequest<BakingRightsResponse>({
-      url: this.createURL(`/chains/${this.chain}/blocks/${block}/helpers/baking_rights`),
+      url: this.createURL(`${this.blockPath(block)}/helpers/baking_rights`),
       method: 'GET',
       query: args,
     });
@@ -831,7 +885,7 @@ export class RpcClient implements RpcClientInterface {
     { block }: RPCOptions = defaultRPCOptions
   ): Promise<AttestationRightsResponse> {
     const response = await this.httpBackend.createRequest<AttestationRightsResponse>({
-      url: this.createURL(`/chains/${this.chain}/blocks/${block}/helpers/attestation_rights`),
+      url: this.createURL(`${this.blockPath(block)}/helpers/attestation_rights`),
       method: 'GET',
       query: args,
     });
@@ -846,7 +900,7 @@ export class RpcClient implements RpcClientInterface {
    */
   async getBallotList({ block }: RPCOptions = defaultRPCOptions): Promise<BallotListResponse> {
     const response = await this.httpBackend.createRequest<BallotListResponse>({
-      url: this.createURL(`/chains/${this.chain}/blocks/${block}/votes/ballot_list`),
+      url: this.createURL(`${this.blockPath(block)}/votes/ballot_list`),
       method: 'GET',
     });
 
@@ -860,7 +914,7 @@ export class RpcClient implements RpcClientInterface {
    */
   async getBallots({ block }: RPCOptions = defaultRPCOptions): Promise<BallotsResponse> {
     const response = await this.httpBackend.createRequest<BallotsResponse>({
-      url: this.createURL(`/chains/${this.chain}/blocks/${block}/votes/ballots`),
+      url: this.createURL(`${this.blockPath(block)}/votes/ballots`),
       method: 'GET',
     });
 
@@ -877,7 +931,7 @@ export class RpcClient implements RpcClientInterface {
     block,
   }: RPCOptions = defaultRPCOptions): Promise<CurrentProposalResponse> {
     const response = await this.httpBackend.createRequest<CurrentProposalResponse>({
-      url: this.createURL(`/chains/${this.chain}/blocks/${block}/votes/current_proposal`),
+      url: this.createURL(`${this.blockPath(block)}/votes/current_proposal`),
       method: 'GET',
     });
 
@@ -893,7 +947,7 @@ export class RpcClient implements RpcClientInterface {
     block,
   }: RPCOptions = defaultRPCOptions): Promise<CurrentQuorumResponse> {
     const response = await this.httpBackend.createRequest<CurrentQuorumResponse>({
-      url: this.createURL(`/chains/${this.chain}/blocks/${block}/votes/current_quorum`),
+      url: this.createURL(`${this.blockPath(block)}/votes/current_quorum`),
       method: 'GET',
     });
 
@@ -909,7 +963,7 @@ export class RpcClient implements RpcClientInterface {
     block,
   }: RPCOptions = defaultRPCOptions): Promise<VotesListingsResponse> {
     const response = await this.httpBackend.createRequest<VotesListingsResponse>({
-      url: this.createURL(`/chains/${this.chain}/blocks/${block}/votes/listings`),
+      url: this.createURL(`${this.blockPath(block)}/votes/listings`),
       method: 'GET',
     });
 
@@ -930,7 +984,7 @@ export class RpcClient implements RpcClientInterface {
    */
   async getProposals({ block }: RPCOptions = defaultRPCOptions): Promise<ProposalsResponse> {
     const response = await this.httpBackend.createRequest<ProposalsResponse>({
-      url: this.createURL(`/chains/${this.chain}/blocks/${block}/votes/proposals`),
+      url: this.createURL(`${this.blockPath(block)}/votes/proposals`),
       method: 'GET',
     });
 
@@ -953,7 +1007,7 @@ export class RpcClient implements RpcClientInterface {
   ): Promise<string> {
     return this.httpBackend.createRequest<string>(
       {
-        url: this.createURL(`/chains/${this.chain}/blocks/${block}/helpers/forge/operations`),
+        url: this.createURL(`${this.blockPath(block)}/helpers/forge/operations`),
         method: 'POST',
       },
       data
@@ -986,7 +1040,7 @@ export class RpcClient implements RpcClientInterface {
     { block, version }: RPCOptions = defaultRPCOptions
   ): Promise<PreapplyResponse[]> {
     const requestOptions: HttpRequestOptions = {
-      url: this.createURL(`/chains/${this.chain}/blocks/${block}/helpers/preapply/operations`),
+      url: this.createURL(`${this.blockPath(block)}/helpers/preapply/operations`),
       method: 'POST',
     };
     if (version !== undefined) {
@@ -1010,9 +1064,7 @@ export class RpcClient implements RpcClientInterface {
     const contractResponse = await this.httpBackend.createRequest<{
       entrypoints: { [key: string]: MichelsonV1ExpressionExtended };
     }>({
-      url: this.createURL(
-        `/chains/${this.chain}/blocks/${block}/context/contracts/${contract}/entrypoints`
-      ),
+      url: this.createURL(`${this.blockPath(block)}/context/contracts/${contract}/entrypoints`),
       method: 'GET',
     });
 
@@ -1030,9 +1082,7 @@ export class RpcClient implements RpcClientInterface {
     { block, version }: RPCOptions = defaultRPCOptions
   ): Promise<PreapplyResponse> {
     const requestOptions: HttpRequestOptions = {
-      url: this.createURL(
-        `/chains/${this.chain}/blocks/${block}/helpers/scripts/simulate_operation`
-      ),
+      url: this.createURL(`${this.blockPath(block)}/helpers/scripts/simulate_operation`),
       method: 'POST',
     };
     if (version !== undefined) {
@@ -1053,7 +1103,7 @@ export class RpcClient implements RpcClientInterface {
   ): Promise<RunCodeResult> {
     const response = await this.httpBackend.createRequest<any>(
       {
-        url: this.createURL(`/chains/${this.chain}/blocks/${block}/helpers/scripts/run_code`),
+        url: this.createURL(`${this.blockPath(block)}/helpers/scripts/run_code`),
         method: 'POST',
       },
       code
@@ -1078,7 +1128,7 @@ export class RpcClient implements RpcClientInterface {
   ): Promise<TraceCodeResult> {
     return this.httpBackend.createRequest<TraceCodeResult>(
       {
-        url: this.createURL(`/chains/${this.chain}/blocks/${block}/helpers/scripts/trace_code`),
+        url: this.createURL(`${this.blockPath(block)}/helpers/scripts/trace_code`),
         method: 'POST',
       },
       code
@@ -1097,9 +1147,7 @@ export class RpcClient implements RpcClientInterface {
   ): Promise<RunScriptViewResult> {
     return this.httpBackend.createRequest<any>(
       {
-        url: this.createURL(
-          `/chains/${this.chain}/blocks/${block}/helpers/scripts/run_script_view`
-        ),
+        url: this.createURL(`${this.blockPath(block)}/helpers/scripts/run_script_view`),
         method: 'POST',
       },
       {
@@ -1121,7 +1169,7 @@ export class RpcClient implements RpcClientInterface {
   ): Promise<RunViewResult> {
     return this.httpBackend.createRequest<any>(
       {
-        url: this.createURL(`/chains/${this.chain}/blocks/${block}/helpers/scripts/run_view`),
+        url: this.createURL(`${this.blockPath(block)}/helpers/scripts/run_view`),
         method: 'POST',
       },
       {
@@ -1133,7 +1181,7 @@ export class RpcClient implements RpcClientInterface {
 
   async getChainId() {
     return this.httpBackend.createRequest<string>({
-      url: this.createURL(`/chains/${this.chain}/chain_id`),
+      url: this.createURL(`${this.chainPath()}/chain_id`),
       method: 'GET',
     });
   }
@@ -1152,7 +1200,7 @@ export class RpcClient implements RpcClientInterface {
   async packData(data: PackDataParams, { block }: RPCOptions = defaultRPCOptions) {
     const { gas, ...rest } = await this.httpBackend.createRequest<PackDataResponse>(
       {
-        url: this.createURL(`/chains/${this.chain}/blocks/${block}/helpers/scripts/pack_data`),
+        url: this.createURL(`${this.blockPath(block)}/helpers/scripts/pack_data`),
         method: 'POST',
       },
       data
@@ -1188,7 +1236,7 @@ export class RpcClient implements RpcClientInterface {
     block,
   }: RPCOptions = defaultRPCOptions): Promise<VotingPeriodBlockResult> {
     const response = await this.httpBackend.createRequest<VotingPeriodBlockResult>({
-      url: this.createURL(`/chains/${this.chain}/blocks/${block}/votes/current_period`),
+      url: this.createURL(`${this.blockPath(block)}/votes/current_period`),
       method: 'GET',
     });
 
@@ -1205,7 +1253,7 @@ export class RpcClient implements RpcClientInterface {
     block,
   }: RPCOptions = defaultRPCOptions): Promise<VotingPeriodBlockResult> {
     const response = await this.httpBackend.createRequest<VotingPeriodBlockResult>({
-      url: this.createURL(`/chains/${this.chain}/blocks/${block}/votes/successor_period`),
+      url: this.createURL(`${this.blockPath(block)}/votes/successor_period`),
       method: 'GET',
     });
 
@@ -1232,8 +1280,14 @@ export class RpcClient implements RpcClientInterface {
     { block }: { block: string } = defaultRPCOptions,
     offsets: SaplingDiffOffsets = {}
   ): Promise<SaplingDiffResponse> {
+    if (!NON_NEGATIVE_INTEGER.test(String(id))) {
+      throw new ParameterValidationError(
+        `Invalid sapling state ID "${id}"`,
+        'expected a non-negative integer'
+      );
+    }
     return this.httpBackend.createRequest<SaplingDiffResponse>({
-      url: this.createURL(`/chains/${this.chain}/blocks/${block}/context/sapling/${id}/get_diff`),
+      url: this.createURL(`${this.blockPath(block)}/context/sapling/${id}/get_diff`),
       method: 'GET',
       query: normalizeSaplingDiffOffsets(offsets),
     });
@@ -1252,9 +1306,10 @@ export class RpcClient implements RpcClientInterface {
     { block }: { block: string } = defaultRPCOptions,
     offsets: SaplingDiffOffsets = {}
   ): Promise<SaplingDiffResponse> {
+    this.validateAddress(contract);
     return this.httpBackend.createRequest<SaplingDiffResponse>({
       url: this.createURL(
-        `/chains/${this.chain}/blocks/${block}/context/contracts/${contract}/single_sapling_get_diff`
+        `${this.blockPath(block)}/context/contracts/${contract}/single_sapling_get_diff`
       ),
       method: 'GET',
       query: normalizeSaplingDiffOffsets(offsets),
@@ -1268,7 +1323,7 @@ export class RpcClient implements RpcClientInterface {
    */
   async getProtocols({ block }: { block: string } = defaultRPCOptions): Promise<ProtocolsResponse> {
     return this.httpBackend.createRequest<ProtocolsResponse>({
-      url: this.createURL(`/chains/${this.chain}/blocks/${block}/protocols`),
+      url: this.createURL(`${this.blockPath(block)}/protocols`),
       method: 'GET',
     });
   }
@@ -1286,7 +1341,7 @@ export class RpcClient implements RpcClientInterface {
       }
     }
     return this.httpBackend.createRequest<ProtocolActivationsResponse>({
-      url: this.createURL(`/chains/${this.chain}/protocols/${protocol}`),
+      url: this.createURL(`${this.chainPath()}/protocols/${protocol}`),
       method: 'GET',
     });
   }
@@ -1301,9 +1356,10 @@ export class RpcClient implements RpcClientInterface {
     contract: string,
     { block }: { block: string } = defaultRPCOptions
   ): Promise<string> {
+    this.validateAddress(contract);
     return this.httpBackend.createRequest<string>({
       url: this.createURL(
-        `/chains/${this.chain}/blocks/${block}/context/contracts/${contract}/storage/used_space`
+        `${this.blockPath(block)}/context/contracts/${contract}/storage/used_space`
       ),
       method: 'GET',
     });
@@ -1319,9 +1375,10 @@ export class RpcClient implements RpcClientInterface {
     contract: string,
     { block }: { block: string } = defaultRPCOptions
   ): Promise<string> {
+    this.validateAddress(contract);
     return this.httpBackend.createRequest<string>({
       url: this.createURL(
-        `/chains/${this.chain}/blocks/${block}/context/contracts/${contract}/storage/paid_space`
+        `${this.blockPath(block)}/context/contracts/${contract}/storage/paid_space`
       ),
       method: 'GET',
     });
@@ -1340,10 +1397,11 @@ export class RpcClient implements RpcClientInterface {
     ticket: TicketTokenParams,
     { block }: { block: string } = defaultRPCOptions
   ): Promise<string> {
+    this.validateAddress(contract);
     return this.httpBackend.createRequest<string>(
       {
         url: this.createURL(
-          `/chains/${this.chain}/blocks/${block}/context/contracts/${contract}/ticket_balance`
+          `${this.blockPath(block)}/context/contracts/${contract}/ticket_balance`
         ),
         method: 'POST',
       },
@@ -1361,9 +1419,10 @@ export class RpcClient implements RpcClientInterface {
     contract: string,
     { block }: { block: string } = defaultRPCOptions
   ): Promise<AllTicketBalances> {
+    this.validateAddress(contract);
     return this.httpBackend.createRequest<AllTicketBalances>({
       url: this.createURL(
-        `/chains/${this.chain}/blocks/${block}/context/contracts/${contract}/all_ticket_balances`
+        `${this.blockPath(block)}/context/contracts/${contract}/all_ticket_balances`
       ),
       method: 'GET',
     });
@@ -1378,9 +1437,7 @@ export class RpcClient implements RpcClientInterface {
     block,
   }: { block: string } = defaultRPCOptions): Promise<AILaunchCycleResponse> {
     return this.httpBackend.createRequest<AILaunchCycleResponse>({
-      url: this.createURL(
-        `/chains/${this.chain}/blocks/${block}/context/adaptive_issuance_launch_cycle`
-      ),
+      url: this.createURL(`${this.blockPath(block)}/context/adaptive_issuance_launch_cycle`),
       method: 'GET',
     });
   }
@@ -1395,7 +1452,7 @@ export class RpcClient implements RpcClientInterface {
     args: PendingOperationsQueryArguments = {}
   ): Promise<PendingOperationsV2> {
     return this.httpBackend.createRequest<PendingOperationsV2>({
-      url: this.createURL(`/chains/${this.chain}/mempool/pending_operations`),
+      url: this.createURL(`${this.chainPath()}/mempool/pending_operations`),
       method: 'GET',
       query: args,
     });
@@ -1412,7 +1469,7 @@ export class RpcClient implements RpcClientInterface {
    */
   async getMempoolFilter(args: MempoolFilterQueryArguments = {}): Promise<MempoolFilterResponse> {
     return this.httpBackend.createRequest<MempoolFilterResponse>({
-      url: this.createURL(`/chains/${this.chain}/mempool/filter`),
+      url: this.createURL(`${this.chainPath()}/mempool/filter`),
       method: 'GET',
       query: args,
     });
@@ -1428,9 +1485,10 @@ export class RpcClient implements RpcClientInterface {
     delegate: string,
     { block }: RPCOptions = defaultRPCOptions
   ): Promise<ActiveStakingParametersResponse> {
+    this.validateAddress(delegate);
     return await this.httpBackend.createRequest<ActiveStakingParametersResponse>({
       url: this.createURL(
-        `/chains/${this.chain}/blocks/${block}/context/delegates/${delegate}/active_staking_parameters`
+        `${this.blockPath(block)}/context/delegates/${delegate}/active_staking_parameters`
       ),
       method: 'GET',
     });
@@ -1446,9 +1504,10 @@ export class RpcClient implements RpcClientInterface {
     delegate: string,
     { block }: RPCOptions = defaultRPCOptions
   ): Promise<PendingStakingParametersResponse> {
+    this.validateAddress(delegate);
     return await this.httpBackend.createRequest<PendingStakingParametersResponse>({
       url: this.createURL(
-        `/chains/${this.chain}/blocks/${block}/context/delegates/${delegate}/pending_staking_parameters`
+        `${this.blockPath(block)}/context/delegates/${delegate}/pending_staking_parameters`
       ),
       method: 'GET',
     });
@@ -1464,10 +1523,9 @@ export class RpcClient implements RpcClientInterface {
     destination: string,
     { block }: RPCOptions = defaultRPCOptions
   ): Promise<DestinationIndexResponse> {
+    this.validateAddress(destination);
     return await this.httpBackend.createRequest<DestinationIndexResponse>({
-      url: this.createURL(
-        `/chains/${this.chain}/blocks/${block}/context/destination/${destination}/index`
-      ),
+      url: this.createURL(`${this.blockPath(block)}/context/destination/${destination}/index`),
       method: 'GET',
     });
   }
