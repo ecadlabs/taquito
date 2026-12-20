@@ -2680,11 +2680,13 @@ export type RPCRunCodeParam = {
   level?: string;
 };
 
+/** The storage changes and emitted operations returned by the `run_code` RPC. */
 export type RunCodeResult = {
   storage: MichelsonV1Expression;
-  operations: InternalOperationResult[];
+  /** The node has not applied these operations, so they have no `result`. */
+  operations: Omit<InternalOperationResult, 'result'>[];
   big_map_diff?: ContractBigMapDiff;
-  lazy_storage_diff?: LazyStorageDiff;
+  lazy_storage_diff?: LazyStorageDiff[];
 };
 
 /**
