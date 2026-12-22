@@ -2,6 +2,7 @@ import { RpcClient, RpcClientCache } from '@taquito/rpc';
 import BigNumber from 'bignumber.js';
 import { Context } from '../../src/context';
 import { RpcReadAdapter } from '../../src/read-provider/rpc-read-adapter';
+import { TezosToolkit } from '../../src/taquito';
 
 describe('Wire-byte RPC optimizations', () => {
   afterEach(() => {
@@ -30,25 +31,40 @@ describe('Wire-byte RPC optimizations', () => {
     expect(legacyRpc.getContract).toHaveBeenCalledTimes(1);
   });
 
-  it('uses dedicated /script endpoint in RpcReadAdapter.getScript with fallback to getContract', async () => {
-    const script = { code: [], storage: { prim: 'Unit' } };
+  it('returns the readable script on every contract.at, with addresses in lambdas as strings', async () => {
+    const address = 'KT1RJ6PbjHpwc3M5rw5s2Nbmefwbuwbdxton';
+    const code = [
+      { prim: 'parameter', args: [{ prim: 'unit' }] },
+      {
+        prim: 'storage',
+        args: [{ prim: 'lambda', args: [{ prim: 'unit' }, { prim: 'address' }] }],
+      },
+      { prim: 'code', args: [[{ prim: 'CDR' }, { prim: 'NIL', args: [{ prim: 'operation' }] }]] },
+    ];
+    const lambda = (literal: object) => [
+      { prim: 'DROP' },
+      { prim: 'PUSH', args: [{ prim: 'address' }, literal] },
+    ];
+    // The node serves the readable form at /contracts/{id} and .../storage, and the stored form,
+    // with addresses as bytes, at .../script.
+    const readable = lambda({ string: address });
+    const stored = lambda({ bytes: '01b752c7f3de31759bad246a28e7ea8ccb0ac0ac5200' });
     const rpc = new RpcClient('http://unused.invalid');
-    const getScript = vi.spyOn(rpc, 'getScript').mockResolvedValue(script);
-    const getContract = vi.spyOn(rpc, 'getContract');
-    const adapter = new RpcReadAdapter(rpc);
+    vi.spyOn(rpc, 'getContract').mockResolvedValue({
+      balance: new BigNumber(0),
+      script: { code, storage: readable },
+    });
+    vi.spyOn(rpc, 'getScript').mockResolvedValue({ code, storage: stored });
+    vi.spyOn(rpc, 'getStorage').mockResolvedValue(readable);
+    vi.spyOn(rpc, 'getEntrypoints').mockResolvedValue({ entrypoints: {} });
+    const { contract } = new TezosToolkit(rpc);
 
-    expect(await adapter.getScript('KT1RJ6PbjHpwc3M5rw5s2Nbmefwbuwbdxton', 'head')).toEqual(script);
-    expect(getScript).toHaveBeenCalledTimes(1);
-    expect(getContract).not.toHaveBeenCalled();
+    const first = await contract.at(address);
+    const second = await contract.at(address);
 
-    const legacyRpc = {
-      getContract: vi.fn().mockResolvedValue({ script }),
-    } as any;
-    const legacyAdapter = new RpcReadAdapter(legacyRpc);
-    expect(await legacyAdapter.getScript('KT1RJ6PbjHpwc3M5rw5s2Nbmefwbuwbdxton', 'head')).toEqual(
-      script
-    );
-    expect(legacyRpc.getContract).toHaveBeenCalledTimes(1);
+    expect(first.script.storage).toEqual(readable);
+    expect(second.script.storage).toEqual(readable);
+    expect(await first.storage()).toEqual(readable);
   });
 
   it('uses /header/shell for getBlockLevel and getBlockTimestamp with fallback to getBlockHeader', async () => {
