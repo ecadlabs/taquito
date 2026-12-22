@@ -57,7 +57,7 @@ export class MichelCodecParser implements ParserProvider {
     parsedParams.code = code;
     if (params.init) {
       parsedParams.init = await this.formatInitParam(params.init);
-    } else if (params.init === undefined && params.storage !== undefined) {
+    } else if (params.storage !== undefined) {
       const storageType = getOriginationStorageType(code);
       const schema = new Schema(storageType);
       // None does not use the option's inner type, which can contain an unresolved constant.

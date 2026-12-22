@@ -157,6 +157,22 @@ describe('MichelCodec parser', () => {
       });
     });
 
+    it.each([null, ''])('encodes storage when init is %j', async (init) => {
+      const code = [
+        { prim: 'parameter', args: [{ prim: 'unit' }] },
+        { prim: 'storage', args: [{ prim: 'int' }] },
+        { prim: 'code', args: [[{ prim: 'CDR' }]] },
+      ];
+      // The types forbid this, but untyped callers can send it.
+      const params = { code, init, storage: 5 } as unknown as OriginateParams;
+      const parser = new MichelCodecParser(new Context(mockRpcClient as any));
+
+      await expect(parser.prepareCodeOrigination(params)).resolves.toEqual({
+        code,
+        init: { int: '5' },
+      });
+    });
+
     it('rejects a global constant which expands to a malformed type', async () => {
       const context = new Context(mockRpcClient as any);
       context.globalConstantsProvider = mockGlobalConstantsProvider;
