@@ -6,16 +6,6 @@ layout: ../layouts/MarkdownLayout.astro
 ---
 # Unreleased
 
-### `@taquito/rpc` identifiers in RPC paths
-
-- `RpcClient` now checks each identifier it puts into a URL path and throws before sending the request when one is invalid. Most of these values used to reach the node and come back as an HTTP error, and a value containing `/`, `?`, `#` or `..` could change which route was requested on the same node.
-- The block and chain checks accept a subset of what Octez `parse_block` and `parse_chain` accept.
-- Block (`{ block }` option): `InvalidBlockIdError`, new in `@taquito/core`, unless the value is a block hash, a level, `head`, `genesis`, `checkpoint`, `savepoint` or `caboose`, optionally followed by `~N`, `-N` or `+N` in decimal. As in Octez, `head` takes no `+N` and `genesis` takes only `+N`.
-- Chain (constructor argument): `InvalidChainIdError` unless the value is `main`, `test` or a Base58 chain id. Custom names such as `custom` now throw.
-- `getBigMapExpr`: `InvalidBigMapParameterError` unless the ID is a non-negative integer and the key is a Base58 `expr` hash. `getSaplingDiffById`: `ParameterValidationError` unless the ID is a non-negative integer.
-- Addresses: `InvalidAddressError` for an address with a `%entrypoint` suffix. `getSaplingDiffByContract`, `getStorageUsedSpace`, `getStoragePaidSpace`, `getTicketBalance`, `getAllTicketBalances`, `getActiveStakingParameters`, `getPendingStakingParameters` and `getDestinationIndex` now validate their address like the other address methods. `getDestinationIndex` also accepts `epx1` zk rollup addresses.
-- Octez parses some block spellings that now throw: OCaml integer syntax (`head~0x2`, `1_000`) and a leading or trailing delimiter or sign (`head~`, `~head`, `+5` for level 5, `-0` for genesis). Write these as `head~2`, `1000`, `head`, `5` and `0`.
-
 ### `@taquito/rpc` Sapling diff offsets
 
 - `getSaplingDiffById` and `getSaplingDiffByContract` take an optional third argument, `{ offsetCommitment, offsetNullifier }`. A client that already holds N commitments and M nullifiers passes them to fetch only the newer entries. The response `root` is still the root of the whole state.
@@ -53,6 +43,16 @@ layout: ../layouts/MarkdownLayout.astro
 ### GET rate-limit retries
 
 - HTTP GET requests can retry HTTP 429 responses within the existing shared retry budget. Valid `Retry-After` delays up to 30 seconds are honored, with the existing backoff used for missing or invalid headers. External aborts cancel rate-limit, gateway-status and transport retry waits.
+
+### `@taquito/rpc` identifiers in RPC paths
+
+- `RpcClient` now checks each identifier it puts into a URL path and throws before sending the request when one is invalid. Most of these values used to reach the node and come back as an HTTP error, and a value containing `/`, `?`, `#` or `..` could change which route was requested on the same node.
+- The block and chain checks accept a subset of what Octez `parse_block` and `parse_chain` accept.
+- Block (`{ block }` option): `InvalidBlockIdError`, new in `@taquito/core`, unless the value is a block hash, a level, `head`, `genesis`, `checkpoint`, `savepoint` or `caboose`, optionally followed by `~N`, `-N` or `+N` in decimal. As in Octez, `head` takes no `+N` and `genesis` takes only `+N`.
+- Chain (constructor argument): `InvalidChainIdError` unless the value is `main`, `test` or a Base58 chain id. Custom names such as `custom` now throw.
+- `getBigMapExpr`: `InvalidBigMapParameterError` unless the ID is a non-negative integer and the key is a Base58 `expr` hash. `getSaplingDiffById`: `ParameterValidationError` unless the ID is a non-negative integer.
+- Addresses: `InvalidAddressError` for an address with a `%entrypoint` suffix. `getSaplingDiffByContract`, `getStorageUsedSpace`, `getStoragePaidSpace`, `getTicketBalance`, `getAllTicketBalances`, `getActiveStakingParameters`, `getPendingStakingParameters` and `getDestinationIndex` now validate their address like the other address methods. `getDestinationIndex` also accepts `epx1` zk rollup addresses.
+- Octez parses some block spellings that now throw: OCaml integer syntax (`head~0x2`, `1_000`) and a leading or trailing delimiter or sign (`head~`, `~head`, `+5` for level 5, `-0` for genesis). Write these as `head~2`, `1000`, `head`, `5` and `0`.
 
 ### `@taquito/rpc` script tracing
 
