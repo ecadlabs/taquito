@@ -43,6 +43,6 @@
     "@taquito/core": "^25.2.0",
     "@taquito/michel-codec": "^25.2.0",
     "@taquito/utils": "^25.2.0",
-    "viem": "2.47.2"
+    "viem": "2.58.13"
   }
 }
