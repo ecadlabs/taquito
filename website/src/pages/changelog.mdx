@@ -84,8 +84,8 @@ layout: ../layouts/MarkdownLayout.astro
 
 ### `@taquito/rpc` types of two protocol constants
 
-- `ConstantsResponse.liquidity_baking_subsidy` is now typed `BigNumber`, which is what `RpcClient.getConstants()` returns. The type also claimed to be a `string`, so string methods compiled and failed at runtime.
-- `ConstantsResponse.max_slashing_threshold` is now typed `Ratio`, which nodes send since protocol 022. The type also claimed to be a `number`, so calculating with it compiled and gave `NaN`. For blocks of protocols 020 and 021 the node still returns a number, and `ConstantsResponseProto020` and `ConstantsResponseProto021` still say so. The result of `getConstants()` can no longer be assigned to those two types without a cast.
+- `liquidity_baking_subsidy` is now typed `BigNumber`, which is what `RpcClient.getConstants()` returns. `ConstantsResponseProto020` to `ConstantsResponseProto025` typed it as a `string` and `ConstantsResponse` as both, so string methods compiled and failed at runtime.
+- `ConstantsResponse.max_slashing_threshold` is now typed `Ratio`, which nodes send since protocol 022. The type also claimed to be a `number`, so calculating with it compiled and gave `NaN`. For blocks of protocols 020 and 021 the node still returns a number, and `ConstantsResponseProto020` and `ConstantsResponseProto021` still say so. The result of `getConstants()` can no longer be assigned to those two types. For such blocks, cast it with `as unknown as ConstantsResponseProto021`.
 - The values at runtime are unchanged.
 
 ### `@taquito/wallet-connect` removed
