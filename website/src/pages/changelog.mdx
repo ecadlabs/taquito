@@ -82,6 +82,12 @@ layout: ../layouts/MarkdownLayout.astro
 
 - `minimal_participation_ratio`, `rewards_ratio` and `traps_fraction` in `ConstantsResponse.dal_parametric` are now typed as `DalRatio`, with `numerator` and `denominator` as strings. Nodes have always sent strings, so adding two of these values compiled but joined their digits. The values at runtime are unchanged. Convert them, for example with `Number(ratio.numerator)`, before you calculate with them. Mocks that use numbers must use strings.
 
+### `@taquito/rpc` types of two protocol constants
+
+- `ConstantsResponse.liquidity_baking_subsidy` is now typed `BigNumber`, which is what `RpcClient.getConstants()` returns. The type also claimed to be a `string`, so string methods compiled and failed at runtime.
+- `ConstantsResponse.max_slashing_threshold` is now typed `Ratio`, which nodes send since protocol 022. The type also claimed to be a `number`, so calculating with it compiled and gave `NaN`. For blocks of protocols 020 and 021 the node still returns a number, and `ConstantsResponseProto020` and `ConstantsResponseProto021` still say so. The result of `getConstants()` can no longer be assigned to those two types without a cast.
+- The values at runtime are unchanged.
+
 ### `@taquito/wallet-connect` removed
 
 - `@taquito/wallet-connect` is no longer part of Taquito and will not receive new releases. It remained in beta since its first release. Already published versions remain installable but are unmaintained. Use `@taquito/beacon-wallet` to connect to wallets, including over WalletConnect through Beacon's WalletConnect transport.

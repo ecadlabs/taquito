@@ -2072,8 +2072,9 @@ export type ConstantsResponse = ConstantsResponseCommon &
   ConstantsResponseProto024 &
   ConstantsResponseProto023 &
   ConstantsResponseProto022 &
-  ConstantsResponseProto021 &
-  ConstantsResponseProto020 &
+  // `max_slashing_threshold` was a number up to protocol 021 and is a `Ratio` since 022.
+  Omit<ConstantsResponseProto021, 'max_slashing_threshold'> &
+  Omit<ConstantsResponseProto020, 'max_slashing_threshold'> &
   ConstantsResponseProto019 &
   ConstantsResponseProto017 &
   ConstantsResponseProto016 &
@@ -2277,7 +2278,7 @@ export interface ConstantsResponseProto020 extends Omit<
     seed_nonce_revelation_tip_weight: number;
     vdf_revelation_tip_weight: number;
   };
-  liquidity_baking_subsidy: string;
+  liquidity_baking_subsidy: BigNumber;
   max_slashing_per_block: number;
   max_slashing_threshold: number;
   ns_enable: boolean;

@@ -1,6 +1,7 @@
 import type { RpcClient } from '@taquito/rpc';
 
-type DalConstants = Awaited<ReturnType<RpcClient['getConstants']>>['dal_parametric'];
+type Constants = Awaited<ReturnType<RpcClient['getConstants']>>;
+type DalConstants = Constants['dal_parametric'];
 // As nodes return them, for example rpc.tzkt.io/mainnet on 2026-12-24.
 const ratios: Pick<
   DalConstants,
@@ -12,4 +13,11 @@ const ratios: Pick<
 };
 // @ts-expect-error The node sends strings, so `+` would join them instead of adding.
 const invalid: DalConstants['rewards_ratio'] = { numerator: 1, denominator: 10 };
-void [ratios, invalid];
+declare const response: Constants;
+const constants: Pick<Constants, 'liquidity_baking_subsidy' | 'max_slashing_threshold'> = {
+  // `getConstants` converts it to a `BigNumber`, like `cost_per_byte`.
+  liquidity_baking_subsidy: response.cost_per_byte,
+  // As nodes return it since protocol 022.
+  max_slashing_threshold: { numerator: 1, denominator: 3 },
+};
+void [ratios, invalid, constants];
