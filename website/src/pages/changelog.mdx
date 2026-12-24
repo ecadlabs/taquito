@@ -6,6 +6,18 @@ layout: ../layouts/MarkdownLayout.astro
 ---
 # Unreleased
 
+### `@taquito/sapling` note positions in transaction history
+
+- Incoming and outgoing entries from `SaplingTransactionViewer.getIncomingAndOutgoingTransactions` and `getIncomingAndOutgoingTransactionsRaw` include `position`, the index of the note in the pool's commitment list. A note the viewing key both sent and received, such as change, appears in both lists with the same position. A payment to one of your own addresses also appears in both lists, so a matching position does not tell you whether a note is change.
+- `position` is a required field on `SaplingIncomingTransaction` and `SaplingOutgoingTransaction`. Code that builds these objects, such as test fixtures, or compares results with `toEqual`, must include it.
+
+### Nesting limit for Micheline decoding
+
+- `unpackData` and `unpackDataBytes` in `@taquito/michel-codec` throw `MichelineParseError` when a value is nested more than 1000 levels deep. `LocalForger.parse` in `@taquito/local-forging` throws `OperationDecodingError` for a Micheline value nested that deep. On Node.js 24, deeper input used to throw `RangeError: Maximum call stack size exceeded` somewhere between 1,539 and 7,505 levels, depending on the value's shape.
+- Values nested between 1,001 levels and that point used to decode and are now rejected. A pair comb of 1001 fields, the largest that fits the Octez type size limit of 2001, nests 1000 levels and still decodes. Option and list chains can nest up to 2000 levels within that type size, and contract code has no type size bound, so some values that Octez accepts are now rejected.
+- With `config.maxFeeMutez` set, Taquito decodes an operation before it signs it. It no longer signs one with a value nested more than 1000 levels deep.
+- Browser workers have a smaller stack, and the limit does not protect them. In a Chromium 160 dedicated worker, values nested 1000 levels or less can still throw `RangeError`, and `LocalForger.parse` can throw `RangeError` instead of `OperationDecodingError`.
+
 ### `@taquito/rpc` Sapling diff offsets
 
 - `getSaplingDiffById` and `getSaplingDiffByContract` take an optional third argument, `{ offsetCommitment, offsetNullifier }`. A client that already holds N commitments and M nullifiers passes them to fetch only the newer entries. The response `root` is still the root of the whole state.
@@ -16,9 +28,18 @@ layout: ../layouts/MarkdownLayout.astro
 
 - `buildTezosAliasMaterialization` now sends an EVM public key as lowercase hex with a `0x04` prefix, whichever accepted form the caller passes. It previously sent the caller's string unchanged, so the same key gave different transfer parameters depending on its prefixes and letter case. The Horus kernel accepts all of these forms, so requests built with earlier versions still work.
 
+### `@taquito/sapling` shielding without a spending key
+
+- `saplingSigner` is optional in the `SaplingTransactionBuilder` constructor. `createShieldedTx` never reads a spending key, so an application can deposit to any payment address without holding a Sapling key. `SaplingToolkit` still requires a signer.
+- Spending with `createSaplingTx` or `prepareSaplingSpendDescription` on a builder without a spending key throws the new `SpendingKeyRequiredError` before any proof is generated or the pool is read. Before, it failed with a `TypeError`.
+
 ### Faster hex conversion
 
 - `hex2buf`, `buf2hex`, `Uint8ArrayConsumer.fromHexString`, and the michel-codec pack and unpack paths now convert hex with lookup tables instead of per-byte `parseInt` and `toString(16)`. Accepted inputs, outputs, and error messages are unchanged.
+
+### `@taquito/beacon-wallet` Micheline signing
+
+- `BeaconWallet.sign` now signs Micheline data (watermark `05`) through Beacon's Micheline sign request instead of throwing `UnsupportedActionError`. Raw payloads are still rejected.
 
 ### `@taquito/michel-codec` packing of large values
 
