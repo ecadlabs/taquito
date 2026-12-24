@@ -119,8 +119,7 @@ export type SignPayloadInspection =
     };
 
 // Values other than a top-level string or bytes go through the michel-codec decoder and encoder.
-// Their cost grows faster than their size (long integers are quadratic, deep nesting exhausts the
-// stack), so the preview declines them above this size instead of blocking the wallet.
+// The preview declines them above this size, which bounds the work one request can cause.
 const MAX_DECODED_BYTES = 8 * 1024;
 const SIGNED_MESSAGE_PREFIX = 'Tezos Signed Message: ';
 const RAW_OPERATION_WATERMARK = /^(?:0x)?03[0-9a-f]{2}/i;
