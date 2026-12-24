@@ -2118,6 +2118,9 @@ export interface ConstantsResponseCommon {
 
 export type Ratio = { numerator: number; denominator: number };
 
+/** A ratio of `dal_parametric`. Unlike `Ratio`, the node sends it as decimal strings. */
+export type DalRatio = { numerator: string; denominator: string };
+
 export interface ConstantsResponseProto025 extends Omit<
   ConstantsResponseProto024,
   'dal_parametric'
@@ -2135,14 +2138,14 @@ export interface ConstantsResponseProto025 extends Omit<
     dynamic_lag_enable: boolean;
     feature_enable: boolean;
     incentives_enable: boolean;
-    minimal_participation_ratio: Ratio;
+    minimal_participation_ratio: DalRatio;
     number_of_shards: number;
     number_of_slots: number;
     page_size: number;
     redundancy_factor: number;
-    rewards_ratio: Ratio;
+    rewards_ratio: DalRatio;
     slot_size: number;
-    traps_fraction: Ratio;
+    traps_fraction: DalRatio;
   };
 }
 
@@ -2179,14 +2182,14 @@ export interface ConstantsResponseProto022 extends Omit<
     attestation_threshold: number;
     feature_enable: boolean;
     incentives_enable: boolean;
-    minimal_participation_ratio: Ratio;
+    minimal_participation_ratio: DalRatio;
     number_of_shards: number;
     number_of_slots: number;
     page_size: number;
     redundancy_factor: number;
-    rewards_ratio: Ratio;
+    rewards_ratio: DalRatio;
     slot_size: number;
-    traps_fraction: Ratio;
+    traps_fraction: DalRatio;
   };
   denunciation_period: number;
   issuance_modification_delay: number;

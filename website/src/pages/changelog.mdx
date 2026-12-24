@@ -78,6 +78,10 @@ layout: ../layouts/MarkdownLayout.astro
 
 - `ConstantsResponse.zk_rollup_enable`, returned by `RpcClient.getConstants()`, is now typed `boolean` to match the node's response. The value at runtime is unchanged. Code or mocks that typed the flag as a number, or compared it with `1`, must use `true` or `false`.
 
+### `@taquito/rpc` DAL ratio types
+
+- `minimal_participation_ratio`, `rewards_ratio` and `traps_fraction` in `ConstantsResponse.dal_parametric` are now typed as `DalRatio`, with `numerator` and `denominator` as strings. Nodes have always sent strings, so adding two of these values compiled but joined their digits. The values at runtime are unchanged. Convert them, for example with `Number(ratio.numerator)`, before you calculate with them. Mocks that use numbers must use strings.
+
 ### `@taquito/wallet-connect` removed
 
 - `@taquito/wallet-connect` is no longer part of Taquito and will not receive new releases. It remained in beta since its first release. Already published versions remain installable but are unmaintained. Use `@taquito/beacon-wallet` to connect to wallets, including over WalletConnect through Beacon's WalletConnect transport.
