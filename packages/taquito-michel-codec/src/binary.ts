@@ -8,6 +8,7 @@ import {
   MichelsonType,
   MichelsonInstruction,
 } from './michelson-types';
+import { MichelineParseError } from './micheline-parser';
 import {
   assertDataListIfAny,
   assertMichelsonData,
@@ -718,10 +719,27 @@ function writeExpr(expr: Expr, wr: Writer, tf: WriteTransformFunc): void {
 type ReadTransformFuncs = [(e: Expr) => IterableIterator<ReadTransformFuncs>, (e: Expr) => Expr];
 
 /**
+ * Deepest level below the root at which {@link readExpr} reads a node. Each level is one
+ * recursive call, and Node.js 24 runs out of stack at about 1,800 levels. A pair comb of
+ * 1001 fields, the largest that fits the Octez type size limit of 2001, packs as 1000 nested
+ * binary Pairs and stays within this limit.
+ */
+const MAX_NESTING_DEPTH = 1000;
+
+/**
  * Decodes one packed expression without type information, reading every byte once.
  * {@link transformExpr} applies the type-directed conversions to the result.
+ *
+ * @param depth Level of this node below the root
+ * @throws {@link MichelineParseError} if a node is nested deeper than {@link MAX_NESTING_DEPTH}
  */
-function readExpr(rd: Reader): Expr {
+function readExpr(rd: Reader, depth = 0): Expr {
+  if (depth > MAX_NESTING_DEPTH) {
+    throw new MichelineParseError(
+      null,
+      `packed data is nested deeper than ${MAX_NESTING_DEPTH} levels`
+    );
+  }
   const tag = rd.readUint8();
   switch (tag) {
     case Tag.Int: {
@@ -766,7 +784,7 @@ function readExpr(rd: Reader): Expr {
       const r = rd.reader(length);
       const res: Expr[] = [];
       while (r.length > 0) {
-        res.push(readExpr(r));
+        res.push(readExpr(r, depth + 1));
       }
       return res;
     }
@@ -786,7 +804,7 @@ function readExpr(rd: Reader): Expr {
         if (argn > 0) {
           const args: Expr[] = [];
           for (let i = 0; i < argn; i++) {
-            args.push(readExpr(rd));
+            args.push(readExpr(rd, depth + 1));
           }
           res.args = args;
         }
@@ -795,7 +813,7 @@ function readExpr(rd: Reader): Expr {
         const length = rd.readUint32();
         const r = rd.reader(length);
         while (r.length > 0) {
-          res.args.push(readExpr(r));
+          res.args.push(readExpr(r, depth + 1));
         }
       }
 
@@ -853,8 +871,7 @@ const isOptionData = (e: Expr): e is Prim<'Some' | 'None'> =>
   'prim' in e &&
   ((e.prim === 'Some' && Array.isArray(e.args) && e.args.length === 1) ||
     (e.prim === 'None' &&
-      (e.args === undefined ||
-        (Array.isArray(e.args) && e.args.length === 0))));
+      (e.args === undefined || (Array.isArray(e.args) && e.args.length === 0))));
 
 function* optionTransforms<T>(
   data: Prim<'Some' | 'None'>,
@@ -1523,6 +1540,7 @@ const readPassThrough: ReadTransformFuncs = [
  * @param t Optional type definition
  * @returns Deserialized data
  * @throws {@link MichelsonTypeError} if `t` is given and the decoded value has the wrong shape for it, such as `Some`, `None`, `Left` or `Right` with the wrong number of arguments
+ * @throws {@link MichelineParseError} if a value is nested more than 1000 levels below the root
  */
 export function unpackData(src: number[] | Uint8Array, t?: MichelsonType): MichelsonData {
   const r = new Reader(src);
@@ -1558,6 +1576,7 @@ export function unpackData(src: number[] | Uint8Array, t?: MichelsonType): Miche
  * @param t Optional type definition
  * @returns Deserialized data
  * @throws {@link MichelsonTypeError} if `t` is given and the decoded value has the wrong shape for it, such as `Some`, `None`, `Left` or `Right` with the wrong number of arguments
+ * @throws {@link MichelineParseError} if a value is nested more than 1000 levels below the root
  */
 export function unpackDataBytes(src: BytesLiteral, t?: MichelsonType): MichelsonData {
   const bytes = parseBytes(src.bytes);
