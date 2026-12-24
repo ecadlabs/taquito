@@ -1,11 +1,15 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { Context } from '../../src/context';
+import { createOriginationOperation } from '../../src/contract/prepare';
+import { InvalidCodeParameter } from '../../src/contract/errors';
 import { PrepareProvider } from '../../src/prepare/prepare-provider';
 import BigNumber from 'bignumber.js';
 import { preparedOriginationOpWithReveal, preparedOriginationOpNoReveal } from './data';
 
 import { TransferTicketParams, OpKind } from '../../src/operations/types';
 import { PvmKind } from '@taquito/rpc';
+import { Expr, emitMicheline } from '@taquito/michel-codec';
+import { MichelsonMap } from '@taquito/michelson-encoder';
 import { preparedTransactionMock } from '../helpers';
 import { PreparedOperation } from '../../src/prepare';
 
@@ -156,6 +160,444 @@ describe('PrepareProvider test', () => {
   });
 
   describe('originate', () => {
+    it.each([
+      { name: 'missing storage section', sections: [] },
+      ...[
+        { prim: 'DROP' },
+        { prim: 'pair', args: [] },
+        { prim: 'option' },
+        { prim: 'string', args: [{ prim: 'nat' }] },
+        { prim: 'constant', args: [] },
+        { prim: 'option', args: [[{ prim: 'nat' }]] },
+        [],
+      ].map((type) => ({
+        name: JSON.stringify(type),
+        sections: [{ prim: 'storage', args: [type] }],
+      })),
+      { name: 'missing arguments', sections: [{ prim: 'storage' }] },
+      { name: 'empty arguments', sections: [{ prim: 'storage', args: [] }] },
+      {
+        name: 'a literal instead of a type',
+        sections: [{ prim: 'storage', args: [{ int: '1' }] }],
+      },
+      {
+        name: 'extra arguments',
+        sections: [{ prim: 'storage', args: [{ prim: 'string' }, { prim: 'int' }] }],
+      },
+    ])('rejects $name before building the script', async ({ sections }) => {
+      const code = [{ prim: 'parameter', args: [{ prim: 'string' }] }, ...sections];
+      await expect(prepareProvider.originate({ code, storage: 'test' })).rejects.toBeInstanceOf(
+        InvalidCodeParameter
+      );
+      await expect(createOriginationOperation({ code, storage: 'test' })).rejects.toBeInstanceOf(
+        InvalidCodeParameter
+      );
+    });
+
+    it.each([
+      { prim: 'pair', args: [{ prim: 'int', annots: [42] }, { prim: 'string' }] },
+      { prim: 'sapling_state', args: [{ int: 'oops' }] },
+      { prim: 'sapling_state', args: [{ bytes: '00', int: '8' }] },
+      { prim: 'constant', args: [{ bytes: '00', string: 'expr' }] },
+      { prim: 'constant', args: [{ int: '8', string: 'expr' }] },
+      { prim: 'string', bytes: '00' },
+      { prim: 'sapling_state', args: [{ prim: 'DROP', int: '8' }] },
+      { prim: 'sapling_state', args: [{ string: 'text', int: '8' }] },
+      { prim: 'constant', args: [{ prim: 'DROP', string: 'expr' }] },
+    ])('rejects malformed raw Micheline before encoding', async (type) => {
+      await expect(
+        createOriginationOperation({
+          code: [{ prim: 'storage', args: [type] }],
+          storage: {},
+        })
+      ).rejects.toBeInstanceOf(InvalidCodeParameter);
+    });
+
+    describe('comparable keys', () => {
+      const nat = { prim: 'nat' };
+      const constant = {
+        prim: 'constant',
+        args: [{ string: 'expruu5BTdW7ajqJ9XPTF3kgcV78pRiaBW3Gq31mgp3WSYjjUBYxre' }],
+      };
+
+      // Each type that needs a comparable argument, with an empty value that encodes.
+      const holders = (key: Expr) => [
+        { type: { prim: 'set', args: [key] }, storage: () => [], init: [] },
+        { type: { prim: 'map', args: [key, nat] }, storage: () => new MichelsonMap(), init: [] },
+        {
+          type: { prim: 'big_map', args: [key, nat] },
+          storage: () => new MichelsonMap(),
+          init: [],
+        },
+        {
+          type: { prim: 'option', args: [{ prim: 'ticket', args: [key] }] },
+          storage: () => null,
+          init: { prim: 'None' },
+        },
+      ];
+      const cases = (keys: Expr[]) =>
+        keys.flatMap(holders).map((c) => ({ ...c, name: emitMicheline(c.type) }));
+
+      const nonComparableKeys: Expr[] = [
+        { prim: 'list', args: [nat] },
+        { prim: 'set', args: [nat] },
+        { prim: 'map', args: [nat, nat] },
+        { prim: 'big_map', args: [nat, nat] },
+        { prim: 'lambda', args: [nat, nat] },
+        { prim: 'operation' },
+        { prim: 'contract', args: [{ prim: 'unit' }] },
+        { prim: 'ticket', args: [nat] },
+        { prim: 'sapling_state', args: [{ int: '8' }] },
+        { prim: 'sapling_transaction', args: [{ int: '8' }] },
+        { prim: 'bls12_381_fr' },
+        { prim: 'chest_key' },
+        { prim: 'pair', args: [nat, { prim: 'list', args: [nat] }] },
+        [nat, { prim: 'set', args: [nat] }],
+        { prim: 'option', args: [{ prim: 'lambda', args: [nat, nat] }] },
+        { prim: 'or', args: [nat, { prim: 'operation' }] },
+        {
+          prim: 'pair',
+          args: [nat, { prim: 'option', args: [{ prim: 'contract', args: [nat] }] }],
+        },
+      ];
+
+      const comparableKeys: Expr[] = [
+        ...[
+          'unit',
+          'never',
+          'bool',
+          'int',
+          'nat',
+          'string',
+          'chain_id',
+          'bytes',
+          'mutez',
+          'key_hash',
+          'key',
+          'signature',
+          'timestamp',
+          'address',
+        ].map((prim) => ({ prim })),
+        { prim: 'pair', args: [nat, { prim: 'string' }] },
+        [nat, { prim: 'string' }],
+        { prim: 'option', args: [{ prim: 'address' }] },
+        { prim: 'or', args: [{ prim: 'int' }, { prim: 'string' }] },
+        {
+          prim: 'pair',
+          args: [
+            { prim: 'option', args: [{ prim: 'or', args: [nat, { prim: 'bytes' }] }] },
+            { prim: 'timestamp' },
+            { prim: 'key_hash' },
+          ],
+        },
+        {
+          prim: 'pair',
+          args: [
+            { ...nat, annots: ['%id'] },
+            { prim: 'string', annots: ['%name'] },
+          ],
+        },
+        // The operation builder does not expand constants.
+        constant,
+      ];
+
+      it.each([{ storage: [] }, { storage: [[1]] }])(
+        'rejects set (list nat) with storage $storage',
+        async ({ storage }) => {
+          const code = [
+            { prim: 'storage', args: [{ prim: 'set', args: [{ prim: 'list', args: [nat] }] }] },
+          ];
+          await expect(prepareProvider.originate({ code, storage })).rejects.toBeInstanceOf(
+            InvalidCodeParameter
+          );
+          await expect(createOriginationOperation({ code, storage })).rejects.toBeInstanceOf(
+            InvalidCodeParameter
+          );
+        }
+      );
+
+      it.each(cases(nonComparableKeys))('rejects $name', async ({ type, storage }) => {
+        const code = [{ prim: 'storage', args: [type] }];
+        await expect(
+          prepareProvider.originate({ code, storage: storage() })
+        ).rejects.toBeInstanceOf(InvalidCodeParameter);
+        await expect(
+          createOriginationOperation({ code, storage: storage() })
+        ).rejects.toBeInstanceOf(InvalidCodeParameter);
+      });
+
+      it.each(cases(comparableKeys))('encodes $name', async ({ type, storage, init }) => {
+        const code = [{ prim: 'storage', args: [type] }];
+        const op = await createOriginationOperation({ code, storage: storage() });
+        expect(op.script).toEqual({ code, storage: init });
+      });
+    });
+
+    describe('big_map values and contract parameters', () => {
+      const nat = { prim: 'nat' };
+      const unit = { prim: 'unit' };
+      const operation = { prim: 'operation' };
+      const memoConstant = {
+        prim: 'constant',
+        args: [{ string: 'expruu5BTdW7ajqJ9XPTF3kgcV78pRiaBW3Gq31mgp3WSYjjUBYxre' }],
+      };
+
+      const inBigMap = (value: Expr) => ({
+        type: { prim: 'big_map', args: [nat, value] },
+        storage: () => new MichelsonMap(),
+        init: [],
+      });
+      // Octez rejects `contract` in storage except inside a lambda, so the parameter types are
+      // tested as `lambda (contract param) unit`.
+      const lambdaCode = [{ prim: 'DROP' }, { prim: 'UNIT' }];
+      const inContract = (param: Expr) => ({
+        type: { prim: 'lambda', args: [{ prim: 'contract', args: [param] }, unit] },
+        storage: () => lambdaCode,
+        init: lambdaCode,
+      });
+      const named = (cs: { type: Expr }[]) =>
+        cs.map((c) => ({ ...c, name: emitMicheline(c.type) }));
+
+      const invalid = named([
+        inBigMap({ prim: 'big_map', args: [nat, nat] }),
+        inBigMap(operation),
+        inBigMap({ prim: 'sapling_state', args: [{ int: '8' }] }),
+        inBigMap({ prim: 'pair', args: [nat, { prim: 'big_map', args: [nat, nat] }] }),
+        inBigMap({ prim: 'option', args: [operation] }),
+        inBigMap({ prim: 'list', args: [{ prim: 'sapling_state', args: [{ int: '8' }] }] }),
+        inBigMap({ prim: 'contract', args: [operation] }),
+        inContract(operation),
+        inContract({ prim: 'pair', args: [nat, operation] }),
+        inContract({ prim: 'list', args: [operation] }),
+        inContract({ prim: 'or', args: [unit, operation] }),
+        inContract({ prim: 'big_map', args: [nat, operation] }),
+        inContract({ prim: 'contract', args: [operation] }),
+      ]);
+
+      const valid = named([
+        inBigMap({ prim: 'pair', args: [nat, { prim: 'string' }] }),
+        inBigMap({ prim: 'ticket', args: [nat] }),
+        inBigMap({ prim: 'map', args: [nat, { prim: 'set', args: [nat] }] }),
+        inBigMap({ prim: 'lambda', args: [unit, { prim: 'list', args: [operation] }] }),
+        inBigMap({ prim: 'sapling_transaction', args: [{ int: '8' }] }),
+        inContract(unit),
+        inContract(nat),
+        inContract({ prim: 'pair', args: [{ prim: 'address' }, nat] }),
+        inContract({ prim: 'big_map', args: [nat, nat] }),
+        inContract({ prim: 'ticket', args: [nat] }),
+        inContract({ prim: 'lambda', args: [unit, { prim: 'list', args: [operation] }] }),
+        inContract({ prim: 'sapling_transaction', args: [memoConstant] }),
+      ]);
+
+      it.each(invalid)('rejects $name', async ({ type, storage }) => {
+        const code = [{ prim: 'storage', args: [type] }];
+        await expect(
+          prepareProvider.originate({ code, storage: storage() })
+        ).rejects.toBeInstanceOf(InvalidCodeParameter);
+        await expect(
+          createOriginationOperation({ code, storage: storage() })
+        ).rejects.toBeInstanceOf(InvalidCodeParameter);
+      });
+
+      it.each(valid)('encodes $name', async ({ type, storage, init }) => {
+        mockReadProvider.isAccountRevealed.mockResolvedValue(true);
+        const code = [{ prim: 'storage', args: [type] }];
+        const prepared = await prepareProvider.originate({ code, storage: storage() });
+        expect(prepared.opOb.contents).toEqual([
+          expect.objectContaining({ script: { code, storage: init } }),
+        ]);
+        const op = await createOriginationOperation({ code, storage: storage() });
+        expect(op.script).toEqual({ code, storage: init });
+      });
+    });
+
+    describe('types a contract can store', () => {
+      const nat = { prim: 'nat' };
+      const unit = { prim: 'unit' };
+      const operation = { prim: 'operation' };
+      const contractUnit = { prim: 'contract', args: [unit] };
+      const lambda = (param: Expr, result: Expr) => ({ prim: 'lambda', args: [param, result] });
+      const lambdaCode = [{ prim: 'DROP' }, { prim: 'UNIT' }];
+      const named = (cs: { type: Expr }[]) =>
+        cs.map((c) => ({ ...c, name: emitMicheline(c.type) }));
+
+      // Octez rejects each of these storage types (unexpected_operation or unexpected_contract).
+      const invalid = named([
+        { type: operation, storage: () => 'operation' },
+        { type: contractUnit, storage: () => 'KT1Fe71jyjrxFg9ZrYqtvaX7uQjcLo7svE4D' },
+        { type: { prim: 'option', args: [contractUnit] }, storage: () => null },
+        { type: { prim: 'option', args: [operation] }, storage: () => null },
+        { type: { prim: 'list', args: [operation] }, storage: () => [] },
+        { type: { prim: 'list', args: [contractUnit] }, storage: () => [] },
+        { type: { prim: 'map', args: [nat, contractUnit] }, storage: () => new MichelsonMap() },
+        { type: { prim: 'big_map', args: [nat, contractUnit] }, storage: () => new MichelsonMap() },
+        {
+          type: { prim: 'pair', args: [nat, { prim: 'option', args: [contractUnit] }] },
+          storage: () => ({ 0: 1, 1: null }),
+        },
+        {
+          type: [nat, { prim: 'option', args: [contractUnit] }],
+          storage: () => ({ 0: 1, 1: null }),
+        },
+      ]);
+
+      // Octez accepts these: a lambda type may mention operation and contract.
+      const valid = named([
+        { type: lambda(contractUnit, unit), storage: () => lambdaCode, init: lambdaCode },
+        { type: lambda(unit, operation), storage: () => lambdaCode, init: lambdaCode },
+        {
+          type: { prim: 'big_map', args: [nat, lambda(contractUnit, unit)] },
+          storage: () => new MichelsonMap(),
+          init: [],
+        },
+        {
+          type: { prim: 'option', args: [lambda(unit, { prim: 'list', args: [operation] })] },
+          storage: () => null,
+          init: { prim: 'None' },
+        },
+      ]);
+
+      it.each(invalid)('rejects $name', async ({ type, storage }) => {
+        const code = [{ prim: 'storage', args: [type] }];
+        await expect(
+          prepareProvider.originate({ code, storage: storage() })
+        ).rejects.toBeInstanceOf(InvalidCodeParameter);
+        await expect(
+          createOriginationOperation({ code, storage: storage() })
+        ).rejects.toBeInstanceOf(InvalidCodeParameter);
+      });
+
+      it.each(valid)('encodes $name', async ({ type, storage, init }) => {
+        mockReadProvider.isAccountRevealed.mockResolvedValue(true);
+        const code = [{ prim: 'storage', args: [type] }];
+        const prepared = await prepareProvider.originate({ code, storage: storage() });
+        expect(prepared.opOb.contents).toEqual([
+          expect.objectContaining({ script: { code, storage: init } }),
+        ]);
+        const op = await createOriginationOperation({ code, storage: storage() });
+        expect(op.script).toEqual({ code, storage: init });
+      });
+    });
+
+    it.each([
+      {
+        type: { prim: 'set', args: [{ prim: 'list', args: [{ prim: 'nat' }] }] },
+        storage: () => [],
+        reason: 'list: type is not comparable',
+      },
+      {
+        type: {
+          prim: 'big_map',
+          args: [{ prim: 'nat' }, { prim: 'big_map', args: [{ prim: 'nat' }, { prim: 'nat' }] }],
+        },
+        storage: () => new MichelsonMap(),
+        reason: "big_map: type can't be used inside a big_map",
+      },
+      {
+        type: {
+          prim: 'lambda',
+          args: [{ prim: 'contract', args: [{ prim: 'operation' }] }, { prim: 'unit' }],
+        },
+        storage: () => [],
+        reason: "operation: type can't be used as part of a parameter",
+      },
+      {
+        type: { prim: 'option', args: [{ prim: 'contract', args: [{ prim: 'unit' }] }] },
+        storage: () => null,
+        reason: "contract: type can't be used as part of a storage",
+      },
+    ])('names the michel-codec reason: $reason', async ({ type, storage, reason }) => {
+      const code = [{ prim: 'storage', args: [type] }];
+      const error = {
+        name: 'InvalidCodeParameter',
+        message: `The storage section must contain one Michelson type: ${reason}`,
+        data: code,
+      };
+      await expect(prepareProvider.originate({ code, storage: storage() })).rejects.toMatchObject(
+        error
+      );
+      await expect(createOriginationOperation({ code, storage: storage() })).rejects.toMatchObject(
+        error
+      );
+    });
+
+    it('keeps the message for a structural error without a michel-codec reason', async () => {
+      const code = [{ prim: 'storage', args: [{ prim: 'pair', args: [{ prim: 'nat' }] }] }];
+      await expect(createOriginationOperation({ code, storage: {} })).rejects.toMatchObject({
+        message: 'The storage section must contain one Michelson type',
+        data: code,
+      });
+    });
+
+    // Octez accepts memo sizes 0 to 65535 and rejects others with invalid_syntactic_constant.
+    const memoType = (prim: string, memo: string) => ({
+      prim: 'option',
+      args: [{ prim, args: [{ int: memo }] }],
+    });
+    it.each([
+      ['sapling_state', '-1'],
+      ['sapling_state', '65536'],
+      ['sapling_state', '70000'],
+      ['sapling_transaction', '65536'],
+    ])('rejects %s with memo size %s', async (prim, memo) => {
+      const code = [{ prim: 'storage', args: [memoType(prim, memo)] }];
+      await expect(prepareProvider.originate({ code, storage: null })).rejects.toBeInstanceOf(
+        InvalidCodeParameter
+      );
+      await expect(createOriginationOperation({ code, storage: null })).rejects.toBeInstanceOf(
+        InvalidCodeParameter
+      );
+    });
+
+    it.each([
+      ['sapling_state', '0'],
+      ['sapling_state', '65535'],
+      ['sapling_state', '008'],
+      ['sapling_state', '-0'],
+      ['sapling_transaction', '65535'],
+    ])('encodes %s with memo size %s, which Octez accepts', async (prim, memo) => {
+      const code = [{ prim: 'storage', args: [memoType(prim, memo)] }];
+      const op = await createOriginationOperation({ code, storage: null });
+      expect(op.script).toEqual({ code, storage: { prim: 'None' } });
+    });
+
+    it('preserves a global constant in a Sapling memo size', async () => {
+      mockReadProvider.isAccountRevealed.mockResolvedValue(true);
+      const constant = {
+        prim: 'constant',
+        args: [{ string: 'expruu5BTdW7ajqJ9XPTF3kgcV78pRiaBW3Gq31mgp3WSYjjUBYxre' }],
+      };
+      const code = [{ prim: 'storage', args: [{ prim: 'sapling_state', args: [constant] }] }];
+      const prepared = await prepareProvider.originate({ code, storage: {} });
+      expect(prepared.opOb.contents).toEqual([
+        expect.objectContaining({ script: { code, storage: [] } }),
+      ]);
+    });
+
+    it('encodes a sequence-form pair without changing the script', async () => {
+      const code = [{ prim: 'storage', args: [[{ prim: 'string' }, { prim: 'int' }]] }];
+      const op = await createOriginationOperation({ code, storage: { 0: 'abc', 1: 42 } });
+      expect(op.script).toEqual({
+        code,
+        storage: { prim: 'Pair', args: [{ string: 'abc' }, { int: '42' }] },
+      });
+    });
+
+    it('encodes a supplied storage value from the script type', async () => {
+      mockReadProvider.isAccountRevealed.mockResolvedValue(true);
+      const prepared = await prepareProvider.originate({
+        balance: '1',
+        code: 'parameter string; storage string; code { CAR; NIL operation; PAIR };',
+        storage: 'test',
+      });
+
+      expect(prepared.opOb.contents).toEqual([
+        expect.objectContaining({
+          script: expect.objectContaining({ storage: { string: 'test' } }),
+        }),
+      ]);
+    });
+
     it('should return a prepared origination operation with a reveal operation', async () => {
       mockReadProvider.isAccountRevealed.mockResolvedValue(false);
 
