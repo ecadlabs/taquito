@@ -6,6 +6,11 @@ layout: ../layouts/MarkdownLayout.astro
 ---
 # Unreleased
 
+### `@taquito/sapling` note positions in transaction history
+
+- Incoming and outgoing entries from `SaplingTransactionViewer.getIncomingAndOutgoingTransactions` and `getIncomingAndOutgoingTransactionsRaw` include `position`, the index of the note in the pool's commitment list. A note the viewing key both sent and received, such as change, appears in both lists with the same position. A payment to one of your own addresses also appears in both lists, so a matching position does not tell you whether a note is change.
+- `position` is a required field on `SaplingIncomingTransaction` and `SaplingOutgoingTransaction`. Code that builds these objects, such as test fixtures, or compares results with `toEqual`, must include it.
+
 ### `@taquito/rpc` Sapling diff offsets
 
 - `getSaplingDiffById` and `getSaplingDiffByContract` take an optional third argument, `{ offsetCommitment, offsetNullifier }`. A client that already holds N commitments and M nullifiers passes them to fetch only the newer entries. The response `root` is still the root of the whole state.
