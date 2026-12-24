@@ -47,8 +47,11 @@
   },
   "overrides": {
     "@stablelib/ed25519": "2.1.0",
+    "css-select": "7.0.0",
+    "css-what": "8.1.0",
     "defu": "6.1.5",
     "h3": "1.15.9",
-    "picomatch@^2.0.4": "2.3.2"
+    "picomatch@^2.0.4": "2.3.2",
+    "semver@^7.0.0": "7.8.6"
   }
 }
