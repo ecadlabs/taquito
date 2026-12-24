@@ -6,27 +6,6 @@ layout: ../layouts/MarkdownLayout.astro
 ---
 # Unreleased
 
-### `@taquito/taquito` contract scripts in the stored format
-
-- `RpcReadAdapter.getScript` now reads `/context/contracts/{id}/script`, which returns the script as the node stores it: right combs as sequences and addresses as bytes. It used to take `script` from `/context/contracts/{id}`, which returns the readable form. `contract.storage()` and other values Taquito decodes are unchanged. Code that reads `contract.script.storage` itself gets the stored format.
-
-### `@taquito/taquito` big-map keys packed locally
-
-- `MichelCodecPacker` is now the default packer, so big-map keys are packed without asking the node, and the node no longer type-checks them. A key the node rejects, such as `-1` for a `nat` key or a `string` key with non-ASCII characters, now leads to a lookup that returns 404, so `BigMapAbstraction.get` resolves to `undefined`. The node's `pack_data` used to reject such a key with HTTP 500. To keep the node's check, call `Tezos.setPackerProvider(Tezos.getFactory(RpcPacker)())`.
-
-### `@taquito/taquito` wallet confirmation timeouts
-
-- When `WalletOperation.confirmation()` checks that the inclusion block is still on the head's branch and a block read fails, it does not reject; the next head is checked again. A timeout then rejects with `ConfirmationTimeoutError`, now exported from `@taquito/taquito`, with the last failed read as `cause` and, if the inclusion block was found off a head's branch, `offBranch` naming the inclusion block and that head.
-- `OperationReorgError` is reported only if a search found no block with the operation on a head's branch and every later head is a direct child of that head. If a check on another head is still running, was cancelled or failed when the timeout fires, the result is `ConfirmationTimeoutError` with `offBranch`, even after a finished search: for example, a second fork head that does not extend the first.
-
-### `@taquito/rpc` `RpcClientCache.getAllCachedData` returns a copy
-
-- `getAllCachedData()` now returns a copy of the cached entries instead of the cache's own object. Entries added later do not appear in an object obtained earlier, and deleting a key from it no longer removes the entry from the cache. Use `deleteAllCachedData()` to clear the cache.
-
-### `@taquito/local-forging` number spellings
-
-- Number spellings that used to be accepted now throw. Zarith fields reject `"1.0"`, `"1."`, `" 1"`, `"+1"` and `"-0"` with `TypeError`. Michelson `int` values reject `"+5"`, `" 5"`, `"1.0"` and `""` with `UnexpectedMichelsonValueError`. The 16-bit `slot` field rejects `-1` with `TypeError`; it used to encode it as `ffff`, the same bytes as `65535`.
-
 ### `@taquito/rpc` Sapling diff offsets
 
 - `getSaplingDiffById` and `getSaplingDiffByContract` take an optional third argument, `{ offsetCommitment, offsetNullifier }`. A client that already holds N commitments and M nullifiers passes them to fetch only the newer entries. The response `root` is still the root of the whole state.
@@ -81,6 +60,27 @@ layout: ../layouts/MarkdownLayout.astro
 ### `@taquito/wallet-connect` removed
 
 - `@taquito/wallet-connect` is no longer part of Taquito and will not receive new releases. It remained in beta since its first release. Already published versions remain installable but are unmaintained. Use `@taquito/beacon-wallet` to connect to wallets, including over WalletConnect through Beacon's WalletConnect transport.
+
+### `@taquito/taquito` contract scripts in the stored format
+
+- `RpcReadAdapter.getScript` now reads `/context/contracts/{id}/script`, which returns the script as the node stores it: right combs as sequences and addresses as bytes. It used to take `script` from `/context/contracts/{id}`, which returns the readable form. `contract.storage()` and other values Taquito decodes are unchanged. On a cache hit, `at()` reads `/storage` and `contract.script.storage` can contain the readable form instead. Use `contract.storage()` for the decoded value.
+
+### `@taquito/taquito` big-map keys packed locally
+
+- `MichelCodecPacker` is now the default packer, so big-map keys are packed without asking the node, and the node no longer type-checks them. A key the node rejects, such as `-1` for a `nat` key or a `string` key with non-ASCII characters, now leads to a lookup that returns 404, so `BigMapAbstraction.get` resolves to `undefined`. The node's `pack_data` used to reject such a key with HTTP 500. To keep the node's check, call `Tezos.setPackerProvider(Tezos.getFactory(RpcPacker)())`.
+
+### `@taquito/taquito` wallet confirmation timeouts
+
+- When `WalletOperation.confirmation()` checks that the inclusion block is still on the head's branch and a block read fails, it does not reject; the next head is checked again. A timeout then rejects with `ConfirmationTimeoutError`, now exported from `@taquito/taquito`, with the last failed read as `cause` and, if the inclusion block was found off a head's branch, `offBranch` naming the inclusion block and that head.
+- `OperationReorgError` is reported only if a search found no block with the operation on a head's branch and every later head is a direct child of that head. If a check on another head is still running, was cancelled or failed when the timeout fires, the result is `ConfirmationTimeoutError` with `offBranch`, even after a finished search: for example, a second fork head that does not extend the first.
+
+### `@taquito/rpc` `RpcClientCache.getAllCachedData` returns a copy
+
+- `getAllCachedData()` now returns a copy of the cached entries instead of the cache's own object. Entries added later do not appear in an object obtained earlier, and deleting a key from it no longer removes the entry from the cache. Use `deleteAllCachedData()` to clear the cache.
+
+### `@taquito/local-forging` number spellings
+
+- Number spellings that used to be accepted now throw. Zarith fields reject `"1.0"`, `"1."`, `" 1"`, `"+1"` and `"-0"` with `TypeError`. Michelson `int` values reject `"+5"`, `" 5"`, `"1.0"` and `""` with `UnexpectedMichelsonValueError`. The 16-bit `slot` field rejects `-1` with `TypeError`; it used to encode it as `ffff`, the same bytes as `65535`.
 
 ### Node.js 26 LTS support
 
