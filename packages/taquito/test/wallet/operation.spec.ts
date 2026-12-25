@@ -2,11 +2,13 @@ import { TestScheduler } from 'rxjs/testing';
 import { concat, map, of, Subject, throwError, timer } from 'rxjs';
 import { HttpResponseError } from '@taquito/http-utils';
 import { BlockResponse } from '@taquito/rpc';
+import { b58Encode, PrefixV2 } from '@taquito/utils';
 import BigNumber from 'bignumber.js';
 import { Context } from '../../src/context';
 import { ConfirmationTimeoutError } from '../../src/errors';
 import { OperationReorgError } from '../../src/operations/errors';
 import { WalletOperation } from '../../src/wallet';
+import { createNewPollingBasedHeadObservable } from '../../src/wallet/operation-factory';
 import { blockResponse } from './data';
 
 describe('WalletOperation', () => {
@@ -562,6 +564,439 @@ describe('WalletOperation', () => {
 
       expect(result).toMatchObject({ block: child, currentConfirmation: 2, completed: true });
       expect(readProvider.getBlock).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      [
+        'HTTP 500',
+        () => new HttpResponseError('Http error response: (500)', 500, '', '', 'http://rpc'),
+      ],
+      ['network error', () => new TypeError('fetch failed')],
+    ])(
+      'checks the branch again on the next head when the ancestor read fails (%s)',
+      async (_, error) => {
+        const inclusion = chainBlock(validBlockHashA, 10, blockHash1, true);
+        const second = chainBlock(validBlockHashB, 11, validBlockHashA);
+        const third = chainBlock(validBlockHashC, 12, validBlockHashB);
+        const fourth = chainBlock(validBlockHashD, 13, validBlockHashC);
+        const readProvider = {
+          getBlockHash: vi.fn().mockRejectedValueOnce(error()).mockResolvedValue(validBlockHashA),
+        };
+        const heads = new Subject<BlockResponse>();
+        const op = new WalletOperation(
+          opHash,
+          { config: {}, readProvider } as unknown as Context,
+          heads
+        );
+        const events: string[] = [];
+        const done = vi.fn();
+        op.confirmationObservable(3).subscribe({
+          next: ({ block, currentConfirmation, completed }) =>
+            events.push(`${block.header.level}:${currentConfirmation}:${completed}`),
+          complete: done,
+        });
+
+        for (const head of [inclusion, second, third, fourth]) {
+          heads.next(head);
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        }
+
+        // No event for level 12, whose branch could not be checked.
+        expect(events).toEqual(['10:1:false', '11:2:false', '13:4:true']);
+        expect(done).toHaveBeenCalledOnce();
+        expect(readProvider.getBlockHash.mock.calls).toEqual([
+          [`${validBlockHashC}~2`],
+          [`${validBlockHashD}~3`],
+        ]);
+      }
+    );
+
+    it('times out without a completed event while the ancestor read keeps failing', async () => {
+      const inclusion = chainBlock(validBlockHashA, 10, blockHash1, true);
+      const second = chainBlock(validBlockHashB, 11, validBlockHashA);
+      const third = chainBlock(validBlockHashC, 12, validBlockHashB);
+      const readProvider = {
+        getBlockHash: vi
+          .fn()
+          .mockRejectedValue(
+            new HttpResponseError('Http error response: (500)', 500, '', '', 'http://rpc')
+          ),
+      };
+      const timedOut = timer(0).pipe(
+        map(() => {
+          throw new ConfirmationTimeoutError('Confirmation polling timed out');
+        })
+      );
+      const op = new WalletOperation(
+        opHash,
+        { config: {}, readProvider } as unknown as Context,
+        concat(of(inclusion, second, third), timedOut)
+      );
+      const events: boolean[] = [];
+      const error = await new Promise((resolve) =>
+        op.confirmationObservable(3).subscribe({
+          next: ({ completed }) => events.push(completed),
+          error: resolve,
+          complete: () => resolve(undefined),
+        })
+      );
+
+      expect(error).toBeInstanceOf(ConfirmationTimeoutError);
+      expect(events).toEqual([false, false]);
+    });
+
+    it('keeps the failed branch-check read as the cause of the timeout error', async () => {
+      const inclusion = chainBlock(validBlockHashA, 10, blockHash1, true);
+      const second = chainBlock(validBlockHashB, 11, validBlockHashA);
+      const third = chainBlock(validBlockHashC, 12, validBlockHashB);
+      const readError = new HttpResponseError(
+        'Http error response: (500)',
+        500,
+        '',
+        '',
+        'http://rpc'
+      );
+      const readProvider = { getBlockHash: vi.fn().mockRejectedValue(readError) };
+      const timedOut = timer(0).pipe(
+        map(() => {
+          throw new ConfirmationTimeoutError('Confirmation polling timed out');
+        })
+      );
+      const op = new WalletOperation(
+        opHash,
+        { config: {}, readProvider } as unknown as Context,
+        concat(of(inclusion, second, third), timedOut)
+      );
+
+      const error = await op.confirmation(3).catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(ConfirmationTimeoutError);
+      expect((error as ConfirmationTimeoutError).cause).toBe(readError);
+    });
+
+    it.each(['fails', 'is still pending'])(
+      'reports an unfinished replacement search in the timeout error when the search %s',
+      async (state) => {
+        const inclusion = chainBlock(validBlockHashA, 10, blockHash1, true);
+        const second = chainBlock(validBlockHashB, 11, validBlockHashA);
+        const head = chainBlock(validBlockHashC, 12, validBlockHashE);
+        const readProvider = {
+          // The ancestor at level 10 is not the inclusion block.
+          getBlockHash: vi.fn().mockResolvedValue(validBlockHashF),
+          getBlock: vi.fn(() =>
+            state === 'fails'
+              ? Promise.reject(
+                  new HttpResponseError('Http error response: (500)', 500, '', '', 'http://rpc')
+                )
+              : new Promise(() => undefined)
+          ),
+        };
+        const timedOut = timer(0).pipe(
+          map(() => {
+            throw new ConfirmationTimeoutError('Confirmation polling timed out');
+          })
+        );
+        const op = new WalletOperation(
+          opHash,
+          { config: {}, readProvider } as unknown as Context,
+          concat(of(inclusion, second, head), timedOut)
+        );
+
+        const error = await op.confirmation(3).catch((e: unknown) => e);
+
+        // The search did not finish, so this is not known to be a reorg.
+        expect(error).toBeInstanceOf(ConfirmationTimeoutError);
+        expect(error).toMatchObject({
+          offBranch: { inclusionBlockHash: validBlockHashA, headHash: validBlockHashC },
+          cause: state === 'fails' ? expect.any(HttpResponseError) : undefined,
+        });
+      }
+    );
+
+    it('stops reading blocks once the confirmation subscription ends', async () => {
+      const inclusion = chainBlock(validBlockHashA, 10, blockHash1, true);
+      const second = chainBlock(validBlockHashB, 11, validBlockHashA);
+      // Level 12 points to a branch where the operation is in a replacement block at level 10.
+      const head = chainBlock(validBlockHashC, 12, validBlockHashE);
+      const parent = chainBlock(validBlockHashE, 11, validBlockHashF);
+      const replacement = chainBlock(validBlockHashF, 10, blockHash1, true);
+      let resolveParent: (block: BlockResponse) => void = () => undefined;
+      const readProvider = {
+        getBlockHash: vi.fn().mockResolvedValue(validBlockHashF),
+        getBlock: vi
+          .fn()
+          .mockReturnValueOnce(new Promise((resolve) => (resolveParent = resolve)))
+          .mockResolvedValue(replacement),
+      };
+      const heads = new Subject<BlockResponse>();
+      const op = new WalletOperation(
+        opHash,
+        { config: {}, readProvider } as unknown as Context,
+        heads
+      );
+      const included: string[] = [];
+      op['_includedInBlock'].subscribe((block) => included.push(block.hash));
+      const subscription = op.confirmationObservable(3).subscribe();
+      for (const block of [inclusion, second, head]) {
+        heads.next(block);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+      expect(readProvider.getBlock).toHaveBeenCalledTimes(1);
+
+      subscription.unsubscribe();
+      resolveParent(parent);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(readProvider.getBlock).toHaveBeenCalledTimes(1);
+      expect(included).toEqual([validBlockHashA]);
+    });
+
+    describe('timeout during an unfinished branch check', () => {
+      const hashAt = (n: number) =>
+        b58Encode(
+          new Uint8Array(32).map((_, i) => (i === 0 ? n & 0xff : i === 1 ? n >> 8 : 9)),
+          PrefixV2.BlockHash
+        );
+      const serverError = () =>
+        new HttpResponseError('Http error response: (500)', 500, '', '', 'http://rpc');
+      const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+      it('does not report a reorg when the search would have found the operation again', async () => {
+        const genesis = hashAt(9999);
+        const inclusion = chainBlock(hashAt(1), 10, genesis, true);
+        // Replacement block at level 10 that also includes the operation.
+        const replacement = chainBlock(hashAt(2), 10, genesis, true);
+        const blocks = new Map([[replacement.hash, replacement]]);
+        const heads: BlockResponse[] = [];
+        for (let level = 11, parent = replacement.hash; level <= 40; level++) {
+          const block = chainBlock(hashAt(100 + level), level, parent);
+          blocks.set(block.hash, block);
+          heads.push(block);
+          parent = block.hash;
+        }
+        const readProvider = {
+          getBlockHash: vi.fn().mockResolvedValue(replacement.hash),
+          getBlock: vi.fn(async (hash: string) => {
+            await new Promise((resolve) => setTimeout(resolve, 20));
+            return blocks.get(hash);
+          }),
+        };
+        const headSource = new Subject<BlockResponse>();
+        const context = {
+          config: { confirmationPollingTimeoutSecond: 0.1 },
+          readProvider,
+        } as unknown as Context;
+        const op = new WalletOperation(
+          opHash,
+          context,
+          createNewPollingBasedHeadObservable(headSource, context)
+        );
+        const pending = op.confirmation(31).catch((e: unknown) => e);
+        headSource.next(inclusion);
+        heads.forEach((head) => headSource.next(head));
+
+        const error = await pending;
+
+        // The search reads 30 blocks at 20 ms each and was stopped by the 100 ms timeout.
+        expect(error).toBeInstanceOf(ConfirmationTimeoutError);
+        expect(error).toMatchObject({
+          offBranch: { inclusionBlockHash: inclusion.hash, headHash: heads[29].hash },
+          cause: undefined,
+        });
+      });
+
+      it('does not report a reorg from a fork head once later checks fail at the ancestor read', async () => {
+        const genesis = hashAt(9998);
+        const inclusion = chainBlock(hashAt(11), 10, genesis, true);
+        const second = chainBlock(hashAt(12), 11, inclusion.hash);
+        const fork10 = chainBlock(hashAt(13), 10, genesis);
+        const fork11 = chainBlock(hashAt(14), 11, fork10.hash);
+        const forkHead = chainBlock(hashAt(15), 12, fork11.hash);
+        const third = chainBlock(hashAt(16), 12, second.hash);
+        const fourth = chainBlock(hashAt(17), 13, third.hash);
+        let down = false;
+        const readProvider = {
+          getBlockHash: vi.fn(async () => {
+            if (down) throw serverError();
+            return fork10.hash;
+          }),
+          getBlock: vi.fn(async () => {
+            throw serverError();
+          }),
+        };
+        const heads = new Subject<BlockResponse>();
+        const op = new WalletOperation(
+          opHash,
+          { config: {}, readProvider } as unknown as Context,
+          heads
+        );
+        const pending = op.confirmation(3).catch((e: unknown) => e);
+        for (const head of [inclusion, second, forkHead]) {
+          heads.next(head);
+          await flush();
+        }
+        down = true;
+        for (const head of [third, fourth]) {
+          heads.next(head);
+          await flush();
+        }
+        heads.error(new ConfirmationTimeoutError('Confirmation polling timed out'));
+
+        const error = await pending;
+
+        expect(error).toBeInstanceOf(ConfirmationTimeoutError);
+        expect(error).toMatchObject({ offBranch: undefined, cause: expect.any(HttpResponseError) });
+      });
+
+      // A finished search found the operation off the fork head; the canonical chain that
+      // follows still includes it, but its checks fail.
+      const forkThenCanonical = (seed: number) => {
+        const genesis = hashAt(seed);
+        const inclusion = chainBlock(hashAt(seed + 1), 10, genesis, true);
+        const second = chainBlock(hashAt(seed + 2), 11, inclusion.hash);
+        const fork10 = chainBlock(hashAt(seed + 3), 10, genesis);
+        const fork11 = chainBlock(hashAt(seed + 4), 11, fork10.hash);
+        const forkHead = chainBlock(hashAt(seed + 5), 12, fork11.hash);
+        const forkChild = chainBlock(hashAt(seed + 6), 13, forkHead.hash);
+        const third = chainBlock(hashAt(seed + 7), 12, second.hash);
+        const fourth = chainBlock(hashAt(seed + 8), 13, third.hash);
+        const fifth = chainBlock(hashAt(seed + 9), 14, fourth.hash);
+        const blocks = new Map([fork10, fork11].map((block) => [block.hash, block]));
+        const reads = { down: false };
+        const readProvider = {
+          getBlockHash: vi.fn(async () => {
+            if (reads.down) throw serverError();
+            return fork10.hash;
+          }),
+          getBlock: vi.fn(async (hash: string) => {
+            if (reads.down) throw serverError();
+            return blocks.get(hash);
+          }),
+        };
+        const heads = new Subject<BlockResponse>();
+        const op = new WalletOperation(
+          opHash,
+          { config: {}, readProvider } as unknown as Context,
+          heads
+        );
+        const push = async (...blocks: BlockResponse[]) => {
+          for (const block of blocks) {
+            heads.next(block);
+            await flush();
+          }
+        };
+        const timeOut = () =>
+          heads.error(new ConfirmationTimeoutError('Confirmation polling timed out'));
+        return {
+          op,
+          reads,
+          push,
+          timeOut,
+          inclusion,
+          second,
+          forkHead,
+          forkChild,
+          third,
+          fourth,
+          fifth,
+        };
+      };
+
+      it('does not report a reorg found on a fork head once later heads could not be checked', async () => {
+        const chain = forkThenCanonical(9000);
+        const pending = chain.op.confirmation(3).catch((e: unknown) => e);
+        await chain.push(chain.inclusion, chain.second, chain.forkHead);
+        chain.reads.down = true;
+        await chain.push(chain.third, chain.fourth, chain.fifth);
+        chain.timeOut();
+
+        const error = await pending;
+
+        expect(error).toBeInstanceOf(ConfirmationTimeoutError);
+        expect(error).toMatchObject({
+          offBranch: { inclusionBlockHash: chain.inclusion.hash, headHash: chain.forkHead.hash },
+          cause: expect.any(HttpResponseError),
+        });
+      });
+
+      it('does not report a reorg found by an earlier subscription once later heads could not be checked', async () => {
+        const chain = forkThenCanonical(9100);
+        const first = chain.op.confirmationObservable(3).subscribe({ error: () => undefined });
+        await chain.push(chain.inclusion, chain.second, chain.forkHead);
+        first.unsubscribe();
+        chain.reads.down = true;
+
+        const pending = chain.op.confirmation(3).catch((e: unknown) => e);
+        await chain.push(chain.third, chain.fourth);
+        chain.timeOut();
+
+        const error = await pending;
+
+        expect(error).toBeInstanceOf(ConfirmationTimeoutError);
+        expect(error).toMatchObject({ cause: expect.any(HttpResponseError) });
+      });
+
+      it('reports a reorg found on a fork head while later heads extend it', async () => {
+        const chain = forkThenCanonical(9200);
+        const pending = chain.op.confirmation(3).catch((e: unknown) => e);
+        await chain.push(chain.inclusion, chain.second, chain.forkHead);
+        chain.reads.down = true;
+        await chain.push(chain.forkChild);
+        chain.timeOut();
+
+        const error = await pending;
+
+        expect(error).toBeInstanceOf(OperationReorgError);
+        expect(error).toMatchObject({
+          inclusionBlockHash: chain.inclusion.hash,
+          headHash: chain.forkChild.hash,
+        });
+      });
+
+      it('does not carry an unfinished check into a later confirmation call', async () => {
+        const genesis = hashAt(9997);
+        const inclusion = chainBlock(hashAt(21), 10, genesis, true);
+        const second = chainBlock(hashAt(22), 11, inclusion.hash);
+        const fork10 = chainBlock(hashAt(23), 10, genesis);
+        const fork11 = chainBlock(hashAt(24), 11, fork10.hash);
+        const forkHead = chainBlock(hashAt(25), 12, fork11.hash);
+        const third = chainBlock(hashAt(26), 12, second.hash);
+        const fourth = chainBlock(hashAt(27), 13, third.hash);
+        let down = false;
+        const readProvider = {
+          getBlockHash: vi.fn(async () => {
+            if (down) throw serverError();
+            return fork10.hash;
+          }),
+          // The search on the fork head never finishes.
+          getBlock: vi.fn(() => new Promise(() => undefined)),
+        };
+        const heads = new Subject<BlockResponse>();
+        const op = new WalletOperation(
+          opHash,
+          { config: {}, readProvider } as unknown as Context,
+          heads
+        );
+        const first = op.confirmationObservable(3).subscribe();
+        for (const head of [inclusion, second, forkHead]) {
+          heads.next(head);
+          await flush();
+        }
+        first.unsubscribe();
+        down = true;
+
+        const pending = op.confirmation(3).catch((e: unknown) => e);
+        for (const head of [third, fourth]) {
+          heads.next(head);
+          await flush();
+        }
+        heads.error(new ConfirmationTimeoutError('Confirmation polling timed out'));
+
+        const error = await pending;
+
+        expect(error).toBeInstanceOf(ConfirmationTimeoutError);
+        expect(error).toMatchObject({ offBranch: undefined, cause: expect.any(HttpResponseError) });
+      });
     });
 
     it('restarts the count when a reorg moves the inclusion to a later level', async () => {

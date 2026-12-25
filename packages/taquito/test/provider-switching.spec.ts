@@ -21,12 +21,7 @@ describe('RPC provider switching (#2845)', () => {
       const contractPath = `/${node}/chains/main/blocks/head/context/contracts/${address}`;
       if (
         !['a', 'b', 'c'].includes(node) ||
-        ![
-          contractPath,
-          `${contractPath}/script`,
-          `${contractPath}/entrypoints`,
-          `${contractPath}/balance`,
-        ].includes(path)
+        ![contractPath, `${contractPath}/entrypoints`, `${contractPath}/balance`].includes(path)
       ) {
         response.writeHead(404).end();
         return;
@@ -56,9 +51,7 @@ describe('RPC provider switching (#2845)', () => {
           ],
           storage: { int: value },
         };
-        response.end(
-          JSON.stringify(path.endsWith('/script') ? script : { balance: value, script })
-        );
+        response.end(JSON.stringify({ balance: value, script }));
       }
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -82,7 +75,7 @@ describe('RPC provider switching (#2845)', () => {
     expect(toolkit.rpc.getRpcUrl()).toBe(`${base}/b`);
     await toolkit.wallet.at(address);
     expect(requests).toEqual([
-      `/b/chains/main/blocks/head/context/contracts/${address}/script`,
+      `/b/chains/main/blocks/head/context/contracts/${address}`,
       `/b/chains/main/blocks/head/context/contracts/${address}/entrypoints`,
     ]);
   });
@@ -129,7 +122,7 @@ describe('RPC provider switching (#2845)', () => {
       await pending.catch(() => undefined);
     }
     expect(requests).toEqual([
-      `/a/chains/main/blocks/head/context/contracts/${address}/script`,
+      `/a/chains/main/blocks/head/context/contracts/${address}`,
       `/a/chains/main/blocks/head/context/contracts/${address}/entrypoints`,
     ]);
     requests = [];

@@ -82,6 +82,42 @@ layout: ../layouts/MarkdownLayout.astro
 
 - `@taquito/wallet-connect` is no longer part of Taquito and will not receive new releases. It remained in beta since its first release. Already published versions remain installable but are unmaintained. Use `@taquito/beacon-wallet` to connect to wallets, including over WalletConnect through Beacon's WalletConnect transport.
 
+### `@taquito/taquito` smaller RPC reads
+
+- `RpcReadAdapter` now calls `getCounter`, `getBlockHeaderShell` and `getOperationHashes` when the RPC client has them, instead of `getContract`, `getBlockHeader` and `getBlock`. A class that extends `RpcClient` and overrides only one of the older methods must override the narrower one too, or these reads skip the override.
+- `RpcReadAdapter.getCounter` now rejects with HTTP 404 for a `KT1` address. It used to return `"0"`.
+- Contract API operations (not wallet ones) watch new heads for confirmations through the stream's `subscribe('head')`, which delivers block hashes, instead of `subscribeBlock('head')`. The protected `Operation.getInclusionBlock()` returns a block summary (`hash`, `header.level`, `header.predecessor`, `operationHashes`) instead of a full block. Custom read providers without `getBlockConfirmationSummary` keep `subscribeBlock` and the full block.
+
+### `@taquito/taquito` contract code cache
+
+- `contract.at()` and `wallet.at()` keep a contract's code and entrypoints after the first read at `head`, and read only its storage on later calls. Set `config.cacheContractDefinitions` to `false` to turn this off, or call `Tezos.clearContractCache()` to empty the cache.
+
+### `@taquito/taquito` big-map keys packed locally
+
+- `MichelCodecPacker` is now the default packer, so big-map keys are packed without asking the node, and the node no longer type-checks them. A key the node rejects, such as `-1` for a `nat` key or a `string` key with non-ASCII characters, now leads to a lookup that returns 404, so `BigMapAbstraction.get` resolves to `undefined`. The node's `pack_data` used to reject such a key with HTTP 500. To keep the node's check, call `Tezos.setPackerProvider(Tezos.getFactory(RpcPacker)())`.
+
+### `@taquito/taquito` wallet confirmation timeouts
+
+- `WalletOperation.confirmation()` can now reject with `OperationReorgError` when a reorg drops the operation and no block includes it again before the timeout. The conditions are below.
+- When `WalletOperation.confirmation()` checks that the inclusion block is still on the head's branch and a block read fails, it does not reject; the next head is checked again. A timeout then rejects with `ConfirmationTimeoutError`, now exported from `@taquito/taquito`, with the last failed read as `cause` and, if the inclusion block was found off a head's branch, `offBranch` naming the inclusion block and that head.
+- `OperationReorgError` is reported only if a search found no block with the operation on a head's branch and each later head directly extends the one before it. If a check on another head is still running, was cancelled or failed when the timeout fires, the result is `ConfirmationTimeoutError` with `offBranch`, even after a finished search: for example, a second fork head that does not extend the first.
+
+### `@taquito/rpc` `RpcClientCache` entry limit
+
+- `RpcClientCache` holds at most 10,000 entries and drops the oldest one to make room. Pass a different limit as the third constructor argument.
+
+### `@taquito/rpc` `RpcClientCache.getAllCachedData` returns a copy
+
+- `getAllCachedData()` now returns a copy of the cached entries instead of the cache's own object. Entries added later do not appear in an object obtained earlier, and deleting a key from it no longer removes the entry from the cache. Use `deleteAllCachedData()` to clear the cache.
+
+### `@taquito/signer` BLS signatures
+
+- For `tz4` keys, `sign().sig` and `provePossession().sig` now start with `BLsig`, like `prefixSig`. They were encoded with the prefix bytes of the generic 64-byte signature, which gave strings starting with `G4s`.
+
+### `@taquito/local-forging` number spellings
+
+- Number spellings that used to be accepted now throw. Zarith fields reject `"1.0"`, `"1."`, `" 1"`, `"+1"` and `"-0"` with `TypeError`. Michelson `int` values reject `"+5"`, `" 5"`, `"1.0"` and `""` with `UnexpectedMichelsonValueError`. The 16-bit `slot` field rejects `-1` with `TypeError`; it used to encode it as `ffff`, the same bytes as `65535`.
+
 ### Node.js 26 LTS support
 
 - Added Node.js 26 LTS support and CI coverage alongside Node.js 22 and 24. The minimum version remains Node.js 22.

@@ -217,7 +217,14 @@ enum Tag {
   Bytes = 10,
 }
 const MAX_UINT32 = 0xffffffff;
-const utf8Encoder = new TextEncoder();
+// Created on first use so that importing the module works where TextEncoder is missing.
+let utf8Encoder: TextEncoder | undefined;
+let utf8Decoder: TextDecoder | undefined;
+
+function encodeUtf8(value: string): Uint8Array {
+  utf8Encoder ??= new TextEncoder();
+  return utf8Encoder.encode(value);
+}
 
 // Spreading more arguments than this into `push` risks the engine's argument limit
 // (about 130,000 on V8). Below it, a native spread is faster than a per-byte loop.
@@ -430,9 +437,8 @@ function readPublicKeyHash(rd: Reader): Address {
   return { type, hash: rd.readBytes(20) };
 }
 
-const utf8Decoder = new TextDecoder();
-
 function decodeUtf8(bytes: number[] | Uint8Array): string {
+  utf8Decoder ??= new TextDecoder();
   return utf8Decoder.decode(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
 }
 
@@ -528,7 +534,7 @@ function writeAddress(a: Address, w: Writer): void {
   }
 
   if (a.entryPoint !== undefined && a.entryPoint !== '' && a.entryPoint !== 'default') {
-    const bytes = utf8Encoder.encode(a.entryPoint);
+    const bytes = encodeUtf8(a.entryPoint);
     if (bytes.length > 31) {
       throw new Error(`entrypoint name too long: ${a.entryPoint}`);
     }
@@ -631,7 +637,7 @@ function writeExpr(expr: Expr, wr: Writer, tf: WriteTransformFunc): void {
   }
 
   if ('string' in e) {
-    const bytes = utf8Encoder.encode(e.string);
+    const bytes = encodeUtf8(e.string);
     wr.writeUint8(Tag.String);
     wr.writeUint32(bytes.length);
     wr.writeBytes(bytes);
@@ -708,7 +714,7 @@ function writeExpr(expr: Expr, wr: Writer, tf: WriteTransformFunc): void {
   }
 
   if (e.annots !== undefined && e.annots.length !== 0) {
-    const bytes = utf8Encoder.encode(e.annots.join(' '));
+    const bytes = encodeUtf8(e.annots.join(' '));
     wr.writeUint32(bytes.length);
     wr.writeBytes(bytes);
   } else if (e.args !== undefined && e.args.length >= 3) {
