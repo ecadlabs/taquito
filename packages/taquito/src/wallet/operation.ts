@@ -92,7 +92,14 @@ export class WalletOperation {
   protected _included = false;
 
   private lastHead: BlockResponse | undefined;
-  protected newHead$: Observable<BlockResponse> = this._newHead$.pipe(
+  // The newest head received since the head stream started. It can be ahead of the head being
+  // checked: heads wait here while skipped levels are read and earlier heads are checked.
+  private latestHeadHash?: string;
+  protected newHead$: Observable<BlockResponse> = defer(() => {
+    this.latestHeadHash = undefined;
+    return this._newHead$;
+  }).pipe(
+    tap((newHead) => (this.latestHeadHash = newHead.hash)),
     // Finish each backfill even when another head arrives before its reads complete.
     concatMap((newHead) => {
       const prevHead = this.lastHead?.header.level ?? newHead.header.level - 1;
@@ -112,13 +119,11 @@ export class WalletOperation {
   );
 
   private latestInclusion?: BlockResponse;
-  // Set while a reorg has removed the inclusion block from the observed branch.
+  // Set while a reorg has removed the inclusion block from the observed branch. `head` is the
+  // latest head known to be on a branch without the operation: from a finished search, a different
+  // block at the inclusion level, or a head that directly extends such a head. A timeout is only
+  // reported as a reorg while `head` is also the newest head received.
   private orphaned?: { inclusion: BlockResponse; head: BlockResponse };
-  // Whether `orphaned` still covers the latest head: true whenever `orphan()` records it (after a
-  // finished search, or for a different block at the inclusion level), kept while heads extend
-  // `orphaned.head` directly, false once a check starts on any other head. A timeout is only
-  // reported as a reorg while it is true.
-  private orphanedIsCurrent = false;
   // Left by the latest branch check if it did not finish, to explain a timeout: the inclusion
   // block was found off the head's branch before the search for a replacement ended, and the
   // error of the read that failed. Neither proves a reorg, since the search may still have found
@@ -319,7 +324,6 @@ export class WalletOperation {
   private orphan(inclusion: BlockResponse, head: BlockResponse) {
     this.latestInclusion = undefined;
     this.orphaned = { inclusion, head };
-    this.orphanedIsCurrent = true;
     return undefined;
   }
 
@@ -379,7 +383,6 @@ export class WalletOperation {
         this.orphaned.head = head;
         return of(undefined);
       }
-      this.orphanedIsCurrent = false;
       return this.verifyOnBranch(head, this.orphaned.inclusion);
     }
     const inclusion = this.latestInclusion ?? firstInclusion;
@@ -406,10 +409,10 @@ export class WalletOperation {
    * branch (except while the operation is looked for again after a reorg), so counts in earlier
    * events are provisional; the event with `completed: true` is checked. If a read for that check
    * fails, no event is emitted for that head and the next head is checked again.
-   * A timeout after a check found no block on the latest head's branch that includes the
-   * operation is an `OperationReorgError`. A timeout during an unfinished check is a
-   * `ConfirmationTimeoutError` with the last failed read as `cause` and, if the inclusion block was
-   * found off a head's branch, `offBranch` naming that head.
+   * A timeout after a check found no block on the newest head's branch that includes the
+   * operation is an `OperationReorgError`. A timeout before the newest head was checked, or before
+   * any head arrived, is a `ConfirmationTimeoutError` with the last failed read as `cause` and, if
+   * the inclusion block was found off a head's branch, `offBranch` naming that head.
    *
    * @param confirmations Number of confirmations to wait for, default `config.defaultConfirmationCount`
    */
@@ -453,8 +456,8 @@ export class WalletOperation {
         if (!(error instanceof ConfirmationTimeoutError)) throw error;
         const { orphaned, branchCheckError } = this;
         // As in the contract API, a timeout while the inclusion is off the branch is a reorg, if
-        // that was found for the latest head.
-        if (orphaned && this.orphanedIsCurrent) {
+        // that was found for the newest head.
+        if (orphaned && orphaned.head.hash === this.latestHeadHash) {
           throw new OperationReorgError(this.opHash, orphaned.inclusion.hash, orphaned.head.hash);
         }
         const offBranch = this.offBranch ?? orphaned;
