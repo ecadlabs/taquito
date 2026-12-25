@@ -27,6 +27,7 @@ import {
   FeeLimitExceededError,
   InvalidFeeLimitError,
   InvalidEstimateValueError,
+  TezosOperationError,
 } from '../../src/operations/errors';
 import { OpKind, ParamsWithKind, TransferTicketParams } from '../../src/operations/types';
 import { NoopParser } from '../../src/taquito';
@@ -627,6 +628,68 @@ describe('RpcContractProvider test', () => {
       expect(result.raw.opOb.signature).toEqual('sig:forged-retry');
       expect(result.raw.opOb.contents[0].counter).toEqual('4');
       expect(result.raw.opOb.contents[1].counter).toEqual('5');
+    });
+
+    describe('preapply results that are not applied', () => {
+      const storageExhausted = {
+        kind: 'temporary',
+        id: 'proto.024-PtTALLiN.storage_exhausted.operation',
+      };
+      const scriptRejected = {
+        kind: 'temporary',
+        id: 'proto.024-PtTALLiN.michelson_v1.script_rejected',
+        with: { string: 'refused' },
+      };
+      const content = (operation_result: object, internal_operation_results?: object[]) => ({
+        kind: 'transaction',
+        fee: '10000',
+        metadata: { balance_updates: [], operation_result, internal_operation_results },
+      });
+      const transfer = () =>
+        rpcContractProvider.transfer({
+          to: 'tz1QZ6KY7d3BuZDT1d19dUxoQrtFPN2QJ3hn',
+          amount: 2,
+          fee: 10000,
+          gasLimit: 10600,
+          storageLimit: 0,
+        });
+
+      it.each([
+        ['operation', content({ status: 'backtracked', errors: [storageExhausted] })],
+        [
+          'internal operation',
+          content({ status: 'backtracked' }, [
+            { kind: 'transaction', result: { status: 'backtracked', errors: [storageExhausted] } },
+          ]),
+        ],
+      ])('does not inject when an %s exceeds the storage limit', async (_name, result) => {
+        mockRpcClient.preapplyOperations.mockResolvedValue([{ contents: [result] }]);
+
+        const error = await transfer().catch((e: unknown) => e);
+
+        expect(error).toBeInstanceOf(TezosOperationError);
+        expect(error).toMatchObject({ id: storageExhausted.id, errors: [storageExhausted] });
+        expect(mockRpcClient.injectOperation).not.toHaveBeenCalled();
+      });
+
+      it('names the failed operation when another one was backtracked with an error', async () => {
+        mockRpcClient.preapplyOperations.mockResolvedValue([
+          {
+            contents: [
+              content({ status: 'failed', errors: [scriptRejected] }),
+              content({ status: 'backtracked', errors: [storageExhausted] }),
+            ],
+          },
+        ]);
+
+        const error = await transfer().catch((e: unknown) => e);
+
+        expect(error).toMatchObject({
+          message: 'refused',
+          errors: [storageExhausted, scriptRejected],
+        });
+        expect(mockRpcClient.injectOperation).not.toHaveBeenCalled();
+      });
     });
 
     it('should omit reveal operation if manager is defined (BABY)', async () => {

@@ -553,7 +553,9 @@ export abstract class Provider {
       }
     }
 
-    const errors = flattenErrors(results);
+    // An operation that exceeds its storage limit is `backtracked`, not `failed`, and carries the
+    // error itself. The node would include it, charge the fee and drop its effects.
+    const errors = [...flattenErrors(results, 'backtracked'), ...flattenErrors(results)];
 
     if (errors.length) {
       throw new TezosOperationError(
