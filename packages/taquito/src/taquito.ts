@@ -402,7 +402,7 @@ export class TezosToolkit {
   /**
    * Provide access to smart contract utilities
    */
-  get contract(): ContractProvider {
+  get contract(): ContractProvider & Pick<Context['contract'], 'atExactBlock'> {
     return this._context.contract;
   }
 
