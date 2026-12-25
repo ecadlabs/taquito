@@ -18,7 +18,7 @@ it('serializes real GET pagination and leaves HTTP 404 visible', async () => {
   try {
     const address = server.address();
     if (!address || typeof address === 'string') throw new Error('No TCP address');
-    const rpc = new RpcClient('http://127.0.0.1:' + address.port, 'other');
+    const rpc = new RpcClient('http://127.0.0.1:' + address.port, 'NetXdQprcVkpaWU');
     expect(await rpc.getBigMapValuesPage('123', { offset: 2, length: 1 }, { block: '42' })).toEqual(
       [{ int: '42' }]
     );
@@ -27,8 +27,8 @@ it('serializes real GET pagination and leaves HTTP 404 visible', async () => {
       body: 'missing map',
     });
     expect(urls).toEqual([
-      '/chains/other/blocks/42/context/big_maps/123?offset=2&length=1',
-      '/chains/other/blocks/head/context/big_maps/999?offset=0&length=1',
+      '/chains/NetXdQprcVkpaWU/blocks/42/context/big_maps/123?offset=2&length=1',
+      '/chains/NetXdQprcVkpaWU/blocks/head/context/big_maps/999?offset=0&length=1',
     ]);
   } finally {
     server.closeAllConnections();

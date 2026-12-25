@@ -10,7 +10,7 @@ describe('BLS shell RPCs', () => {
 
   beforeEach(() => {
     backend = new HttpBackend();
-    client = new RpcClient('https://rpc.invalid///', 'custom-chain', backend);
+    client = new RpcClient('https://rpc.invalid///', 'NetXdQprcVkpaWU', backend);
   });
 
   afterEach(() => vi.restoreAllMocks());

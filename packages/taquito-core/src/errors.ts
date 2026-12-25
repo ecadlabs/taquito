@@ -171,6 +171,20 @@ export class InvalidBlockHashError extends ParameterValidationError {
 
 /**
  *  @category Error
+ *  Error that indicates an invalid RPC block identifier (hash, level or alias, with an optional offset)
+ */
+export class InvalidBlockIdError extends ParameterValidationError {
+  constructor(
+    public readonly blockId: string,
+    errorDetail?: string | ValidationResult
+  ) {
+    super(`Invalid block identifier "${blockId}"`, errorDetail);
+    this.name = this.constructor.name;
+  }
+}
+
+/**
+ *  @category Error
  *  Error that indicates an invalid big-map ID or invalid big-map page options being passed
  */
 export class InvalidBigMapParameterError extends ParameterValidationError {
