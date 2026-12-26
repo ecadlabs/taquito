@@ -136,7 +136,7 @@ export class SaplingToolkit {
    * Prepare a shielded transaction
    * @param shieldedTxParams `to` is the payment address that will receive the shielded tokens (zet).
    * `amount` is the amount of shielded tokens in tez by default.
-   * `mutez` needs to be set to true if the amount of shielded tokens is in mutez.
+   * `mutez` needs to be set to true if the amount is in mutez, or in base units for a pool of an FA1.2 or FA2 token.
    * `memo` is an empty string by default. Its UTF-8 byte length must not exceed the contract memo size.
    * @returns a string representing the sapling transaction
    */
@@ -169,7 +169,7 @@ export class SaplingToolkit {
    * Prepare an unshielded transaction
    * @param unshieldedTxParams `to` is the Tezos address that will receive the unshielded tokens (tz1, tz2 or tz3).
    * `amount` is the amount of unshielded tokens in tez by default.
-   * `mutez` needs to be set to true if the amount of unshielded tokens is in mutez.
+   * `mutez` needs to be set to true if the amount is in mutez, or in base units for a pool of an FA1.2 or FA2 token.
    * @returns a string representing the sapling transaction.
    */
   async prepareUnshieldedTransaction(unshieldedTxParams: ParametersUnshieldedTransaction) {
@@ -206,7 +206,7 @@ export class SaplingToolkit {
    * Prepare a sapling transaction (zet to zet)
    * @param saplingTxParams `to` is the payment address that will receive the shielded tokens (zet).
    * `amount` is the amount of unshielded tokens in tez by default.
-   * `mutez` needs to be set to true if the amount of unshielded tokens is in mutez.
+   * `mutez` needs to be set to true if the amount is in mutez, or in base units for a pool of an FA1.2 or FA2 token.
    * `memo` is an empty string by default. Its UTF-8 byte length must not exceed the contract memo size.
    * @returns a string representing the sapling transaction.
    */
