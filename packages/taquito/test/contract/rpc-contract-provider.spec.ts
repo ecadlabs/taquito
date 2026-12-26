@@ -635,6 +635,11 @@ describe('RpcContractProvider test', () => {
         kind: 'temporary',
         id: 'proto.024-PtTALLiN.storage_exhausted.operation',
       };
+      const cannotPayStorage = [
+        'contract.cannot_pay_storage_fee',
+        'contract.balance_too_low',
+        'tez.subtraction_underflow',
+      ].map((name) => ({ kind: 'temporary', id: 'proto.024-PtTALLiN.' + name }));
       const scriptRejected = {
         kind: 'temporary',
         id: 'proto.024-PtTALLiN.michelson_v1.script_rejected',
@@ -654,21 +659,32 @@ describe('RpcContractProvider test', () => {
           storageLimit: 0,
         });
 
+      // The shapes a node answers with. An internal operation leaves the error on the operation.
       it.each([
-        ['operation', content({ status: 'backtracked', errors: [storageExhausted] })],
         [
-          'internal operation',
-          content({ status: 'backtracked' }, [
-            { kind: 'transaction', result: { status: 'backtracked', errors: [storageExhausted] } },
+          'an operation exceeds the storage limit',
+          [storageExhausted],
+          content({ status: 'backtracked', errors: [storageExhausted] }),
+        ],
+        [
+          'an internal operation exceeds the storage limit',
+          [storageExhausted],
+          content({ status: 'backtracked', errors: [storageExhausted] }, [
+            { kind: 'transaction', result: { status: 'backtracked' } },
           ]),
         ],
-      ])('does not inject when an %s exceeds the storage limit', async (_name, result) => {
+        [
+          'the sender cannot pay for the storage',
+          cannotPayStorage,
+          content({ status: 'backtracked', errors: cannotPayStorage }),
+        ],
+      ])('does not inject when %s', async (_name, errors, result) => {
         mockRpcClient.preapplyOperations.mockResolvedValue([{ contents: [result] }]);
 
         const error = await transfer().catch((e: unknown) => e);
 
         expect(error).toBeInstanceOf(TezosOperationError);
-        expect(error).toMatchObject({ id: storageExhausted.id, errors: [storageExhausted] });
+        expect(error).toMatchObject({ id: errors[errors.length - 1].id, errors });
         expect(mockRpcClient.injectOperation).not.toHaveBeenCalled();
       });
 
