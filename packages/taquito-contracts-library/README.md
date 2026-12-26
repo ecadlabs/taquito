@@ -71,7 +71,7 @@ See the top-level [https://github.com/ecadlabs/taquito](https://github.com/ecadl
 
 ## API Documentation
 
-TypeDoc style documentation is available on-line [here](https://taquito.io/typedoc/modules/_taquito_contracts_library.html)
+TypeDoc style documentation is available on-line [here](https://taquito.io/typedoc/modules/_taquito_contracts-library.html)
 
 ## Disclaimer
 

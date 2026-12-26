@@ -147,28 +147,6 @@ It does not hide output counts or public deposits and withdrawals.
 Amounts, timing, application behavior, and other evidence can still identify outputs or users.
 This option does not provide a proof of anonymity.
 
-### Check the public constructor types
-
-From the repository root, run:
-
-```sh
-npm run typecheck:tests
-npm run build
-npm run test:consumers
-```
-
-The CI jobs on Node 22, 24 and 26 check the same constructor fixture in
-`test-fixtures/consumers/sapling-output-order.types.ts`.
-The root type-check resolves the public package through source aliases.
-The installed-consumer runner packs Sapling and its workspace dependencies, then
-checks the emitted declarations outside the workspace under strict NodeNext CJS,
-NodeNext ESM and bundler resolution. The fixtures consume native byte arrays without opting into Node globals.
-
-The fixture covers the existing constructor, both output-order policies and an
-unknown policy that TypeScript must reject. The runtime fixture also checks
-constructor creation and error identity through CommonJS and native ESM.
-Neither fixture generates proofs or submits transactions.
-
 ## Custom bound data
 
 `SaplingTransactionBuilder` and `SaplingForger` are exported from `@taquito/sapling`

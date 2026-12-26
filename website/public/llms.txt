@@ -14,7 +14,7 @@
 
 - **Single-file full documentation corpus:** [https://taquito.io/llms-full.txt](https://taquito.io/llms-full.txt)
 - **Clean Markdown for any page:** Append `.md` to any documentation URL:
-  - Latest stable (25.1.3): `https://taquito.io/docs/25.1.3/{page}.md`
+  - Latest stable (25.2.0): `https://taquito.io/docs/25.2.0/{page}.md`
   - Next / unreleased (`next`): `https://taquito.io/docs/next/{page}.md`
 
 ## Golden-Path Quick Reference (Taquito v25+)
@@ -100,7 +100,7 @@ export function getWalletContract(address: string): Promise<WalletContract> {
 - [Operation Flow](https://taquito.io/docs/next/operation_flow.md): Taquito makes injecting operations into the Tezos blockchain very simple by way of three distinct APIs: the Contract API, the Wallet API, and the Batch API.
 - [RPC nodes](https://taquito.io/docs/next/rpc_nodes.md): An RPC (Remote Procedure Call) node is a server that provides an interface for interacting with the Tezos blockchain.
 - [web3js vs Taquito](https://taquito.io/docs/next/web3js_taquito.md): Web3js and Taquito have a common goal: connecting dApps to the Ethereum and Tezos blockchain (respectively) and thus implement similar approaches.
-- [Fallback RPC URLs](https://taquito.io/docs/next/fallback_rpc.md): There are times where it's beneficial to have a fallback URL when initializing your `TezosToolkit` instance.
+- [Fallback RPC URLs](https://taquito.io/docs/next/fallback_rpc.md): A backup node can serve a block header when your primary node times out or returns a gateway error.
 
 ### Taquito Providers
 - [Prepare Provider](https://taquito.io/docs/next/prepare.md): Before operations are forged, signed, and then injected, they first need to go through a prepare step.
@@ -184,7 +184,7 @@ export function getWalletContract(address: string): Promise<WalletContract> {
 ### Modules customization
 - [Forger](https://taquito.io/docs/next/forger.md): Operations must be forged and signed before they gets injected into the blockchain.
 - [RPC Caching](https://taquito.io/docs/next/rpc-cache.md): The `RpcClientCache` class aims to improve the performance of dApps built using Taquito by reducing the number of calls made to the RPC.
-- [Cancel HTTP requests](https://taquito.io/docs/next/cancel_http_requests.md): Having Taquito implemented in composable modules is a design choice to allow users to customize the modules to meet some of their specific needs.
+- [Cancel HTTP requests](https://taquito.io/docs/next/cancel_http_requests.md): Use a separate `AbortController` for each read that a caller can cancel.
 
 ### Testing
 - [Taquito Testing Strategies](https://taquito.io/docs/next/testing_strategies.md): We write and maintain tests so that we may check that the software we create will do what we think it should do and alert us when it doesn't.

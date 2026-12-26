@@ -1,38 +1,55 @@
 # Taquito Integration Tests
 
-The `integration-tests` directory contains the integration test suite for Taquito. These tests are executed against live Tezos testnets (and a local Octez Docker sandbox for `tz5` tests), ensuring a comprehensive evaluation of various Taquito use cases.
+## Run against a testnet
 
-In CI, Taquito runs integration tests in parallel across shards using an internal keygen service (`go-tezos-keygen`) that pre-funds and leases ephemeral accounts per test. External contributors without access to the internal keygen service can run integration tests sequentially using a funded secret key.
-
-## Running Integration Tests Against a Tezos Testnet
-
-To run tests in this environment, make sure you have:
-
-- Taquito source code cloned to your local machine
-- A compatible version of Node.js installed (see the top-level [`README.md`](../README.md))
-- Successfully built Taquito (`npm ci && npm run build` from the root)
-
-### Running all tests against the default testnet
-
-From the `integration-tests` directory (or via `npm -w integration-tests` from the root), run:
+From the `integration-tests` directory, run one file, or one test by name:
 
 ```bash
-npm run test # Default provider is shadownet (matches CI)
+npm run test:shadownet contract-with-bigmap-init.spec.ts
+npm run test:shadownet -- -t "Verify contract.originate for a contract and call deposit method with unit param"
 ```
 
-### Running all tests against a specific testnet
+To use a node that Taquito does not configure, export `TEZOS_RPC_<NETWORK>`, for
+example `TEZOS_RPC_SHADOWNET='http://localhost:8732'`.
 
-Depending on the current Tezos upgrade cycle, multiple testnet networks may be configured in [`config.ts`](./config.ts). To target a specific testnet, use the corresponding script or environment variable:
+Without access to the keygen service, run the `<testnet>-secret-key` script, such as
+`npm run test:shadownet-secret-key contract-with-bigmap-init.spec.ts`. It signs with
+`SECRET_KEY` (and an optional password) from the environment, or with
+`defaultSecretKey` from `config.ts`. The account needs a nonzero balance on the
+target testnet.
 
-```bash
-SHADOWNET=true npm run test
+Run the controlled fresh-key setup checks with
+`npx vitest run __tests__/fresh-key-setup.spec.ts`. They use local HTTP key-service
+and RPC fixtures, request no real keys and send no operations. They do not verify
+recovery from a real key-service outage.
+
+## BLS shell RPC tests
+
+Run from the repository root against an Octez node that exposes the BLS shell RPCs:
+
+```sh
+TAQUITO_BLS_RPC=https://rpc.shadownet.teztnets.com npx vitest run --config integration-tests/bls/vitest.config.ts
 ```
 
-## Configuration
+The five BLS methods are required on `RpcClientInterface`. External custom
+implementations of that interface must add them.
 
-Refer to [`config.ts`](./config.ts) for details on test configurations and target networks. Default values can be overridden using environment variables.
+## FA2.1 mockup tests
 
-### Common CI Reliability Variables
+With Octez 25.3 installed, run from the repository root:
+
+```sh
+OCTEZ_CLIENT=/absolute/path/to/octez-client npm run test:fa21:local
+```
+
+`OCTEZ_CLIENT` defaults to `octez-client` on `PATH`. The mockup does not test
+Taquito injection, real-node prevalidation, network transport or confirmation
+polling, and a passing mockup run does not show that the network test
+`__tests__/contract/fa21.spec.ts` passed. The tests do not claim complete FA2.1
+conformance. The network test needs a funded test account: do not use public
+bootstrap keys on public networks.
+
+## Common CI Reliability Variables
 
 - `TAQUITO_KEYGEN_URL`: overrides the Keygen API base URL (default: `http://keygen-direct.ecadinfra.com` on GitHub Actions, otherwise `https://keygen.ecadinfra.com`)
 - `TAQUITO_KEYGEN_REQUEST_TIMEOUT_MS`: fail-fast timeout (in ms) for Keygen API HTTP requests (default: `30000`)
@@ -63,77 +80,6 @@ after setup stops waiting. RPC fields that no selection constraint requires
 remain best-effort. Confirmed low balances and revealed keys still consume
 selection attempts.
 
-### Check fresh-key setup locally
-
-Run the controlled setup checks from the `integration-tests` directory:
-
-```sh
-npx vitest run __tests__/fresh-key-setup.spec.ts
-```
-
-The checks use local HTTP key-service and RPC fixtures. They do not request real
-keys or send operations to a Tezos network. They cover RPC recovery, error
-preservation, caching, retry bounds and key-selection behavior. They do not verify
-recovery from a real key-service outage.
-
-
-## CLI Options
-
-You can run a single test file against a configured testnet:
-
-```bash
-npm run test:shadownet contract-with-bigmap-init.spec.ts
-```
-
-Or run a specific test by name within a test file:
-
-```bash
-npm run test:shadownet -- -t "Verify contract.originate for a contract and call deposit method with unit param"
-```
-
-## Running Tests Against a Specific RPC URL
-
-To run tests against a node that is not pre-configured in Taquito, export `TEZOS_RPC_<NETWORK>`:
-
-```bash
-export TEZOS_RPC_SHADOWNET='http://localhost:8732'
-```
-
-## Using a Secret Key Instead of the Keygen API
-
-By default, the integration tests request funded accounts from the Keygen service. To use your own funded secret key instead, run the `<testnet>-secret-key` script:
-
-```bash
-npm run test:shadownet-secret-key contract-with-bigmap-init.spec.ts
-```
-
-You can set your secret key (and optional password) via environment variables, or the `defaultSecretKey` from `config.ts` will be used:
-
-```bash
-export SECRET_KEY='edsk...'
-```
-
-Ensure that the account has a non-zero balance on the target testnet before running tests.
-
-## Local Octez Sandbox Tests (`tz5`)
-
-Isolated `tz5` (ML-DSA-44) integration tests run against a pinned Octez Docker container. From the repository root:
-
-```bash
-npm run test:tz5:local
-```
-
-## Test Report
-
-Vitest prints the test summary directly in the terminal. Coverage artifacts are written under the integration test coverage output directory when coverage is enabled.
-
-## The Keygen Service
-
-The Keygen service (`go-tezos-keygen`) derives HD keys from a master seed, maintains a pre-funded pool in BoltDB, and hands out accounts via HTTP for parallel CI test runs:
-
-1. **Fresh key mode (`/v2/<network>`)**: Returns a funded `secret_key` and `pkh` for tests that sign locally via `InMemorySigner` (for example, unrevealed account tests or higher-balance tests).
-2. **Ephemeral lease mode (`/v2/<network>/ephemeral`)**: Leases a funded key from the pool and exposes a `RemoteSigner` endpoint (`/<network>/ephemeral/<id>/`) until the lease expires, after which the key is recycled back into the pool if sufficient balance remains.
-
-### Refresh known-contract fixtures
+## Refresh known-contract fixtures
 
 Run `npm -w integration-tests run originate-known-contracts` with the intended network configuration and a funded test account. The command waits for origination on every configured network before replacing any fixture. Origination or staging failure preserves the previous files. Each file replacement is atomic. If a later replacement fails, an earlier file can already contain a complete new fixture. The command exits nonzero in that case. A failed final balance read is a warning.

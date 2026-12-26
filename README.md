@@ -32,7 +32,7 @@ To get started with Taquito quickly, visit the [Taquito QuickStart](https://taqu
 
 If you prefer a skeleton project, check out our [Taquito React Template](https://github.com/ecadlabs/taquito-react-template).
 
-Do you wish to contribute to Taquito? See [Contributors Getting Started](#contributors-getting-started) below.
+To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Supported versions of Node
 
@@ -44,8 +44,6 @@ Taquito currently supports the following versions of Node.js®:
 | v24 LTS      | ✅         |
 | v22 LTS      | ✅         |
 | < v22        | ❌         |
-
-The repository currently targets Node.js `>=22`, and CI runs on Node.js 22, 24 and 26.
 
 Official Node.js 26 Linux binaries link against `libatomic`, which some distributions require installing separately. See the [Node.js LTS announcement](https://nodejs.org/en/blog/release/v26.13.0).
 
@@ -64,7 +62,7 @@ We are active and enthusiastic participants of the following community channels:
 
 ## Project Organization
 
-Taquito is a [monorepo](https://en.wikipedia.org/wiki/Monorepo), composed of npm packages published under the `@taquito` scope. The package catalog below is generated from package metadata so the npm links and descriptions stay in sync with the codebase. To refresh it after package changes, run `npm run sync:package-catalog`.
+Taquito is a [monorepo](https://en.wikipedia.org/wiki/Monorepo), composed of npm packages published under the `@taquito` scope.
 
 <!-- package-catalog:start -->
 ### Workspace Packages
@@ -123,92 +121,11 @@ Releases are published to npmjs.org and appear on the GitHub Releases page.
 
 Official npm packages are published from the repository's GitHub Actions release workflow with npm provenance enabled. npm records signed provenance attestations for those publishes, which gives consumers a verifiable link between the published package, the source commit, and the build workflow used to produce it.
 
-## Contributors Getting Started
-
-Interested in contributing to Taquito? Wonderful! Read on to set up your environment.
-
-### Setup and Build the Taquito Project
-
-1. **Use a supported version of Node.js** (see [Supported Versions](#supported-versions-of-node)):
-    ```bash
-    nvm install
-    nvm use
-    ```
-
-2. **Install dependencies and build all packages**:
-    ```bash
-    npm ci
-    npm run build
-    ```
-
-3. **Run the unit tests**:
-    ```bash
-    npm run test
-    ```
-
-### Useful Commands
-
-Refer to the top-level `package.json` for available scripts. Common commands:
-
-- `npm run build`: Builds all workspace packages via Nx
-- `npm run test`: Runs unit tests across all packages
-- `npm run lint`: Checks the package catalog and runs ESLint across workspaces
-- `npm run build-docs`: Generates TypeDoc API documentation
-- `npm run clean`: Removes `node_modules` directories across the monorepo
-- `npm run typecheck:tests`: Strictly checks selected contract and wallet tests, provider compatibility and configured-network fixtures. CI runs it after the build.
-- `npm run typecheck:tooling`: Checks the shared and package Vitest configurations. CI runs it after the build.
-- `npm run lint:tooling`: Runs ESLint on the shared Vitest configurations and the Playwright configuration, which the workspace lint skips.
-- `npx nx build <package-name>`: Builds a single package (e.g., `npx nx build @taquito/taquito`)
-- `npx nx test <package-name>`: Runs unit tests for a single package (e.g., `npx nx test @taquito/taquito`)
-
-### Testing packed packages
-
-Before changing package entrypoints or published files, run the
-[packed package consumer checks](test-fixtures/consumers/README.md). They test installed
-packages through CommonJS, native ESM, TypeScript and a bundled browser consumer
-on Linux, WSL or macOS. The guide lists the prerequisites for `npm run test:consumers`.
-
-### Running Integration Tests
-
-See [`integration-tests/README.md`](./integration-tests/README.md) for instructions on configuring and running integration tests.
-
-### Modifying Taquito Source
-
-Before committing your changes, ensure linting and tests pass:
-
-```bash
-npm run lint
-npm run test
-git commit
-```
-
-Use a [Conventional Commit](https://www.conventionalcommits.org/) message for your commits.
-
-### Running the Website Locally
-
-The [Taquito website][4] lives in `website/` and is built with [Astro][5]. To run it locally after building the root packages:
-
-```bash
-cd website
-npm ci
-npm run dev
-```
-
 ## Contributions / Reporting Issues
 
-### Security Issues
+Report security issues privately as described in [SECURITY.md](SECURITY.md), not in public issues, discussions or pull requests.
 
-Do not report security issues in public GitHub issues, discussions, or pull requests.
-
-Use GitHub private vulnerability reporting on the repository [Security page](https://github.com/ecadlabs/taquito/security), or email [security@ecadlabs.com](mailto:security@ecadlabs.com) if needed.
-
-See [SECURITY.md](SECURITY.md) for the current policy.
-
-### Bugs or Feature Requests
-
-Use our [GitHub Issue Tracker](https://github.com/ecadlabs/taquito/issues) to report bugs or request features.
-
-Before submitting a pull request, please ensure there’s an open issue describing your changes. Contributions require appropriate documentation and tests. Feel free to open a “work in progress” pull request for early feedback!
+Use the [GitHub Issue Tracker](https://github.com/ecadlabs/taquito/issues) to report bugs or request features. Read [CONTRIBUTING.md](CONTRIBUTING.md) before you open a pull request.
 
 ---
 
@@ -243,5 +160,3 @@ Special thanks to these libraries, which have been excellent references for Taqu
 
 [discord]: https://discord.com/channels/934567382700146739/939205889901092874
 [stackexchange]: https://tezos.stackexchange.com/questions/tagged/taquito
-[4]: https://taquito.io
-[5]: https://astro.build/

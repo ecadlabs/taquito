@@ -77,6 +77,18 @@ jobs:
           TARGET_SHARD: ${{ inputs.shard }}
         run: node scripts/ci-route.js
 
+  commit-messages:
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/check-commit-messages.js
+
   http-utils-test:
     needs: integration-tests-change-filter
     if: ${{ needs.integration-tests-change-filter.outputs.run_http_utils == 'true' }}
@@ -159,7 +171,6 @@ jobs:
           node-version: '24'
           cache: npm
       - run: node scripts/ci-telemetry.js run --file ci-telemetry/tz5.jsonl --job "tz5-local-octez" --stage "install" -- npm ci
-      # Keep this digest in sync with integration-tests/tz5/sandbox.ts.
       - name: Cache pinned Octez 25.2 image
         run: node scripts/ci-telemetry.js run --file ci-telemetry/tz5.jsonl --job "tz5-local-octez" --stage "docker-pull:octez" -- docker pull tezos/tezos@sha256:409124c53d848413eb83a5d1b19164fec5afe56117073534b657042d04173d07
       - run: node scripts/ci-telemetry.js run --file ci-telemetry/tz5.jsonl --job "tz5-local-octez" --stage "test:tz5:local" -- npm run test:tz5:local
@@ -241,6 +252,8 @@ jobs:
         run: node scripts/ci-telemetry.js run --file ci-telemetry/unit-${{ steps.node.outputs.node-version }}.jsonl --job "build-lint-docs-unit (${{ matrix.node }})" --stage "lint:tooling" -- npm run lint:tooling
       - if: matrix.node == '24'
         run: node scripts/ci-telemetry.js run --file ci-telemetry/unit-${{ steps.node.outputs.node-version }}.jsonl --job "build-lint-docs-unit (${{ matrix.node }})" --stage "build-docs" -- npm run build-docs
+      - if: matrix.node == '24'
+        run: node scripts/ci-telemetry.js run --file ci-telemetry/unit-${{ steps.node.outputs.node-version }}.jsonl --job "build-lint-docs-unit (${{ matrix.node }})" --stage "check-typedoc-links" -- node scripts/check-typedoc-links.js
       - name: Run unit tests (coverage on Node 24 only)
         run: |
           if [ "${{ matrix.node }}" = "24" ]; then
