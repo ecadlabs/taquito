@@ -236,6 +236,8 @@ jobs:
       - if: matrix.node == '24'
         run: node scripts/ci-telemetry.js run --file ci-telemetry/unit-${{ steps.node.outputs.node-version }}.jsonl --job "build-lint-docs-unit (${{ matrix.node }})" --stage "test:dist:esm-imports" -- npm run test:dist:esm-imports
       - if: matrix.node == '24'
+        run: node scripts/ci-telemetry.js run --file ci-telemetry/unit-${{ steps.node.outputs.node-version }}.jsonl --job "build-lint-docs-unit (${{ matrix.node }})" --stage "lint:promises" -- npm run lint:promises
+      - if: matrix.node == '24'
         run: node scripts/ci-telemetry.js run --file ci-telemetry/unit-${{ steps.node.outputs.node-version }}.jsonl --job "build-lint-docs-unit (${{ matrix.node }})" --stage "lint" -- npm run lint
       - if: matrix.node == '24'
         run: node scripts/ci-telemetry.js run --file ci-telemetry/unit-${{ steps.node.outputs.node-version }}.jsonl --job "build-lint-docs-unit (${{ matrix.node }})" --stage "lint:tooling" -- npm run lint:tooling
