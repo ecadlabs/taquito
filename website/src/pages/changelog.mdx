@@ -104,7 +104,8 @@ layout: ../layouts/MarkdownLayout.astro
 
 ### `@taquito/taquito` storage limit too low
 
-- A Contract API operation sent with its own `fee`, `gasLimit` and `storageLimit` now rejects with `TezosOperationError` (`storage_exhausted.operation`) when the preapply shows that the storage limit is too low. Taquito used to inject it. The node then included it as `backtracked`: the fee was charged, the transfer or origination did not happen, and `confirmation()` still resolved. Operations that let Taquito estimate any of the limits already rejected.
+- A Contract API operation sent with its own `fee`, `gasLimit` and `storageLimit` now rejects with `TezosOperationError` when the preapply answers `backtracked` with an error: the storage limit is too low (`storage_exhausted.operation`), or the sender cannot pay for the storage (`contract.cannot_pay_storage_fee` among the `errors`). Taquito used to inject it. The node then included it as `backtracked`: the fee was charged, the transfer or origination did not happen, and `confirmation()` still resolved. Operations that let Taquito estimate any of the limits already rejected.
+- This includes an operation whose storage limit is enough only once another sender's pending operation is in a block, for example a transfer with `storageLimit: 0` to an address that a pending transfer is about to create. It used to be injected, and the order in the block decided whether it was applied. Send it after the other operation is included.
 
 ### `@taquito/rpc` `RpcClientCache` entry limit
 
