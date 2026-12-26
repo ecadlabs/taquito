@@ -42,6 +42,7 @@
     "packages/taquito-sapling/test/sapling-tx-builder/shuffle-outputs.spec.ts",
     "packages/taquito-local-forging/test/michelson/codec.spec.ts",
     "packages/taquito-michel-codec/test/**/*.ts",
+    "packages/taquito-wallet-requests/test/**/*.ts",
     "test-fixtures/consumers/sapling-output-order.types.ts"
   ]
 }

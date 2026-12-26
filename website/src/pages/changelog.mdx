@@ -11,6 +11,17 @@ layout: ../layouts/MarkdownLayout.astro
 - Incoming and outgoing entries from `SaplingTransactionViewer.getIncomingAndOutgoingTransactions` and `getIncomingAndOutgoingTransactionsRaw` include `position`, the index of the note in the pool's commitment list. A note the viewing key both sent and received, such as change, appears in both lists with the same position. A payment to one of your own addresses also appears in both lists, so a matching position does not tell you whether a note is change.
 - `position` is a required field on `SaplingIncomingTransaction` and `SaplingOutgoingTransaction`. Code that builds these objects, such as test fixtures, or compares results with `toEqual`, must include it.
 
+### `@taquito/wallet-requests`
+
+- New package for wallets that receive requests from dApps. `sanitizePartialTezosOperations` copies the supported fields of requested manager operations and drops a dApp-supplied `source`, `fee` or `counter`. `isPartialTezosOperation` returns `false` for an operation that has them. `inspectSignPayload` describes the bytes of a TZIP-10 sign request and applies the same signing-type rules as Beacon's `WalletClient`, so it rejects a request without a signing type. `inspectSignPayloadByPrefix` describes a payload that has no signing type by design, such as a WalletConnect `tezos_sign` payload. Both mark raw bytes that start with a consensus watermark (`01`, `02`, `11`, `12`, `13`) with `consensusWatermark: true`, and decoded text that contains control or bidirectional control characters with `hasControlCharacters: true`. `packMessageText` packs text as a Michelson string.
+
+### `@taquito/rpc` smart rollup operation types (breaking type changes)
+
+Both changes follow the Octez operation schema. Code that sets `commitment` or reads `tick` as a number no longer compiles.
+
+- **Breaking type change:** `OperationContentsSmartRollupCement` no longer includes `commitment`. Remove that field when you construct a cement operation.
+- **Breaking type change:** `SmartRollupRefutationMoveStepDissection.tick` now has type `string`. Use decimal strings such as `"0"` and `"22000000000"` in refutations. The wallet request checks follow both RPC changes.
+
 ### Nesting limit for Micheline decoding
 
 - `unpackData` and `unpackDataBytes` in `@taquito/michel-codec` throw `MichelineParseError` when a value is nested more than 1000 levels deep. `LocalForger.parse` in `@taquito/local-forging` throws `OperationDecodingError` for a Micheline value nested that deep. On Node.js 24, deeper input used to throw `RangeError: Maximum call stack size exceeded` somewhere between 1,539 and 7,505 levels, depending on the value's shape.

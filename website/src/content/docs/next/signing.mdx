@@ -64,6 +64,8 @@ The hexadecimal/Micheline representation of the string must contain 4 pieces of 
 - the number of characters in the bytes (hexadecimal string divided by 2) encoded on 4 bytes
 - bytes of formatted input to be signed
 
+`packMessageText(formattedInput)` from `@taquito/wallet-requests` returns the same bytes. Wallets can show such a payload to the user with `inspectSignPayload`; see [Wallet request checks](./wallet_requests).
+
 Once you have your bytes, you can send them to the wallet to have them signed:
 
 ```typescript

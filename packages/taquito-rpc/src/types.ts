@@ -549,7 +549,6 @@ export interface OperationContentsSmartRollupCement {
   gas_limit: string;
   storage_limit: string;
   rollup: string;
-  commitment: string;
 }
 
 export interface OperationContentsSmartRollupRefute {
@@ -1188,14 +1187,7 @@ export interface OperationContentsAndResultSmartRollupPublish {
   metadata: OperationContentsAndResultMetadataSmartRollupPublish;
 }
 
-export interface OperationContentsAndResultSmartRollupCement {
-  kind: OpKind.SMART_ROLLUP_CEMENT;
-  source: string;
-  fee: string;
-  counter: string;
-  gas_limit: string;
-  storage_limit: string;
-  rollup: string;
+export interface OperationContentsAndResultSmartRollupCement extends OperationContentsSmartRollupCement {
   metadata: OperationContentsAndResultMetadataSmartRollupCement;
 }
 
@@ -2894,7 +2886,7 @@ export type SmartRollupRefutationMoveStep =
 
 export interface SmartRollupRefutationMoveStepDissection {
   state?: string;
-  tick: number;
+  tick: string;
 }
 
 export interface SmartRollupRefutationMoveStepProof {
