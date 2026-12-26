@@ -1,5 +1,5 @@
 import { TestScheduler } from 'rxjs/testing';
-import { concat, map, of, Subject, throwError, timer } from 'rxjs';
+import { concat, defer, map, of, Subject, throwError, timer } from 'rxjs';
 import { HttpResponseError } from '@taquito/http-utils';
 import { BlockResponse } from '@taquito/rpc';
 import { b58Encode, PrefixV2 } from '@taquito/utils';
@@ -862,22 +862,24 @@ describe('WalletOperation', () => {
         const fourth = chainBlock(hashAt(seed + 8), 13, third.hash);
         const fifth = chainBlock(hashAt(seed + 9), 14, fourth.hash);
         const blocks = new Map([fork10, fork11].map((block) => [block.hash, block]));
-        const reads = { down: false };
+        const reads = { down: false, hang: false };
         const readProvider = {
           getBlockHash: vi.fn(async () => {
             if (reads.down) throw serverError();
             return fork10.hash;
           }),
           getBlock: vi.fn(async (hash: string) => {
+            if (reads.hang) await new Promise(() => undefined);
             if (reads.down) throw serverError();
             return blocks.get(hash);
           }),
         };
-        const heads = new Subject<BlockResponse>();
+        // Each confirmation call starts its own head stream, as polling does.
+        let heads = new Subject<BlockResponse>();
         const op = new WalletOperation(
           opHash,
           { config: {}, readProvider } as unknown as Context,
-          heads
+          defer(() => (heads = new Subject<BlockResponse>()))
         );
         const push = async (...blocks: BlockResponse[]) => {
           for (const block of blocks) {
@@ -951,6 +953,59 @@ describe('WalletOperation', () => {
           inclusionBlockHash: chain.inclusion.hash,
           headHash: chain.forkChild.hash,
         });
+      });
+
+      it('does not report a reorg while a newer head waits for the read of a skipped level', async () => {
+        const chain = forkThenCanonical(9300);
+        const pending = chain.op.confirmation(3).catch((e: unknown) => e);
+        await chain.push(chain.inclusion, chain.second, chain.forkHead);
+        chain.reads.hang = true;
+        // Level 13 was skipped. The head at level 14 is on the branch that has the operation.
+        await chain.push(chain.fifth);
+        chain.timeOut();
+
+        const error = await pending;
+
+        expect(error).toBeInstanceOf(ConfirmationTimeoutError);
+        expect(error).toMatchObject({
+          offBranch: { inclusionBlockHash: chain.inclusion.hash, headHash: chain.forkHead.hash },
+        });
+      });
+
+      it('does not repeat the reorg of an earlier confirmation call when no new head arrives', async () => {
+        const chain = forkThenCanonical(9400);
+        const first = chain.op.confirmation(3).catch((e: unknown) => e);
+        await chain.push(chain.inclusion, chain.second, chain.forkHead);
+        chain.timeOut();
+        expect(await first).toBeInstanceOf(OperationReorgError);
+
+        const second = chain.op.confirmation(3).catch((e: unknown) => e);
+        await flush();
+        chain.timeOut();
+
+        const error = await second;
+
+        expect(error).toBeInstanceOf(ConfirmationTimeoutError);
+        expect(error).toMatchObject({
+          offBranch: { inclusionBlockHash: chain.inclusion.hash, headHash: chain.forkHead.hash },
+        });
+      });
+
+      it('reports the reorg again when a later confirmation call sees a head that extends the fork', async () => {
+        const chain = forkThenCanonical(9500);
+        const first = chain.op.confirmation(3).catch((e: unknown) => e);
+        await chain.push(chain.inclusion, chain.second, chain.forkHead);
+        chain.timeOut();
+        await first;
+
+        const second = chain.op.confirmation(3).catch((e: unknown) => e);
+        await chain.push(chain.forkChild);
+        chain.timeOut();
+
+        const error = await second;
+
+        expect(error).toBeInstanceOf(OperationReorgError);
+        expect(error).toMatchObject({ headHash: chain.forkChild.hash });
       });
 
       it('does not carry an unfinished check into a later confirmation call', async () => {

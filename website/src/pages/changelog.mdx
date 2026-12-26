@@ -100,7 +100,7 @@ layout: ../layouts/MarkdownLayout.astro
 
 - `WalletOperation.confirmation()` can now reject with `OperationReorgError` when a reorg drops the operation and no block includes it again before the timeout. The conditions are below.
 - When `WalletOperation.confirmation()` checks that the inclusion block is still on the head's branch and a block read fails, it does not reject; the next head is checked again. A timeout then rejects with `ConfirmationTimeoutError`, now exported from `@taquito/taquito`, with the last failed read as `cause` and, if the inclusion block was found off a head's branch, `offBranch` naming the inclusion block and that head.
-- `OperationReorgError` is reported only if a search found no block with the operation on a head's branch and each later head directly extends the one before it. If a check on another head is still running, was cancelled or failed when the timeout fires, the result is `ConfirmationTimeoutError` with `offBranch`, even after a finished search: for example, a second fork head that does not extend the first.
+- `OperationReorgError` is reported only if a search found no block with the operation on a head's branch and each later head directly extends the one before it. If a check on another head has not started, is still running, was cancelled or failed when the timeout fires, the result is `ConfirmationTimeoutError` with `offBranch`, even after a finished search: for example, a second fork head that does not extend the first. The same applies to a later `confirmation()` call that receives no head before it times out.
 
 ### `@taquito/rpc` `RpcClientCache` entry limit
 
