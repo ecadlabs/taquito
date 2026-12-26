@@ -102,6 +102,11 @@ layout: ../layouts/MarkdownLayout.astro
 - When `WalletOperation.confirmation()` checks that the inclusion block is still on the head's branch and a block read fails, it does not reject; the next head is checked again. A timeout then rejects with `ConfirmationTimeoutError`, now exported from `@taquito/taquito`, with the last failed read as `cause` and, if the inclusion block was found off a head's branch, `offBranch` naming the inclusion block and that head.
 - `OperationReorgError` is reported only if a search found no block with the operation on a head's branch and each later head directly extends the one before it. If a check on another head has not started, is still running, was cancelled or failed when the timeout fires, the result is `ConfirmationTimeoutError` with `offBranch`, even after a finished search: for example, a second fork head that does not extend the first. The same applies to a later `confirmation()` call that receives no head before it times out.
 
+### `@taquito/taquito` storage limit too low
+
+- A Contract API operation sent with its own `fee`, `gasLimit` and `storageLimit` now rejects with `TezosOperationError` when the preapply answers `backtracked` with an error: the storage limit is too low (`storage_exhausted.operation`), or the sender cannot pay for the storage (`contract.cannot_pay_storage_fee` among the `errors`). Taquito used to inject it. The node then included it as `backtracked`: the fee was charged, the transfer or origination did not happen, and `confirmation()` still resolved. Operations that let Taquito estimate any of the limits already rejected.
+- This includes an operation whose storage limit is enough only once another sender's pending operation is in a block, for example a transfer with `storageLimit: 0` to an address that a pending transfer is about to create. It used to be injected, and the order in the block decided whether it was applied. Send it after the other operation is included.
+
 ### `@taquito/rpc` `RpcClientCache` entry limit
 
 - `RpcClientCache` holds at most 10,000 entries and drops the oldest one to make room. Pass a different limit as the third constructor argument.
