@@ -149,7 +149,7 @@ vi.mock('@ecadlabs/beacon-ui', () => {
     currentOS: vi.fn(),
   };
 });
-// thanks to IsaccoSordo's contribution of https://github.com/ecadlabs/taquito/pull/3015
+// thanks to IsaccoSordo's contribution of https://github.com/taquito-io/taquito/pull/3015
 vi.mock('@ecadlabs/beacon-transport-postmessage', async () => {
   const originalModule = await vi.importActual<
     typeof import('@ecadlabs/beacon-transport-postmessage')

@@ -86,7 +86,7 @@ Refer to the website documentation for further examples and information: https:/
 
 ## Additional info
 
-See the top-level project [https://github.com/ecadlabs/taquito](https://github.com/ecadlabs/taquito) for details on reporting issues, contributing and versioning.
+See the top-level project [https://github.com/taquito-io/taquito](https://github.com/taquito-io/taquito) for details on reporting issues, contributing and versioning.
 
 ## Disclaimer
 
