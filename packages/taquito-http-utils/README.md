@@ -47,7 +47,7 @@ For diagnostics, you can emit request timing logs with:
 
 Each `request-retry` record includes a `reason`: `rate-limit`, `gateway-error`, `transient-500` or `transport-error`.
 
-See the top-level https://github.com/ecadlabs/taquito file for details on reporting issues, contributing, and versioning.
+See the top-level https://github.com/taquito-io/taquito file for details on reporting issues, contributing, and versioning.
 
 ## Retry settings
 

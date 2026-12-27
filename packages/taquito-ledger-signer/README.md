@@ -66,7 +66,7 @@ const publicKeyHash = await Tezos.signer.publicKeyHash();
 ```
 
 ## Additional Info
-See the top-level [https://github.com/ecadlabs/taquito](https://github.com/ecadlabs/taquito) file for details on reporting issues, contributing and versioning.
+See the top-level [https://github.com/taquito-io/taquito](https://github.com/taquito-io/taquito) file for details on reporting issues, contributing and versioning.
 
 
 ## Disclaimer
