@@ -132,7 +132,7 @@ jobs:
 
       - name: Sync website lockfile metadata
         if: ${{ !inputs.prerelease }}
-        run: npm install --package-lock-only --ignore-scripts
+        run: bash ../scripts/sync-website-lockfile.sh
         working-directory: website
 
       - name: Snapshot website docs for stable release
