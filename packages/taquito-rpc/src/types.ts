@@ -2072,8 +2072,9 @@ export type ConstantsResponse = ConstantsResponseCommon &
   ConstantsResponseProto024 &
   ConstantsResponseProto023 &
   ConstantsResponseProto022 &
-  ConstantsResponseProto021 &
-  ConstantsResponseProto020 &
+  // `max_slashing_threshold` was a number up to protocol 021 and is a `Ratio` since 022.
+  Omit<ConstantsResponseProto021, 'max_slashing_threshold'> &
+  Omit<ConstantsResponseProto020, 'max_slashing_threshold'> &
   ConstantsResponseProto019 &
   ConstantsResponseProto017 &
   ConstantsResponseProto016 &
@@ -2118,6 +2119,9 @@ export interface ConstantsResponseCommon {
 
 export type Ratio = { numerator: number; denominator: number };
 
+/** A ratio of `dal_parametric`. Unlike `Ratio`, the node sends it as decimal strings. */
+export type DalRatio = { numerator: string; denominator: string };
+
 export interface ConstantsResponseProto025 extends Omit<
   ConstantsResponseProto024,
   'dal_parametric'
@@ -2135,14 +2139,14 @@ export interface ConstantsResponseProto025 extends Omit<
     dynamic_lag_enable: boolean;
     feature_enable: boolean;
     incentives_enable: boolean;
-    minimal_participation_ratio: Ratio;
+    minimal_participation_ratio: DalRatio;
     number_of_shards: number;
     number_of_slots: number;
     page_size: number;
     redundancy_factor: number;
-    rewards_ratio: Ratio;
+    rewards_ratio: DalRatio;
     slot_size: number;
-    traps_fraction: Ratio;
+    traps_fraction: DalRatio;
   };
 }
 
@@ -2179,14 +2183,14 @@ export interface ConstantsResponseProto022 extends Omit<
     attestation_threshold: number;
     feature_enable: boolean;
     incentives_enable: boolean;
-    minimal_participation_ratio: Ratio;
+    minimal_participation_ratio: DalRatio;
     number_of_shards: number;
     number_of_slots: number;
     page_size: number;
     redundancy_factor: number;
-    rewards_ratio: Ratio;
+    rewards_ratio: DalRatio;
     slot_size: number;
-    traps_fraction: Ratio;
+    traps_fraction: DalRatio;
   };
   denunciation_period: number;
   issuance_modification_delay: number;
@@ -2274,7 +2278,7 @@ export interface ConstantsResponseProto020 extends Omit<
     seed_nonce_revelation_tip_weight: number;
     vdf_revelation_tip_weight: number;
   };
-  liquidity_baking_subsidy: string;
+  liquidity_baking_subsidy: BigNumber;
   max_slashing_per_block: number;
   max_slashing_threshold: number;
   ns_enable: boolean;
