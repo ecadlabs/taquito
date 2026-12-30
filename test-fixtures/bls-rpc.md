@@ -28,7 +28,7 @@ These are RPC wire and result checks, not tests of operation forging or signing.
 
 Sources:
 
-- https://github.com/ecadlabs/taquito/issues/3166
+- https://github.com/taquito-io/taquito/issues/3166
 - https://octez.tezos.com/docs/_static/rpc-openapi.html
 - https://github.com/tezos/tezos-mirror/blob/master/src/lib_shell_services/bls_services.ml
 - https://github.com/tezos/tezos-mirror/blob/master/src/lib_shell/bls_directory.ml

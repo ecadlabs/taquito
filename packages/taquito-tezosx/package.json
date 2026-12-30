@@ -8,7 +8,7 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ecadlabs/taquito.git"
+    "url": "git+https://github.com/taquito-io/taquito.git"
   },
   "license": "Apache-2.0",
   "engines": {

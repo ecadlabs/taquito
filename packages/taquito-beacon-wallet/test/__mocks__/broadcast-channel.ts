@@ -1,4 +1,4 @@
-// thanks to IsaccoSordo's contribution of https://github.com/ecadlabs/taquito/pull/3015
+// thanks to IsaccoSordo's contribution of https://github.com/taquito-io/taquito/pull/3015
 import { vi } from 'vitest';
 
 interface MessageListener {
