@@ -1,3 +1,4 @@
+import BigNumber from 'bignumber.js';
 import { TezosToolkit } from '@taquito/taquito';
 import { InvalidScriptFormatError } from '../src/errors';
 import {
@@ -172,7 +173,7 @@ describe.each(['contract', 'wallet'] as const)('registered %s reads', (api) => {
     const library = new ContractsLibrary();
     library.addContract({ [address]: entry });
     toolkit.addExtension(library);
-    const getScript = vi.spyOn(toolkit.rpc, 'getScript');
+    const getContract = vi.spyOn(toolkit.rpc, 'getContract');
     const getStorage = vi.spyOn(toolkit.rpc, 'getStorage');
     const getEntrypoints = vi.spyOn(toolkit.rpc, 'getEntrypoints').mockResolvedValue(entrypoints2);
     const at = () =>
@@ -181,61 +182,64 @@ describe.each(['contract', 'wallet'] as const)('registered %s reads', (api) => {
       api === 'contract'
         ? toolkit.contract.atExactBlock(address, undefined, level)
         : toolkit.wallet.atExactBlock(address, undefined, level);
-    return { at, atExactBlock, getScript, getStorage, getEntrypoints };
+    return { at, atExactBlock, getContract, getStorage, getEntrypoints };
   }
 
   it('reads current storage without downloading the script again', async () => {
-    const { at, getScript, getStorage, getEntrypoints } = setup();
-    getScript.mockRejectedValue(new Error('unexpected script lookup'));
+    const { at, getContract, getStorage, getEntrypoints } = setup();
+    getContract.mockRejectedValue(new Error('unexpected script lookup'));
     getStorage.mockResolvedValueOnce({ int: '21' }).mockResolvedValueOnce({ int: '22' });
     const contract = await at();
     expect(String(await contract.storage())).toBe('21');
     expect(String(await contract.storage())).toBe('22');
-    expect(getScript).not.toHaveBeenCalled();
+    expect(getContract).not.toHaveBeenCalled();
     expect(getEntrypoints).not.toHaveBeenCalled();
     expect(getStorage).toHaveBeenCalledWith(address, { block: 'head' });
   });
 
   it('keeps the script and storage from each requested block together', async () => {
-    const { atExactBlock, getScript, getStorage, getEntrypoints } = setup();
+    const { atExactBlock, getContract, getStorage, getEntrypoints } = setup();
     for (const [level, int] of [
       [1234, '41'],
       [1235, '52'],
     ] as const) {
-      getScript.mockResolvedValueOnce({ ...script2, storage: { int } });
+      getContract.mockResolvedValueOnce({
+        balance: new BigNumber(0),
+        script: { ...script2, storage: { int } },
+      });
       const contract = await atExactBlock(level);
       expect(String(await contract.storage())).toBe(int);
       expect(String(await contract.storage())).toBe(int);
-      expect(getScript).toHaveBeenLastCalledWith(address, { block: String(level) });
+      expect(getContract).toHaveBeenLastCalledWith(address, { block: String(level) });
       expect(getEntrypoints).toHaveBeenLastCalledWith(address, { block: String(level) });
     }
-    expect(getScript).toHaveBeenCalledTimes(2);
+    expect(getContract).toHaveBeenCalledTimes(2);
     expect(getStorage).not.toHaveBeenCalled();
   });
 
   it('keeps the registered types of an ABI and reads its storage at the requested block', async () => {
-    const { atExactBlock, getScript, getStorage, getEntrypoints } = setup(
+    const { atExactBlock, getContract, getStorage, getEntrypoints } = setup(
       extractContractAbi(script2)
     );
-    getScript.mockRejectedValue(new Error('unexpected script lookup'));
+    getContract.mockRejectedValue(new Error('unexpected script lookup'));
     getStorage.mockResolvedValue({ int: '63' });
     const contract = await atExactBlock(1234);
     expect(String(await contract.storage())).toBe('63');
     expect(String(await contract.storage())).toBe('63');
     expect(getStorage).toHaveBeenCalledExactlyOnceWith(address, { block: '1234' });
     expect(getEntrypoints).toHaveBeenCalledExactlyOnceWith(address, { block: '1234' });
-    expect(getScript).not.toHaveBeenCalled();
+    expect(getContract).not.toHaveBeenCalled();
   });
 
   it('propagates a missing block without falling back to head', async () => {
-    const { atExactBlock, getScript } = setup();
+    const { atExactBlock, getContract } = setup();
     const fetch = vi
       .spyOn(globalThis, 'fetch')
       .mockImplementation(async () => new Response('before origination', { status: 404 }));
     try {
       await expect(atExactBlock(1200)).rejects.toMatchObject({ status: 404 });
-      expect(getScript).toHaveBeenCalledTimes(1);
-      expect(getScript).toHaveBeenCalledWith(address, { block: '1200' });
+      expect(getContract).toHaveBeenCalledTimes(1);
+      expect(getContract).toHaveBeenCalledWith(address, { block: '1200' });
       expect(fetch).toHaveBeenCalledTimes(1);
     } finally {
       fetch.mockRestore();
