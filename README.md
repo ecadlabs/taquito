@@ -1,8 +1,8 @@
 
 ![Taquito Logo](/img/Taquito.png)
 
-[![Node.js CI](https://github.com/ecadlabs/taquito/workflows/Node.js%20CI/badge.svg)](https://github.com/ecadlabs/taquito/actions/workflows/main.yml)
-[![codecov](https://codecov.io/gh/ecadlabs/taquito/branch/main/graph/badge.svg)](https://codecov.io/gh/ecadlabs/taquito)
+[![Node.js CI](https://github.com/taquito-io/taquito/actions/workflows/main.yml/badge.svg)](https://github.com/taquito-io/taquito/actions/workflows/main.yml)
+[![codecov](https://codecov.io/gh/taquito-io/taquito/branch/main/graph/badge.svg)](https://codecov.io/gh/taquito-io/taquito)
 [![CII Best Practices](https://bestpractices.coreinfrastructure.org/projects/3204/badge)](https://bestpractices.coreinfrastructure.org/projects/3204)
 [![npm version](https://badge.fury.io/js/%40taquito%2Ftaquito.svg)](https://badge.fury.io/js/%40taquito%2Ftaquito)
 
@@ -18,7 +18,7 @@ Taquito is primarily targeted at Front-End Web3 developers, so it comes with bat
 
 ## Who uses Taquito?
 
-Taquito is used by **over 80% of DApps** in the Tezos ecosystem. It is easy to use, [proven secure](https://bestpractices.coreinfrastructure.org/en/projects/3204#security), and [tested continuously](https://github.com/ecadlabs/taquito/actions/workflows/main.yml) against current versions of Tezos (both Mainnet *and* Testnets).
+Taquito is used by **over 80% of DApps** in the Tezos ecosystem. It is easy to use, [proven secure](https://bestpractices.coreinfrastructure.org/en/projects/3204#security), and [tested continuously](https://github.com/taquito-io/taquito/actions/workflows/main.yml) against current versions of Tezos (both Mainnet *and* Testnets).
 
 ## Why should I use Taquito?
 
@@ -94,7 +94,7 @@ Taquito is a [monorepo](https://en.wikipedia.org/wiki/Monorepo), composed of npm
 
 | Package | npm | Source | Description | Notes |
 | --- | --- | --- | --- | --- |
-| `@taquito/sapling-wasm` | [npm](https://www.npmjs.com/package/@taquito/sapling-wasm) | [source](https://github.com/ecadlabs/sapling-wasm/tree/main/packages/sapling-wasm) | Sapling Wasm bindings for Taquito and compatible consumers. | Official Taquito package, published from the separate `ecadlabs/sapling-wasm` repository. |
+| `@taquito/sapling-wasm` | [npm](https://www.npmjs.com/package/@taquito/sapling-wasm) | [source](https://github.com/taquito-io/sapling-wasm/tree/main/packages/sapling-wasm) | Sapling Wasm bindings for Taquito and compatible consumers. | Official Taquito package, published from the separate `taquito-io/sapling-wasm` repository. |
 <!-- package-catalog:end -->
 
 ## API Documentation
@@ -200,13 +200,13 @@ npm run dev
 
 Do not report security issues in public GitHub issues, discussions, or pull requests.
 
-Use GitHub private vulnerability reporting on the repository [Security page](https://github.com/ecadlabs/taquito/security), or email [security@ecadlabs.com](mailto:security@ecadlabs.com) if needed.
+Use GitHub private vulnerability reporting on the repository [Security page](https://github.com/taquito-io/taquito/security), or email [security@ecadlabs.com](mailto:security@ecadlabs.com) if needed.
 
 See [SECURITY.md](SECURITY.md) for the current policy.
 
 ### Bugs or Feature Requests
 
-Use our [GitHub Issue Tracker](https://github.com/ecadlabs/taquito/issues) to report bugs or request features.
+Use our [GitHub Issue Tracker](https://github.com/taquito-io/taquito/issues) to report bugs or request features.
 
 Before submitting a pull request, please ensure there’s an open issue describing your changes. Contributions require appropriate documentation and tests. Feel free to open a “work in progress” pull request for early feedback!
 

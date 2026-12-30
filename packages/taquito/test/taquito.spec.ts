@@ -188,3 +188,11 @@ describe('TezosToolkit test', () => {
     expect(toolkit['_context'].config.defaultConfirmationCount).toEqual(40);
   });
 });
+
+describe('@taquito/taquito error exports', () => {
+  it('exports the confirmation errors a caller can catch', async () => {
+    const taquito = await import('../src/taquito');
+    expect(new taquito.ConfirmationTimeoutError('timed out')).toBeInstanceOf(Error);
+    expect(taquito.OperationReorgError).toBeTypeOf('function');
+  });
+});

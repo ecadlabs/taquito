@@ -42,4 +42,4 @@ These are five examples across three strategy names, not a generated mapping spe
 
 Numeric annotation collisions need a separate specification decision. For `pair (string %1) string`, both fields map to key `1`, and the later decoded value replaces the earlier one. Re-encoding cannot recover the lost value. This lossy case is excluded from these lossless compatibility fixtures; changing or formally endorsing that behavior is outside this contribution.
 
-Related: https://github.com/ecadlabs/taquito/issues/2931 and https://github.com/ecadlabs/taquito/pull/2929.
+Related: https://github.com/taquito-io/taquito/issues/2931 and https://github.com/taquito-io/taquito/pull/2929.
