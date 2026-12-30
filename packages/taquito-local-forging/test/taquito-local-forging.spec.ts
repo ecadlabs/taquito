@@ -1,13 +1,19 @@
 import {
   CODEC,
   decoders,
+  ForgeParams,
   getCodec,
   LocalForger,
   ProtocolsHash,
   Uint8ArrayConsumer,
 } from '../src/taquito-local-forging';
 import { commonCases, tallinnCases } from '../../../integration-tests/data/allTestsCases';
-import { InvalidOperationSchemaError, UnsupportedOperationError } from '../src/errors';
+import {
+  InvalidOperationSchemaError,
+  OperationDecodingError,
+  UnsupportedOperationError,
+} from '../src/errors';
+import { MichelsonV1Expression, OpKind } from '@taquito/rpc';
 import {
   InvalidBlockHashError,
   InvalidHexStringError,
@@ -391,6 +397,47 @@ describe('Forge and parse operations default protocol', () => {
         );
       });
     });
+  });
+});
+
+describe('LocalForger.parse nesting limit', () => {
+  const localForger = new LocalForger();
+  const transaction = (value: MichelsonV1Expression): ForgeParams => ({
+    branch: 'BLockGenesisGenesisGenesisGenesisGenesisf79b5d1CoW2',
+    contents: [
+      {
+        kind: OpKind.TRANSACTION,
+        source: 'tz1KqTpEZ7Yob7QbPE4Hy4Wo8fHG8LhKxZSx',
+        fee: '1000',
+        counter: '1',
+        gas_limit: '10000',
+        storage_limit: '0',
+        amount: '0',
+        destination: 'KT1PWx2mnDueood7fEmfbBDKx1D9BAnnXitn',
+        parameters: { entrypoint: 'default', value },
+      },
+    ],
+  });
+
+  // A pair comb of 1001 fields is the largest that fits the Octez type size limit of 2001.
+  it('parses a parameter that nests 1000 binary Pairs', async () => {
+    let value: MichelsonV1Expression = { int: '1000' };
+    for (let i = 999; i >= 0; i--) {
+      value = { prim: 'Pair', args: [{ int: String(i) }, value] };
+    }
+    const operation = transaction(value);
+    expect(await localForger.parse(await localForger.forge(operation))).toEqual(operation);
+  });
+
+  it.each([1001, 100_000])('rejects a parameter nested %i levels deep', async (depth) => {
+    // The parameters field ends the operation: ff, 00 (default entrypoint), length, value.
+    const tail = 'ff00' + '00000002' + '0001';
+    const forged = await localForger.forge(transaction({ int: '1' }));
+    expect(forged.endsWith(tail)).toBe(true);
+    const value = '0509'.repeat(depth) + '0001';
+    const length = (value.length / 2).toString(16).padStart(8, '0');
+    const hex = forged.slice(0, -tail.length) + 'ff00' + length + value;
+    expect(() => localForger.parse(hex)).toThrow(OperationDecodingError);
   });
 });
 

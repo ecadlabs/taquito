@@ -5,6 +5,7 @@ import { MichelsonData, MichelsonType, ProtocolID } from '../src/michelson-types
 import { packData, unpackData } from '../src/binary';
 import { MichelsonTypeError, parseHex } from '../src/utils';
 import { Expr } from '../src/micheline';
+import { MichelineParseError } from '../src/micheline-parser';
 
 interface TypedTestData {
   type?: MichelsonType;
@@ -192,6 +193,34 @@ describe('Binary', () => {
         data = [{ prim: 'LAMBDA', args: [{ prim: 'unit' }, { prim: 'unit' }, data] }];
       }
       expect(unpackData(packData(data))).toEqual(data);
+    });
+  });
+
+  describe('unpack nesting limit', () => {
+    // A pair comb of 1001 fields is the largest that fits the Octez type size limit of 2001.
+    // Packed data writes it as 1000 nested binary Pairs.
+    it('unpacks a pair comb of 1001 fields', () => {
+      let type: MichelsonType = { prim: 'nat' };
+      let data: MichelsonData = { int: '1000' };
+      for (let i = 999; i >= 0; i--) {
+        type = { prim: 'pair', args: [{ prim: 'nat' }, type] };
+        data = { prim: 'Pair', args: [{ int: String(i) }, data] };
+      }
+      const packed = packData(data, type);
+      expect(unpackData(packed, type)).toEqual(data);
+      expect(unpackData(packed)).toEqual(data);
+    });
+
+    // `depth` times Some (05 09) around int 1 (00 01), after the 05 prefix
+    const nestedSome = (depth: number) => [
+      0x05,
+      ...new Array(depth).fill([0x05, 0x09]).flat(),
+      0x00,
+      0x01,
+    ];
+
+    it.each([1001, 100_000])('rejects a value nested %i levels deep', (depth) => {
+      expect(() => unpackData(nestedSome(depth))).toThrow(MichelineParseError);
     });
   });
 

@@ -86,7 +86,7 @@ Refer to the website documentation for further examples and information: https:/
 
 ## Additional info
 
-See the top-level project [https://github.com/ecadlabs/taquito](https://github.com/ecadlabs/taquito) for details on reporting issues, contributing and versioning.
+See the top-level project [https://github.com/taquito-io/taquito](https://github.com/taquito-io/taquito) for details on reporting issues, contributing and versioning.
 
 ## Disclaimer
 
@@ -194,3 +194,8 @@ and forger. `createShieldedTx` also accepts bound data as its third argument.
 `SaplingToolkit.prepareUnshieldedTransaction` retains its existing recipient-key-hash
 encoding. The low-level builder leaves recipient validation and input selection to
 the application.
+
+`keys.saplingSigner` is needed only to spend notes. A builder created with `{}` as
+`keys` can still call `createShieldedTx`, so an application can deposit to any
+payment address without holding a Sapling key. `createSaplingTx` on such a builder
+throws `SpendingKeyRequiredError`.

@@ -65,7 +65,26 @@ export const valueEncoder: Encoder<MichelsonValue> = (value: MichelsonValue) => 
   throw new UnexpectedMichelsonValueError(JSON.stringify(value));
 };
 
-export const valueDecoder = (value: Uint8ArrayConsumer): MichelsonValue => {
+/**
+ * Deepest level below the root at which {@link valueDecoder} reads a node. Each level is one
+ * recursive call, and Node.js 24 runs out of stack at about 1,500 levels. A pair comb of 1001
+ * fields, the largest that fits the Octez type size limit of 2001, nests 1000 binary Pairs and
+ * stays within this limit.
+ */
+const MAX_NESTING_DEPTH = 1000;
+
+/**
+ * Decodes one Micheline expression.
+ *
+ * @param depth Level of this node below the root
+ * @throws {@link OperationDecodingError} if a node is nested deeper than 1000 levels
+ */
+export const valueDecoder = (value: Uint8ArrayConsumer, depth = 0): MichelsonValue => {
+  if (depth > MAX_NESTING_DEPTH) {
+    throw new OperationDecodingError(
+      `Micheline value is nested deeper than ${MAX_NESTING_DEPTH} levels`
+    );
+  }
   const preamble = value.consume(1);
   switch (preamble[0]) {
     case 0x0a:
@@ -78,12 +97,12 @@ export const valueDecoder = (value: Uint8ArrayConsumer): MichelsonValue => {
       const val = new Uint8ArrayConsumer(extractRequiredLen(value));
       const results: MichelsonValue[] = [];
       while (val.length() > 0) {
-        results.push(valueDecoder(val));
+        results.push(valueDecoder(val, depth + 1));
       }
       return results;
     }
     default:
-      return primDecoder(value, preamble);
+      return primDecoder(value, preamble, depth);
   }
 };
 
@@ -219,7 +238,11 @@ export const primEncoder: Encoder<PrimValue> = (value) => {
   return `${preamble}${op}${encodedArgs}${encodedAnnots}`;
 };
 
-export const primDecoder = (value: Uint8ArrayConsumer, preamble: Uint8Array): PrimValue => {
+export const primDecoder = (
+  value: Uint8ArrayConsumer,
+  preamble: Uint8Array,
+  depth = 0
+): PrimValue => {
   const hasAnnot = (preamble[0] - 0x03) % 2 === 1;
   let argsCount = Math.floor((preamble[0] - 0x03) / 2);
   const op = value.consume(1)[0].toString(16).padStart(2, '0');
@@ -238,7 +261,7 @@ export const primDecoder = (value: Uint8ArrayConsumer, preamble: Uint8Array): Pr
 
   if (prim === 'view') {
     if (argsCount != 0) {
-      return primViewDecoder(value, result);
+      return primViewDecoder(value, result, depth);
     } else {
       return result;
     }
@@ -247,12 +270,12 @@ export const primDecoder = (value: Uint8ArrayConsumer, preamble: Uint8Array): Pr
   let combPairArgs: MichelsonValue[] | undefined;
   let combPairAnnots: string[] | undefined;
   if ((prim === 'pair' || prim === 'Pair') && argsCount > 2) {
-    combPairArgs = decodeCombPair(value);
+    combPairArgs = decodeCombPair(value, depth);
     argsCount = 0;
     combPairAnnots = decodeAnnots(value);
   }
 
-  const args = new Array(argsCount).fill(0).map(() => valueDecoder(value));
+  const args = new Array(argsCount).fill(0).map(() => valueDecoder(value, depth + 1));
 
   if ((prim === 'LAMBDA' || prim === 'LAMBDA_REC') && argsCount) {
     value.consume(4);
@@ -275,19 +298,20 @@ export const primDecoder = (value: Uint8ArrayConsumer, preamble: Uint8Array): Pr
 
 export const primViewDecoder = (
   value: Uint8ArrayConsumer,
-  result: Partial<PrimValue> & Pick<PrimValue, 'prim'>
+  result: Partial<PrimValue> & Pick<PrimValue, 'prim'>,
+  depth = 0
 ): PrimValue => {
   value.consume(4);
-  result['args'] = new Array(4).fill(0).map(() => valueDecoder(value));
+  result['args'] = new Array(4).fill(0).map(() => valueDecoder(value, depth + 1));
   value.consume(4);
   return result;
 };
 
-export const decodeCombPair = (val: Uint8ArrayConsumer): MichelsonValue[] => {
+export const decodeCombPair = (val: Uint8ArrayConsumer, depth = 0): MichelsonValue[] => {
   const array = new Uint8ArrayConsumer(extractRequiredLen(val));
   const args: MichelsonValue[] = [];
   while (array.length() > 0) {
-    args.push(valueDecoder(array));
+    args.push(valueDecoder(array, depth + 1));
   }
   return args;
 };

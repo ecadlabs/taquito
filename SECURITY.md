@@ -24,7 +24,7 @@ Please do not report security vulnerabilities in public GitHub issues, discussio
 
 Private vulnerability reporting is enabled on GitHub for this repository and is the preferred reporting channel:
 
-1. Go to the repository [Security](https://github.com/ecadlabs/taquito/security) page.
+1. Go to the repository [Security](https://github.com/taquito-io/taquito/security) page.
 2. Open the advisories section.
 3. Use **Report a vulnerability** to send the report privately.
 

@@ -6,6 +6,18 @@ layout: ../layouts/MarkdownLayout.astro
 ---
 # Unreleased
 
+### `@taquito/sapling` note positions in transaction history
+
+- Incoming and outgoing entries from `SaplingTransactionViewer.getIncomingAndOutgoingTransactions` and `getIncomingAndOutgoingTransactionsRaw` include `position`, the index of the note in the pool's commitment list. A note the viewing key both sent and received, such as change, appears in both lists with the same position. A payment to one of your own addresses also appears in both lists, so a matching position does not tell you whether a note is change.
+- `position` is a required field on `SaplingIncomingTransaction` and `SaplingOutgoingTransaction`. Code that builds these objects, such as test fixtures, or compares results with `toEqual`, must include it.
+
+### Nesting limit for Micheline decoding
+
+- `unpackData` and `unpackDataBytes` in `@taquito/michel-codec` throw `MichelineParseError` when a value is nested more than 1000 levels deep. `LocalForger.parse` in `@taquito/local-forging` throws `OperationDecodingError` for a Micheline value nested that deep. On Node.js 24, deeper input used to throw `RangeError: Maximum call stack size exceeded` somewhere between 1,539 and 7,505 levels, depending on the value's shape.
+- Values nested between 1,001 levels and that point used to decode and are now rejected. A pair comb of 1001 fields, the largest that fits the Octez type size limit of 2001, nests 1000 levels and still decodes. Option and list chains can nest up to 2000 levels within that type size, and contract code has no type size bound, so some values that Octez accepts are now rejected.
+- With `config.maxFeeMutez` set, Taquito decodes an operation before it signs it. It no longer signs one with a value nested more than 1000 levels deep.
+- Browser workers have a smaller stack, and the limit does not protect them. In a Chromium 160 dedicated worker, values nested 1000 levels or less can still throw `RangeError`, and `LocalForger.parse` can throw `RangeError` instead of `OperationDecodingError`.
+
 ### `@taquito/rpc` Sapling diff offsets
 
 - `getSaplingDiffById` and `getSaplingDiffByContract` take an optional third argument, `{ offsetCommitment, offsetNullifier }`. A client that already holds N commitments and M nullifiers passes them to fetch only the newer entries. The response `root` is still the root of the whole state.
@@ -16,9 +28,18 @@ layout: ../layouts/MarkdownLayout.astro
 
 - `buildTezosAliasMaterialization` now sends an EVM public key as lowercase hex with a `0x04` prefix, whichever accepted form the caller passes. It previously sent the caller's string unchanged, so the same key gave different transfer parameters depending on its prefixes and letter case. The Horus kernel accepts all of these forms, so requests built with earlier versions still work.
 
+### `@taquito/sapling` shielding without a spending key
+
+- `saplingSigner` is optional in the `SaplingTransactionBuilder` constructor. `createShieldedTx` never reads a spending key, so an application can deposit to any payment address without holding a Sapling key. `SaplingToolkit` still requires a signer.
+- Spending with `createSaplingTx` or `prepareSaplingSpendDescription` on a builder without a spending key throws the new `SpendingKeyRequiredError` before any proof is generated or the pool is read. Before, it failed with a `TypeError`.
+
 ### Faster hex conversion
 
 - `hex2buf`, `buf2hex`, `Uint8ArrayConsumer.fromHexString`, and the michel-codec pack and unpack paths now convert hex with lookup tables instead of per-byte `parseInt` and `toString(16)`. Accepted inputs, outputs, and error messages are unchanged.
+
+### `@taquito/beacon-wallet` Micheline signing
+
+- `BeaconWallet.sign` now signs Micheline data (watermark `05`) through Beacon's Micheline sign request instead of throwing `UnsupportedActionError`. Raw payloads are still rejected.
 
 ### `@taquito/michel-codec` packing of large values
 
@@ -64,6 +85,42 @@ layout: ../layouts/MarkdownLayout.astro
 ### `@taquito/wallet-connect` removed
 
 - `@taquito/wallet-connect` is no longer part of Taquito and will not receive new releases. It remained in beta since its first release. Already published versions remain installable but are unmaintained. Use `@taquito/beacon-wallet` to connect to wallets, including over WalletConnect through Beacon's WalletConnect transport.
+
+### `@taquito/taquito` smaller RPC reads
+
+- `RpcReadAdapter` now calls `getCounter`, `getBlockHeaderShell` and `getOperationHashes` when the RPC client has them, instead of `getContract`, `getBlockHeader` and `getBlock`. A class that extends `RpcClient` and overrides only one of the older methods must override the narrower one too, or these reads skip the override.
+- `RpcReadAdapter.getCounter` now rejects with HTTP 404 for a `KT1` address. It used to return `"0"`.
+- Contract API operations (not wallet ones) watch new heads for confirmations through the stream's `subscribe('head')`, which delivers block hashes, instead of `subscribeBlock('head')`. The protected `Operation.getInclusionBlock()` returns a block summary (`hash`, `header.level`, `header.predecessor`, `operationHashes`) instead of a full block. Custom read providers without `getBlockConfirmationSummary` keep `subscribeBlock` and the full block.
+
+### `@taquito/taquito` contract code cache
+
+- `contract.at()` and `wallet.at()` keep a contract's code and entrypoints after the first read at `head`, and read only its storage on later calls. Set `config.cacheContractDefinitions` to `false` to turn this off, or call `Tezos.clearContractCache()` to empty the cache.
+
+### `@taquito/taquito` big-map keys packed locally
+
+- `MichelCodecPacker` is now the default packer, so big-map keys are packed without asking the node, and the node no longer type-checks them. A key the node rejects, such as `-1` for a `nat` key or a `string` key with non-ASCII characters, now leads to a lookup that returns 404, so `BigMapAbstraction.get` resolves to `undefined`. The node's `pack_data` used to reject such a key with HTTP 500. To keep the node's check, call `Tezos.setPackerProvider(Tezos.getFactory(RpcPacker)())`.
+
+### `@taquito/taquito` wallet confirmation timeouts
+
+- `WalletOperation.confirmation()` can now reject with `OperationReorgError` when a reorg drops the operation and no block includes it again before the timeout. The conditions are below.
+- When `WalletOperation.confirmation()` checks that the inclusion block is still on the head's branch and a block read fails, it does not reject; the next head is checked again. A timeout then rejects with `ConfirmationTimeoutError`, now exported from `@taquito/taquito`, with the last failed read as `cause` and, if the inclusion block was found off a head's branch, `offBranch` naming the inclusion block and that head.
+- `OperationReorgError` is reported only if a search found no block with the operation on a head's branch and each later head directly extends the one before it. If a check on another head has not started, is still running, was cancelled or failed when the timeout fires, the result is `ConfirmationTimeoutError` with `offBranch`, even after a finished search: for example, a second fork head that does not extend the first. The same applies to a later `confirmation()` call that receives no head before it times out.
+
+### `@taquito/rpc` `RpcClientCache` entry limit
+
+- `RpcClientCache` holds at most 10,000 entries and drops the oldest one to make room. Pass a different limit as the third constructor argument.
+
+### `@taquito/rpc` `RpcClientCache.getAllCachedData` returns a copy
+
+- `getAllCachedData()` now returns a copy of the cached entries instead of the cache's own object. Entries added later do not appear in an object obtained earlier, and deleting a key from it no longer removes the entry from the cache. Use `deleteAllCachedData()` to clear the cache.
+
+### `@taquito/signer` BLS signatures
+
+- For `tz4` keys, `sign().sig` and `provePossession().sig` now start with `BLsig`, like `prefixSig`. They were encoded with the prefix bytes of the generic 64-byte signature, which gave strings starting with `G4s`.
+
+### `@taquito/local-forging` number spellings
+
+- Number spellings that used to be accepted now throw. Zarith fields reject `"1.0"`, `"1."`, `" 1"`, `"+1"` and `"-0"` with `TypeError`. Michelson `int` values reject `"+5"`, `" 5"`, `"1.0"` and `""` with `UnexpectedMichelsonValueError`. The 16-bit `slot` field rejects `-1` with `TypeError`; it used to encode it as `ffff`, the same bytes as `65535`.
 
 ### Node.js 26 LTS support
 
@@ -116,7 +173,7 @@ Most of these are dependency bumps that require little or no code changes:
 
 - **Node.js >=22 is now required for development and server-side use.** Node 20 reaches EOL April 2026; Node 22 ships with native `globalThis.fetch`, which let us drop `node-fetch`. This affects build toolchains, CI pipelines, and applications that import Taquito server-side. Bundled browser applications are unaffected.
 - **TypeScript upgraded from 5.5.4 to 5.9.3.** Compilation target moved from `es6` to `es2020`, and `useUnknownInCatchVariables` is now enabled. If you import Taquito's types, check that your TS version is compatible.
-- **`bignumber.js` upgraded to v10.** Taquito normalizes at its own API boundary, so this is transparent for most consumers. If your code names `BigNumber` in its own type signatures, add a direct `bignumber.js@^10` dependency to avoid TypeScript treating the transitive copy as a different type. ([#3383](https://github.com/ecadlabs/taquito/pull/3383))
+- **`bignumber.js` upgraded to v10.** Taquito normalizes at its own API boundary, so this is transparent for most consumers. If your code names `BigNumber` in its own type signatures, add a direct `bignumber.js@^10` dependency to avoid TypeScript treating the transitive copy as a different type. ([#3383](https://github.com/taquito-io/taquito/pull/3383))
 - **Beacon `NetworkType` enum trimmed (breaking for some).** Fifteen long-retired Tezos protocol testnets (`DELPHINET`, `EDONET`, `FLORENCENET`, `GRANADANET`, `HANGZHOUNET`, `ITHACANET`, `JAKARTANET`, `KATHMANDUNET`, `LIMANET`, `MUMBAINET`, `NAIROBINET`, `OXFORDNET`, `PARISNET`, `QUEBECNET`, `RIONET`) have been removed from `NetworkType`. If your code imports any of these via `@taquito/beacon-wallet/types`, TypeScript will fail until you delete the references. `GHOSTNET` and `SEOULNET` are now `@deprecated` aliases, migrate to `SHADOWNET` and `TALLINNNET` respectively; both will be removed in a future release. New: `TEZOSX_PREVIEWNET` and `USHUAIANET`. See the Beacon SDK fork section below.
 - **`@taquito/sapling` no longer uses `postinstall`.** The install-time network fetch was a supply-chain risk: installs depended on external availability, and the fetched parameters were not integrity-checked. Proving parameters are now lazy-loaded at runtime via `initSapling()`, SHA-256 verified before use regardless of source, and served from a first-party mirror at `sapling.taquito.io` by default. Viewing-only flows (key derivation, balances, history) need no initialization. If you want to hide first-use latency, call `preloadSaplingParams()` after init. The wasm dependency moved from `@airgap/sapling-wasm` to `@taquito/sapling-wasm@0.2.0`. Four source modes are supported: `'taquito'` (default), `'zcash'`, custom remote URLs with SHA-256 digests, and local filesystem paths for Node.js/CI. If you don't use sapling, none of this affects you. Thanks to the [ShieldBridge](https://shieldbridge.xyz/) team for feedback on the sapling runtime changes.
 - **`@taquito/wallet-connect` and `WalletProvider` type surface tweaks.** `getAllExistingSessionKeys()` and `configureWithExistingSessionKey()` are now synchronous in the type surface, and `WalletProvider` requires the mapper methods used by Taquito's wallet pipeline. Runtime `await` still works; only typed consumers with custom wallet providers or local declaration shims need to update.
@@ -163,7 +220,7 @@ This bug was historically masked because our long-running integration coverage r
 
 User impact: exact estimated gas and fee values may change, especially for mixed batches and unrevealed accounts. Applications that added custom workarounds or brittle assertions around previous estimate values should revalidate those flows after upgrading. Most users should see more reliable estimation on mainnet-like networks.
 
-Public references: [#3352](https://github.com/ecadlabs/taquito/issues/3352), [#3353](https://github.com/ecadlabs/taquito/pull/3353)
+Public references: [#3352](https://github.com/taquito-io/taquito/issues/3352), [#3353](https://github.com/taquito-io/taquito/pull/3353)
 
 ### RPC read consistency semantics finalized
 
@@ -172,7 +229,7 @@ The broader consistency hardening earlier in this series over-pinned ordinary co
 - **`atExactBlock(...)`** keeps persistent pinning and exact historical reads.
 - **`at(..., block)` and `op.contract()`** use the block only to bootstrap reliably, then return live head-tracking abstractions, preserving existing Taquito contract semantics.
 
-Exact read context is propagated through contract, big map, sapling, and TZIP-16 read paths. Shadownet secret-key integration runs have also been normalized to the same rolling RPC as the ephemeral shadownet config. ([#3381](https://github.com/ecadlabs/taquito/pull/3381))
+Exact read context is propagated through contract, big map, sapling, and TZIP-16 read paths. Shadownet secret-key integration runs have also been normalized to the same rolling RPC as the ephemeral shadownet config. ([#3381](https://github.com/taquito-io/taquito/pull/3381))
 
 ### Testnet updates
 
@@ -180,7 +237,7 @@ Ghostnet has been retired. Shadownet succeeds it. Integration and CI coverage ha
 
 ### Beacon SDK fork (4.8.1-ecad.7)
 
-Taquito now depends on `@ecadlabs/beacon-*` `4.8.1-ecad.7`, published from our `taquito-patches` maintenance line. This package is effectively a fork of both the upstream Papers-maintained Beacon SDK and Trilitech's `octez.connect`, combining selected backports from `octez.connect` with ECAD-maintained fixes on top of the `4.8.1` base. For background on the ECAD-maintained Beacon package line, see the [`beacon-sdk-taquito-patches` README](https://github.com/ecadlabs/beacon-sdk-taquito-patches/blob/taquito-patches/README.md).
+Taquito now depends on `@ecadlabs/beacon-*` `4.8.1-ecad.7`, published from our `taquito-patches` maintenance line. This package is effectively a fork of both the upstream Papers-maintained Beacon SDK and Trilitech's `octez.connect`, combining selected backports from `octez.connect` with ECAD-maintained fixes on top of the `4.8.1` base. For background on the ECAD-maintained Beacon package line, see the [`beacon-sdk-taquito-patches` README](https://github.com/taquito-io/beacon-sdk-taquito-patches/blob/taquito-patches/README.md).
 
 **Tezos network surface cleanup (breaking).** `NetworkType` has been trimmed of 15 long-deactivated protocol testnets. If your dApp or wallet imports any of `DELPHINET`, `EDONET`, `FLORENCENET`, `GRANADANET`, `HANGZHOUNET`, `ITHACANET`, `JAKARTANET`, `KATHMANDUNET`, `LIMANET`, `MUMBAINET`, `NAIROBINET`, `OXFORDNET`, `PARISNET`, `QUEBECNET`, or `RIONET` from `@taquito/beacon-wallet/types`, the TypeScript compile will fail. Delete the references. `GHOSTNET` and `SEOULNET` are now `@deprecated`, migrate to `SHADOWNET` and `TALLINNNET` respectively. New: `TEZOSX_PREVIEWNET` (TzKT: `tzkt.previewnet.tezosx.nomadic-labs.com`) and `USHUAIANET` (TzKT: `ushuaianet.tzkt.io`). `BlockExplorer.rpcUrls` type changed from `{ [key in NetworkType]: string }` to `{ [key in NetworkType]?: string }` so custom subclasses no longer have to enumerate every network; `getLinkForNetwork` now throws a clear error when a network has no configured URL instead of returning `undefined`.
 
@@ -201,25 +258,25 @@ Tezos X/Tezlink fee estimation was updated to use the live fee parameters expose
 - Simulation retries and origination reads were hardened around RPC edge cases.
 - Wallet confirmation handling was fixed to avoid hanging indefinitely after a timeout.
 - Subscription polling was fixed to avoid canceling in-flight RPC requests.
-- The TZIP-16 metadata URI parser was rewritten to eliminate a CodeQL-flagged ReDoS pattern. ([#3385](https://github.com/ecadlabs/taquito/pull/3385))
-- `@taquito/beacon-wallet` package `exports` conditions were reordered to fix bundler resolution. ([#3390](https://github.com/ecadlabs/taquito/pull/3390))
+- The TZIP-16 metadata URI parser was rewritten to eliminate a CodeQL-flagged ReDoS pattern. ([#3385](https://github.com/taquito-io/taquito/pull/3385))
+- `@taquito/beacon-wallet` package `exports` conditions were reordered to fix bundler resolution. ([#3390](https://github.com/taquito-io/taquito/pull/3390))
 
 ### Browser compatibility
 
-- `@taquito/michelson-encoder` no longer relies on Node.js `Buffer` for hex conversion. BLS12-381, chest, chest-key, bytes, and sapling-transaction token types now use `buf2hex` from `@taquito/utils`. ([#3400](https://github.com/ecadlabs/taquito/pull/3400))
-- `@taquito/utils` dropped `typedarray-to-buffer` in favor of `Buffer.from()` in `b58Encode`. ([#3400](https://github.com/ecadlabs/taquito/pull/3400))
-- `@taquito/sapling` now explicitly imports the `buffer` polyfill and re-exports `@taquito/sapling-wasm` through a shim that ensures `globalThis.Buffer` is available. ([#3400](https://github.com/ecadlabs/taquito/pull/3400))
-- `process.env` access in `@taquito/http-utils` and `@taquito/taquito` is now guarded behind `typeof process !== 'undefined'`, preventing crashes in browser environments that don't shim `process`. ([#3400](https://github.com/ecadlabs/taquito/pull/3400))
-- `crypto-browserify` was dropped from `@taquito/beacon-wallet` dependencies. ([#3394](https://github.com/ecadlabs/taquito/pull/3394))
+- `@taquito/michelson-encoder` no longer relies on Node.js `Buffer` for hex conversion. BLS12-381, chest, chest-key, bytes, and sapling-transaction token types now use `buf2hex` from `@taquito/utils`. ([#3400](https://github.com/taquito-io/taquito/pull/3400))
+- `@taquito/utils` dropped `typedarray-to-buffer` in favor of `Buffer.from()` in `b58Encode`. ([#3400](https://github.com/taquito-io/taquito/pull/3400))
+- `@taquito/sapling` now explicitly imports the `buffer` polyfill and re-exports `@taquito/sapling-wasm` through a shim that ensures `globalThis.Buffer` is available. ([#3400](https://github.com/taquito-io/taquito/pull/3400))
+- `process.env` access in `@taquito/http-utils` and `@taquito/taquito` is now guarded behind `typeof process !== 'undefined'`, preventing crashes in browser environments that don't shim `process`. ([#3400](https://github.com/taquito-io/taquito/pull/3400))
+- `crypto-browserify` was dropped from `@taquito/beacon-wallet` dependencies. ([#3394](https://github.com/taquito-io/taquito/pull/3394))
 - Browser smoke coverage now includes a hosted Sapling parameter preload flow against `sapling.taquito.io`, and obsolete browser shim paths were removed.
-- A browser package smoke test suite now covers import and basic instantiation for all published packages under Vite/esbuild. ([#3400](https://github.com/ecadlabs/taquito/pull/3400))
+- A browser package smoke test suite now covers import and basic instantiation for all published packages under Vite/esbuild. ([#3400](https://github.com/taquito-io/taquito/pull/3400))
 
 ### Transport and dependency modernization
 
 - HTTP transport was migrated to native `fetch`, with exponential backoff, injection retries, and structured transport error classification.
 - Parts of the crypto stack were modernized toward `@noble/*` (`blake2b`, `ed25519`, `hmac`, `sha512`), and mnemonic handling moved from `bip39` to `@scure/bip39`.
 - Bundler and package compatibility improved, especially around Vite, esbuild, ESM resolution, and dependency declarations. The install-time Angular patch (a workaround for a legacy peer-dependency conflict) was removed, simplifying package installation.
-- The shipped-package toolchain was refreshed across Rollup, Vitest, Ledger transport, and related build helpers. Several unused transitive dependencies (`whatwg-url`, `request`, `tmp`, `lodash` paths) were dropped from the root lockfile, and legacy `signature.json` files were removed from published package manifests. ([#3379](https://github.com/ecadlabs/taquito/pull/3379), [#3386](https://github.com/ecadlabs/taquito/pull/3386), [#3387](https://github.com/ecadlabs/taquito/pull/3387))
+- The shipped-package toolchain was refreshed across Rollup, Vitest, Ledger transport, and related build helpers. Several unused transitive dependencies (`whatwg-url`, `request`, `tmp`, `lodash` paths) were dropped from the root lockfile, and legacy `signature.json` files were removed from published package manifests. ([#3379](https://github.com/taquito-io/taquito/pull/3379), [#3386](https://github.com/taquito-io/taquito/pull/3386), [#3387](https://github.com/taquito-io/taquito/pull/3387))
 
 ### Wallet integration improvements
 
@@ -231,9 +288,9 @@ Tezos X/Tezlink fee estimation was updated to use the live fee parameters expose
 
 - The repo is moving from Jest to Vitest.
 - TypeDoc upgraded from 0.26 to 0.28.
-- Release version-sync now only rewrites dependency ranges for actual workspace packages, preserving external scoped packages like `@taquito/sapling-wasm`. Release and rehearsal workflows install the stamped graph before version-stamp, build, test, and publish. ([#3391](https://github.com/ecadlabs/taquito/pull/3391))
-- Documentation and website content received a broad cleanup pass, including `SECURITY.md`, root `README.md`, and website doc drift. Security reporting now routes through GitHub private vulnerability reporting with email fallback. A repository CODEOWNERS file was added for `@ecadlabs/taquito-team`. ([#3386](https://github.com/ecadlabs/taquito/pull/3386), [#3388](https://github.com/ecadlabs/taquito/pull/3388))
-- Website live code examples and Ledger documentation were fixed for browser compatibility. ([#3404](https://github.com/ecadlabs/taquito/pull/3404), [#3405](https://github.com/ecadlabs/taquito/pull/3405))
+- Release version-sync now only rewrites dependency ranges for actual workspace packages, preserving external scoped packages like `@taquito/sapling-wasm`. Release and rehearsal workflows install the stamped graph before version-stamp, build, test, and publish. ([#3391](https://github.com/taquito-io/taquito/pull/3391))
+- Documentation and website content received a broad cleanup pass, including `SECURITY.md`, root `README.md`, and website doc drift. Security reporting now routes through GitHub private vulnerability reporting with email fallback. A repository CODEOWNERS file was added for `@ecadlabs/taquito-team`. ([#3386](https://github.com/taquito-io/taquito/pull/3386), [#3388](https://github.com/taquito-io/taquito/pull/3388))
+- Website live code examples and Ledger documentation were fixed for browser compatibility. ([#3404](https://github.com/taquito-io/taquito/pull/3404), [#3405](https://github.com/taquito-io/taquito/pull/3405))
 
 ---
 
@@ -245,7 +302,7 @@ If your project, product, or employer depends on Taquito and you'd like to help 
 
 ---
 
-Report bugs on [GitHub](https://github.com/ecadlabs/taquito/issues). Questions? Join [@tezostaquito](https://t.me/tezostaquito) on Telegram.
+Report bugs on [GitHub](https://github.com/taquito-io/taquito/issues). Questions? Join [@tezostaquito](https://t.me/tezostaquito) on Telegram.
 
 ---
 
@@ -261,7 +318,7 @@ Report bugs on [GitHub](https://github.com/ecadlabs/taquito/issues). Questions? 
 
 If your dApp's wallet connection has been hanging indefinitely on page load, with no way to recover except manually clearing site data, this release fixes it. We estimate roughly 33% of users have been affected, corresponding to those with established sessions on relay servers that were decommissioned during the Octez.connect & Papers node transition/reorganization.
 
-This beta ships with a patched Beacon SDK fork maintained by ECAD Labs ([ecadlabs/beacon-sdk-taquito-patches](https://github.com/ecadlabs/beacon-sdk-taquito-patches)), published as `@ecadlabs/beacon-*` on npm. The Beacon SDK is outside the scope of Taquito and not maintained by the Taquito team, but these bugs are urgent enough that we've taken matters into our own hands.
+This beta ships with a patched Beacon SDK fork maintained by ECAD Labs ([taquito-io/beacon-sdk-taquito-patches](https://github.com/taquito-io/beacon-sdk-taquito-patches)), published as `@ecadlabs/beacon-*` on npm. The Beacon SDK is outside the scope of Taquito and not maintained by the Taquito team, but these bugs are urgent enough that we've taken matters into our own hands.
 
 Fixes are available to the AirGap, Beacon SDK, and Octez.connect teams. They will be dropped from the fork if and when upstream merges and adequately tests them.
 
@@ -456,7 +513,7 @@ changes before making them.
 
 ---
 
-Report bugs on [GitHub](https://github.com/ecadlabs/taquito/issues). Questions? Join [@tezostaquito](https://t.me/tezostaquito) on Telegram.
+Report bugs on [GitHub](https://github.com/taquito-io/taquito/issues). Questions? Join [@tezostaquito](https://t.me/tezostaquito) on Telegram.
 
 # Taquito v24.1.0
 
@@ -1049,21 +1106,21 @@ New behaviour - inner object's field number will start with '0'
 - `@taquito/rpc` - Added a new RPC endpoint called `getAllDelegates` #2976
 - `@taquito/local-forging` - Added local forging support for `AttestationWithDal` operation #2880
 - `@taquito/local-forging` - Added local forging support for the new manager operation `dal_publish_commitment` #2881
-- `@taquito/michel-codec` - Updated Michelson type definitions and validators to include the new Paris protocol ticket literals [PR#2940](https://github.com/ecadlabs/taquito/pull/2940)
+- `@taquito/michel-codec` - Updated Michelson type definitions and validators to include the new Paris protocol ticket literals [PR#2940](https://github.com/taquito-io/taquito/pull/2940)
 
 ### Internals
 - Updated protocol constants integration test for Paris protocol #2869
 - Configured keygen and integration test configs for Paris protocol #2888
 - Added forger integration test for protocol migrations #2850
 - Updated `@taquito/beacon-wallet` to use event subscription instead of `getActiveAccount()` #2958
-- Updated some website dependencies [PR#2961](https://github.com/ecadlabs/taquito/pull/2961)
-- Updated Beacon wallet dependency to the latest version `v4.2.2` (includes Paris protocol definitions) [PR#2956](https://github.com/ecadlabs/taquito/pull/2956)
+- Updated some website dependencies [PR#2961](https://github.com/taquito-io/taquito/pull/2961)
+- Updated Beacon wallet dependency to the latest version `v4.2.2` (includes Paris protocol definitions) [PR#2956](https://github.com/taquito-io/taquito/pull/2956)
 - Fixed nested `pair` and `or` indexing bug #2927
 - Added a test-dapp case to transfer ghostnet tez to etherlink address #2944
-- Updated the Paris protocol hash to reflect the latest Octez fix [PR](https://github.com/ecadlabs/taquito/pull/2974)
+- Updated the Paris protocol hash to reflect the latest Octez fix [PR](https://github.com/taquito-io/taquito/pull/2974)
 
 ### Documentation
-- Updated documentation for new Adaptive Issuance related features [PR#2928](https://github.com/ecadlabs/taquito/pull/2928)
+- Updated documentation for new Adaptive Issuance related features [PR#2928](https://github.com/taquito-io/taquito/pull/2928)
 - Added Tezos Foundation public testnet nodes to rpc_nodes on website #2933
 
 
@@ -1094,19 +1151,19 @@ await op.confirmation();
 
 ### New Features
 - `@taquito/timelock`- A new package for Timelocks have been introduced #2843. Users will now be able to create Chests, unlock Chests, and utilize Chests. For more information, please refer to this [document](https://taquito.io/docs/next/timelock)
-- `@taquito/beacon-wallet` - the `beacon-wallet` package is now bundled in a `.zip` file for [PR#2860](https://github.com/ecadlabs/taquito/pull/2860)
+- `@taquito/beacon-wallet` - the `beacon-wallet` package is now bundled in a `.zip` file for [PR#2860](https://github.com/taquito-io/taquito/pull/2860)
 
 ### Documentation
 - UX improvements to search funtionality on the Taquito website #2858
-- Simplify tutorial for building dApps [PR#2852](https://github.com/ecadlabs/taquito/pull/2852)
-- Updated several documentation blobs on the Taquito website [PR#2860](https://github.com/ecadlabs/taquito/pull/2860)
-- Fixed several live code examples in the Taquito website [PR#2877](https://github.com/ecadlabs/taquito/pull/2877)
-- Changed Taquito documentation website domain from `tezostaquito.io` to `taquito.io` [PR#2876](https://github.com/ecadlabs/taquito/pull/2876)
+- Simplify tutorial for building dApps [PR#2852](https://github.com/taquito-io/taquito/pull/2852)
+- Updated several documentation blobs on the Taquito website [PR#2860](https://github.com/taquito-io/taquito/pull/2860)
+- Fixed several live code examples in the Taquito website [PR#2877](https://github.com/taquito-io/taquito/pull/2877)
+- Changed Taquito documentation website domain from `tezostaquito.io` to `taquito.io` [PR#2876](https://github.com/taquito-io/taquito/pull/2876)
 
 ### Internals
 - Re-added Flextesa test scripts run `drain_delegate` and `ballot` operations' integration test against a Nairobi sandbox #2851
-- Updated Airgap's Beacon package to version 4.2.1. For more information on the release, click [here](https://github.com/airgap-it/beacon-sdk/releases/tag/v4.2.1) [PR#2874](https://github.com/ecadlabs/taquito/pull/2874)
-- Changed website build command for CloudFlare [PR#2804](https://github.com/ecadlabs/taquito/pull/2804)
+- Updated Airgap's Beacon package to version 4.2.1. For more information on the release, click [here](https://github.com/airgap-it/beacon-sdk/releases/tag/v4.2.1) [PR#2874](https://github.com/taquito-io/taquito/pull/2874)
+- Changed website build command for CloudFlare [PR#2804](https://github.com/taquito-io/taquito/pull/2804)
 
 # Taquito v19.1.0
 
@@ -1125,40 +1182,40 @@ await op.confirmation();
 `@taquito/beacon-wallet` - added beacon-wallet bundle script to output a `.zip` bundle for browser only environments #2744
 
 ### Improvement
-- `@taquito/michelson-encoder` - replaced references of `[['unit']]` to be `UnitValue` instead [PR#2813](https://github.com/ecadlabs/taquito/pull/2813)
+- `@taquito/michelson-encoder` - replaced references of `[['unit']]` to be `UnitValue` instead [PR#2813](https://github.com/taquito-io/taquito/pull/2813)
 - `@taquito/taquito` - added 20 storageLimit buffer to prevent `storage_exhausted` error #2854
 - `@taquito/taquito` - removed the storageLimit cap mechanism #2855
 
 ### Documentation
 - Added michel-codec to Typedoc documentation #2806
-- Updated `docs` and `examples` to use `methodsObject` instead of `methods` wherever needed [PR#2813](https://github.com/ecadlabs/taquito/pull/2813)
-- Removed `giganode` references from Taquito documentation [PR#2813](https://github.com/ecadlabs/taquito/pull/2813)
+- Updated `docs` and `examples` to use `methodsObject` instead of `methods` wherever needed [PR#2813](https://github.com/taquito-io/taquito/pull/2813)
+- Removed `giganode` references from Taquito documentation [PR#2813](https://github.com/taquito-io/taquito/pull/2813)
 
 ### Deprecation
 - `@taquito/utils` - Deprecated several util methods and updated their names into something more representative. Slight improvements to existing util methods #2372 #2274
 - `@taquito/taquito` - Deprecated `methods` in favour of `methodsObject`. `methodsObject`'s syntax is more consistent with storage params, supports all Michelson data types, and will be maintained going forward #2813
 
 ### Internals
-- Updated various dependencies in Taquito website and the Test DApp (Sass, Firebase, Algoliasearch, Dotenv) [PR#2834](https://github.com/ecadlabs/taquito/pull/2834)
+- Updated various dependencies in Taquito website and the Test DApp (Sass, Firebase, Algoliasearch, Dotenv) [PR#2834](https://github.com/taquito-io/taquito/pull/2834)
 - Updated integration tests to use network types instead of hard coding RPC URL #2164
 - Organized integration tests into more meaningful subfolders and renamed some files for brevity #2203
-- Resolved dependabot updates [PR#2849](https://github.com/ecadlabs/taquito/pull/2849)
-- Added confirmation blocks on older integration tests [PR#2847](https://github.com/ecadlabs/taquito/pull/2847)
-- Added small buffer to operation reveal fee fixed value [PR#2848](https://github.com/ecadlabs/taquito/pull/2848)
+- Resolved dependabot updates [PR#2849](https://github.com/taquito-io/taquito/pull/2849)
+- Added confirmation blocks on older integration tests [PR#2847](https://github.com/taquito-io/taquito/pull/2847)
+- Added small buffer to operation reveal fee fixed value [PR#2848](https://github.com/taquito-io/taquito/pull/2848)
 
 # Taquito v19.0.2
 
 ### Bug Fixes
-- `@taquito/local-forging` - Added the correct constants for staking/unstaking in the forger [PR#2824](https://github.com/ecadlabs/taquito/pull/2824)
+- `@taquito/local-forging` - Added the correct constants for staking/unstaking in the forger [PR#2824](https://github.com/taquito-io/taquito/pull/2824)
 
 
 # Taquito v19.0.1
 
 ### Dependency updates
-- Updated Beacon version to v4.1.2 [PR#2811](https://github.com/ecadlabs/taquito/pull/2811)
+- Updated Beacon version to v4.1.2 [PR#2811](https://github.com/taquito-io/taquito/pull/2811)
 
 ### Documentation
-- Removed Sapling live code examples from the website due to large bundle sizes, static code examples will still exist [PR#2810](https://github.com/ecadlabs/taquito/pull/2810)
+- Removed Sapling live code examples from the website due to large bundle sizes, static code examples will still exist [PR#2810](https://github.com/taquito-io/taquito/pull/2810)
 
 # Taquito v19.0.0
 
@@ -1206,13 +1263,13 @@ We are not expecting any breaking changes, but if there are any issues that you 
 ### Improvement
 - `@taquito/http-utils` - Removed `Axios` as a dependency of Taquito in favour of `fetch`/`node-fetch` #2461
 ### Documentation
-- Updated RPC nodes on the website [PR#2732](https://github.com/ecadlabs/taquito/pull/2732
+- Updated RPC nodes on the website [PR#2732](https://github.com/taquito-io/taquito/pull/2732
 - Updated Michelson encoder documentation to reference `generateSchema` instead of the outdated `extractSchema` #2630
 - Added a Taquito Chatbot assistant for the Taquito website to help answer user questions #2684
 
 ### Internals
-- Removed archive node, and references to it in Taquito [PR#2743](https://github.com/ecadlabs/taquito/pull/2743)
-- Updated Sass, Lerna, and Firebase versions [PR#2749](https://github.com/ecadlabs/taquito/pull/2749)
+- Removed archive node, and references to it in Taquito [PR#2743](https://github.com/taquito-io/taquito/pull/2743)
+- Updated Sass, Lerna, and Firebase versions [PR#2749](https://github.com/taquito-io/taquito/pull/2749)
 - Updated integration tests to increase speed and reliability #2741
 
 
@@ -1241,8 +1298,8 @@ We have updated various dependencies to the latest version in this release. Plea
 - Updated the Taquito test dApp to output events #2707
 
 ### Internals
- - Updated various dependencies [PR#2693](https://github.com/ecadlabs/taquito/pull/2693) [PR#2720](https://github.com/ecadlabs/taquito/pull/2720)
- - Added detectOpenHandles argument when running Flextesa integration tests as temporary workaround to Jest throwing circular JSON errors [PR#2721](https://github.com/ecadlabs/taquito/pull/2721)
+ - Updated various dependencies [PR#2693](https://github.com/taquito-io/taquito/pull/2693) [PR#2720](https://github.com/taquito-io/taquito/pull/2720)
+ - Added detectOpenHandles argument when running Flextesa integration tests as temporary workaround to Jest throwing circular JSON errors [PR#2721](https://github.com/taquito-io/taquito/pull/2721)
 
 
 # Taquito v17.3.2
@@ -1255,16 +1312,16 @@ We have updated various dependencies to the latest version in this release. Plea
 - Added detail for `getBalance()` method documentation that it returns balances in mutez #2495
 
 ## Internals
-- Minor typo fix on variable name in `RpcEstimateProvider` [PR#2669](https://github.com/ecadlabs/taquito/pull/2669)
-- Added `@taquito/core` as an explicit dependency on other packages [PR#2673](https://github.com/ecadlabs/taquito/pull/2673)
+- Minor typo fix on variable name in `RpcEstimateProvider` [PR#2669](https://github.com/taquito-io/taquito/pull/2669)
+- Added `@taquito/core` as an explicit dependency on other packages [PR#2673](https://github.com/taquito-io/taquito/pull/2673)
 
 # Taquito v17.3.1
 
 ## Summary
-- This is a patch release to upgrade `@airgap/beacon-sdk` and `@airgap/beacon-dapp` packages to `v4.0.10` [PR#2649](https://github.com/ecadlabs/taquito/pull/2649)
-- Updating license to `Apache-2.0` in `package.json` files  [PR#2636](https://github.com/ecadlabs/taquito/pull/2636)
-- Updated the ledger dependencies [PR#2645](https://github.com/ecadlabs/taquito/pull/2645)
-- Applied dependency upgrades in website suggested by dependabot [PR#2645](https://github.com/ecadlabs/taquito/pull/2645)
+- This is a patch release to upgrade `@airgap/beacon-sdk` and `@airgap/beacon-dapp` packages to `v4.0.10` [PR#2649](https://github.com/taquito-io/taquito/pull/2649)
+- Updating license to `Apache-2.0` in `package.json` files  [PR#2636](https://github.com/taquito-io/taquito/pull/2636)
+- Updated the ledger dependencies [PR#2645](https://github.com/taquito-io/taquito/pull/2645)
+- Applied dependency upgrades in website suggested by dependabot [PR#2645](https://github.com/taquito-io/taquito/pull/2645)
 
 # Taquito v17.3.0
 
@@ -1285,8 +1342,8 @@ Taquito has moved from `MIT` to `Apache 2.0`.
 
 ### Bug Fixes
 
-- `@taquito/michelson-encoder` - A nested `PairToken` with a mix of fields with `annots` and fields without `annots` could generate the wrong javascript object with `Execute` [#2540](https://github.com/ecadlabs/taquito/issues/2540)
-- `@taquito/michelson-encoder` - the `generateSchema` method in a nested `OrToken` now generates a schema that is consistent with `Execute` and `EncodeObject` [#2543](https://github.com/ecadlabs/taquito/issues/2543)
+- `@taquito/michelson-encoder` - A nested `PairToken` with a mix of fields with `annots` and fields without `annots` could generate the wrong javascript object with `Execute` [#2540](https://github.com/taquito-io/taquito/issues/2540)
+- `@taquito/michelson-encoder` - the `generateSchema` method in a nested `OrToken` now generates a schema that is consistent with `Execute` and `EncodeObject` [#2543](https://github.com/taquito-io/taquito/issues/2543)
 
 ```
 const schema = {
@@ -1345,8 +1402,8 @@ But now it returns:
 }
 ```
 ### Internals
- * `integration-tests` config improvement [#2163](https://github.com/ecadlabs/taquito/issues/2163)
- * update RPC urls to align with the updated infrastructure [PR#2576](https://github.com/ecadlabs/taquito/pull/2576) [#2633](https://github.com/ecadlabs/taquito/pull/2633)
+ * `integration-tests` config improvement [#2163](https://github.com/taquito-io/taquito/issues/2163)
+ * update RPC urls to align with the updated infrastructure [PR#2576](https://github.com/taquito-io/taquito/pull/2576) [#2633](https://github.com/taquito-io/taquito/pull/2633)
 
 ## `@taquito/michelson-encoder` - Validate that an `OrToken`'s `EncodeObject` method only accepts an object with a single field
 
@@ -1454,7 +1511,7 @@ Further improved error classes
 ### Internals
  - Updated beacon dependency to v4.0.6 #2584
  - Updated estimation process to use `simulateOperation()` instead of `runOperation()` #2548
- - Updated website dependencies [PR#2587](https://github.com/ecadlabs/taquito/pull/2587)
+ - Updated website dependencies [PR#2587](https://github.com/taquito-io/taquito/pull/2587)
 
 ## `@taquito/taquito` - Add support of failing_noop operation in Contract and Wallet API
 Taquito now supports the `failing_noop` operation
@@ -1530,15 +1587,15 @@ Some other subtle changes that might affect some developers:
 - Exposed the injector to be customizable from the TezosToolkit class #1344
 
 ### Improvement
-- Simplified generated Lambda for `transferToContract` [PR#2404](https://github.com/ecadlabs/taquito/pull/2404)
+- Simplified generated Lambda for `transferToContract` [PR#2404](https://github.com/taquito-io/taquito/pull/2404)
 - Improved error classes for these following packages:
-    - `@taquito/taquito` [PR#2559](https://github.com/ecadlabs/taquito/pull/2559)
+    - `@taquito/taquito` [PR#2559](https://github.com/taquito-io/taquito/pull/2559)
     - `@taquito/michelson-encoder` #1995
-    - `@taquito/tzip12` [PR#2559](https://github.com/ecadlabs/taquito/pull/2559)
-    - `@taquito/tzip16` [PR#2559](https://github.com/ecadlabs/taquito/pull/2559)
+    - `@taquito/tzip12` [PR#2559](https://github.com/taquito-io/taquito/pull/2559)
+    - `@taquito/tzip16` [PR#2559](https://github.com/taquito-io/taquito/pull/2559)
 
 ### Internals
-- Updated version dependencies for `Sass` and `Dotenv` in `/website` [PR#2560](https://github.com/ecadlabs/taquito/pull/2560)
+- Updated version dependencies for `Sass` and `Dotenv` in `/website` [PR#2560](https://github.com/taquito-io/taquito/pull/2560)
 
 # Taquito v17
 ### Potential Breaking Changes
@@ -1577,7 +1634,7 @@ Protocol Nairobi comes with a couple potential breaking changes for our users:
 - Added docs for making contract calls with JSON Michelson as a workaround to limitations that are introduced by complex contract call parameters #2443
 
 ### Internals
-- Upgrade `netlify-cli` package to fix CI issues [PR#2496](https://github.com/ecadlabs/taquito/pull/2496)
+- Upgrade `netlify-cli` package to fix CI issues [PR#2496](https://github.com/taquito-io/taquito/pull/2496)
 # Taquito v16.2.0
 ## **Potential Breaking Changes**:
 - Some error classes may have been moved to the `@taquito/core` package. Note to developers if they are exporting any error classes to capture errors, there might be a need to adjust the export path.
@@ -1591,7 +1648,7 @@ Protocol Nairobi comes with a couple potential breaking changes for our users:
     7. `@taquito/signer` PrivateKeyError is replaced by common error InvalidKeyError from `@taquito/core`
 
 - In `@taquito/michelson-encoder` we introduced a new semantic `{ Some: null}`  to EncodeObject() for nested options type like (option (option nat)). The old semantic still works when making contract calls but will look to deprecated them in the future as table below. And the corresponding `Execute()` will now return new semantic `{ Some: 1 }` as previously return `1` will be deprecated soon. #2344
-![image](https://github.com/ecadlabs/taquito/assets/106410553/455e7f9f-9d6a-4503-bb89-8f337c322063)
+![image](https://github.com/taquito-io/taquito/assets/106410553/455e7f9f-9d6a-4503-bb89-8f337c322063)
 
 **Note**: There are also significant (backwards compatible) changes to the `@taquito/taquito` package, largely regarding the flow of preparing, estimating, forging, and injecting operations into a node. No breaking changes are expected, but users are welcomed to reach out to the team if any issues arise.
 
@@ -1602,7 +1659,7 @@ Protocol Nairobi comes with a couple potential breaking changes for our users:
 
 ### Bug Fixes
 - Fixed contract calls with nested `option` with `Some None` #2344
-- Fixed a broken `isNode` check that checks whether the runtime environment is a Node environment or not [PR#2498](https://github.com/ecadlabs/taquito/pull/2498)
+- Fixed a broken `isNode` check that checks whether the runtime environment is a Node environment or not [PR#2498](https://github.com/taquito-io/taquito/pull/2498)
 
 ### Improvement
 - `@taquito/taquito` - Tweaked the functionality of `PrepareProvider` to not have coupling with Estimation, it will now output `PreparedOperation` with default fees, gas limits and, storage limits #2257
@@ -1622,7 +1679,7 @@ Protocol Nairobi comes with a couple potential breaking changes for our users:
 ### Internals
 - `OperationEmitter` class in `@taquito/taquito` have been replaced with `PrepareProvider` and the `Provider` abstract class #2257
     - RpcContractProvider, RpcEstimateProvider, RpcBatchProvider, and RpcTzProvider no longer extends `OperationEmitter`, and is replaced with a more lightweight abstract class `Provider` #2428, #2429, #2430, #2431
-- Removed the dependency `axios-fetch-adapter` and adapted the code directly into Taquito [PR#2457](https://github.com/ecadlabs/taquito/pull/2457)
+- Removed the dependency `axios-fetch-adapter` and adapted the code directly into Taquito [PR#2457](https://github.com/taquito-io/taquito/pull/2457)
 
 ### `@taquito/taquito` - Added a filter for events listener to exclude failed events
 Introduces a new filter `excludeFailedOperations` to determine whether you'd want to filter out failed events or not
@@ -1655,7 +1712,7 @@ The `PrepareProvider` is a somewhat new feature to Taquito that allows users to 
 
 # Taquito v16.1.1
 ## Bug Fixes
-- Fixed an issue where the package forked from `vespaiach/axios-fetch-adapter` was not able to be resolved by some package managers. We have since published the fork on NPM as `@taquito/axios-fetch-adapter` [PR #2427](https://github.com/ecadlabs/taquito/pull/2427)
+- Fixed an issue where the package forked from `vespaiach/axios-fetch-adapter` was not able to be resolved by some package managers. We have since published the fork on NPM as `@taquito/axios-fetch-adapter` [PR #2427](https://github.com/taquito-io/taquito/pull/2427)
 
 # Taquito v16.1.0
 ## Summary
@@ -1669,15 +1726,15 @@ The `PrepareProvider` is a somewhat new feature to Taquito that allows users to 
 - `@taquito/taquito` - Added support for `contractCall()` in the estimate provider #2019
 - `@taquito/taquito` - Added support for `smart_rollup_originate` operation #2306
 - `@taquito/taquito` - Added utility functions in prepare provider to accomodate forging and operation pre-apply (dry runs) #2256
-- `@taquito/local-forging` - Added support for `set_deposits_limit` in the local forger [PR #2237](https://github.com/ecadlabs/taquito/pull/2237)
+- `@taquito/local-forging` - Added support for `set_deposits_limit` in the local forger [PR #2237](https://github.com/taquito-io/taquito/pull/2237)
 
 ### Bug Fixes
 - Fixed a bug with the Prepare Provider where operation counters get carried over in subsequent method calls #2425
 
 ### Documentation
-- Fixed typo in Taquito README [PR #2275](https://github.com/ecadlabs/taquito/pull/2275)
-- Updated example in signing documentation [PR #2399](https://github.com/ecadlabs/taquito/pull/2399)
-- Added Exaion node as a commercial provider [PR #2401](https://github.com/ecadlabs/taquito/pull/2401)
+- Fixed typo in Taquito README [PR #2275](https://github.com/taquito-io/taquito/pull/2275)
+- Updated example in signing documentation [PR #2399](https://github.com/taquito-io/taquito/pull/2399)
+- Added Exaion node as a commercial provider [PR #2401](https://github.com/taquito-io/taquito/pull/2401)
 
 ### `@taquito/rpc` - Added RPC endpoint to add pending transactions in mempool
 
@@ -1764,15 +1821,15 @@ const forgedBytes = await forger.forge(params);
 - Fixed broken link on Smart Contract collection page #2295
 - Fixed broken link on DApp pre-launch checklist page #2293
 - Added documentation on MANAGER_LAMBDA #1718
-- Updated Ledger examples to point to Ghostnet [PR](https://github.com/ecadlabs/taquito/pull/2365)
-- Updated README to include cases for specific Linux distros [PR](https://github.com/ecadlabs/taquito/pull/2330)
+- Updated Ledger examples to point to Ghostnet [PR](https://github.com/taquito-io/taquito/pull/2365)
+- Updated README to include cases for specific Linux distros [PR](https://github.com/taquito-io/taquito/pull/2330)
 
 
 ### Internals
 - Removed Kathmandu references from local-forger #2131
-- Bumped Node versions to 16 [PR](https://github.com/ecadlabs/taquito/pull/2359) #1845
-- Delete TezEdge workflows [PR](https://github.com/ecadlabs/taquito/pull/2364)
-- Updated Docusaurus version to it's latest stable release (v2.3.1) [PR](https://github.com/ecadlabs/taquito/pull/2381)
+- Bumped Node versions to 16 [PR](https://github.com/taquito-io/taquito/pull/2359) #1845
+- Delete TezEdge workflows [PR](https://github.com/taquito-io/taquito/pull/2364)
+- Updated Docusaurus version to it's latest stable release (v2.3.1) [PR](https://github.com/taquito-io/taquito/pull/2381)
 - Removed references to older protocols in Taquito and updated integration tests and examples #485
 
 ## `@taquito/taquito` - Support for new operation `smart_rollup_add_messages`
@@ -1821,8 +1878,8 @@ For more information, refer to [this page](https://gitlab.com/tezos/tezos/-/merg
 - Update Taquito website live code examples to use Ghostnet endpoint. #2224
 
 ### Internals
-- Updated Beacon version to v3.3.1 [PR](https://github.com/ecadlabs/taquito/pull/2266)
-- Updated Taquito Github Workflows to use Node LTS/Gallium (v16) [PR](https://github.com/ecadlabs/taquito/pull/2301)
+- Updated Beacon version to v3.3.1 [PR](https://github.com/taquito-io/taquito/pull/2266)
+- Updated Taquito Github Workflows to use Node LTS/Gallium (v16) [PR](https://github.com/taquito-io/taquito/pull/2301)
 
 ## `@taquito/taquito` - Added new provider `PrepareProvider` to facilitate operation preparation
 
@@ -1882,11 +1939,11 @@ const op = await Tezos.wallet.increasePaidStorage({
 
 ### Documentation
 - Auto hide sticky navbar for mobile view to increase readability on mobile devices.
-PR: https://github.com/ecadlabs/taquito/pull/2236
+PR: https://github.com/taquito-io/taquito/pull/2236
 
 ### Internals
 - Start running integration tests against testnets for external PRs.
-PR: https://github.com/ecadlabs/taquito/pull/2221
+PR: https://github.com/taquito-io/taquito/pull/2221
 
 ## `@taquito/taquito` drain_delegate operation support
 A new manager operation related to the consensus_key change in Lima has been added:
@@ -1930,7 +1987,7 @@ await op.confirmation();
 
 ### Others
 - Removed Jakarta protocol references in on chain view related code #2098
-- Removed temple-wallet/dapp dependency from Taquito website that was producing build errors [PR](https://github.com/ecadlabs/taquito/pull/2202)
+- Removed temple-wallet/dapp dependency from Taquito website that was producing build errors [PR](https://github.com/taquito-io/taquito/pull/2202)
 
 
 ## `@taquito/taquito` - Added support for `update_consensus_key`
@@ -2144,7 +2201,7 @@ We are currently working on compatibility support for the Lima protocol.
 We are also investigating the integration of wallet connect 2 in Taquito.
 
 
-If you have feature or issue requests, please create an issue on http://github.com/ecadlabs/taquito/issues or join us on the Taquito community support channel on Telegram https://t.me/tezostaquito
+If you have feature or issue requests, please create an issue on http://github.com/taquito-io/taquito/issues or join us on the Taquito community support channel on Telegram https://t.me/tezostaquito
 
 
 
@@ -2328,7 +2385,7 @@ We are now using the beacon-dapp's `getDAppClientInstance` method instead of the
 
 To accommodate users working in native mobile development, we added a separate pure JS bundle that can be imported.
 The bundle wraps functions in the `@taquito/local-forging` package into a single variable called `taquito_local_forging`.
-To use the JS bundle for your project, download the zip file under `Assets` on the [release page](https://github.com/ecadlabs/taquito/releases).
+To use the JS bundle for your project, download the zip file under `Assets` on the [release page](https://github.com/taquito-io/taquito/releases).
 
 
 After that, copy the `.js` file and the `.map.js` file into your project.
@@ -2580,7 +2637,7 @@ new RpcClient('url', 'chain', new HttpBackend(50000));
 - @taquito/taquito - Replacement of some RPC methods for performance purposes #1348
 - @taquito/taquito - Use the `LocalForger` by default instead of the `RpcForger` #1401
 - @taquito/http-utils - Replaced the use of `xhr2-cookies` with `axios` #1113
-- Integration tests - Rewrote the contract-permit test (TZIP-17) #1095: https://github.com/ecadlabs/taquito/blob/master/integration-tests/contract-permits.spec.ts
+- Integration tests - Rewrote the contract-permit test (TZIP-17) #1095: https://github.com/taquito-io/taquito/blob/main/integration-tests/__tests__/contract/permits.spec.ts
 
 ### Bug Fixes
 - @taquito/taquito - Fixed the `ContractAbstraction` instantiated by the `contract` method of the `OriginationWalletOperation` class #1379
@@ -3170,14 +3227,14 @@ Please note the following:
 
 We plan to provide abstractions for some of the new Hangzhou features. For example, an addition to the ContractAbstration will allow running on-chain views and an abstraction that will make using the new timelock feature easier.
 
-If you have feature or issue requests, please create an issue on http://github.com/ecadlabs/taquito/issues or join us on the Taquito community support channel on Telegram https://t.me/tezostaquito
+If you have feature or issue requests, please create an issue on http://github.com/taquito-io/taquito/issues or join us on the Taquito community support channel on Telegram https://t.me/tezostaquito
 
 # Taquito v10.2.1-beta
 
 - Updated beacon-sdk to version 2.3.5: https://github.com/airgap-it/beacon-sdk/releases/tag/v2.3.5
 - RpcClientCache - Store the Promises instead of the resolved values in the cache:
 When requests were done in parallel to the same RPC endpoint, they were not hitting the cache. This is solved by storing the promise in the cache as soon as the first request is made. If another request tries to reach the same URL, during the configured TTL, the cached promise is returned.
-More details can be found here: https://github.com/ecadlabs/taquito/discussions/916
+More details can be found here: https://github.com/taquito-io/taquito/discussions/916
 # Taquito v10.2.0-beta
 
 ## Summary
@@ -3260,11 +3317,11 @@ This version ships with basic compatibility support for the new Hangzhou protoco
 
 We started preliminary work on integrating Hangzhounet, the next Tezos protocol update proposal. We plan to deliver a final version of Taquito v11 early, giving teams a longer runway to upgrade their projects before protocol transition.
 
-If you have feature or issue requests, please create an issue on http://github.com/ecadlabs/taquito/issues or join us on the Taquito community support channel on Telegram https://t.me/tezostaquito
+If you have feature or issue requests, please create an issue on http://github.com/taquito-io/taquito/issues or join us on the Taquito community support channel on Telegram https://t.me/tezostaquito
 
 # Taquito v10.1.3-beta
 
-## Bug fix - [Key ordering](https://github.com/ecadlabs/taquito/pull/1044)
+## Bug fix - [Key ordering](https://github.com/taquito-io/taquito/pull/1044)
 Fixed key sorting in literal sets and maps when these collections have mixed key types.
 
 ## Upgrade beacon-sdk to version 2.3.3
@@ -3392,7 +3449,7 @@ The type of the `big_map`, `source_big_map`, and `destination_big_map` propertie
 
 ## Add integration tests for Permit contracts (TZIP-17)
 
-Examples have been added to the integration tests showing how to manipulate permit contracts using the new data packing feature: https://github.com/ecadlabs/taquito/blob/master/integration-tests/contract-permits.spec.ts
+Examples have been added to the integration tests showing how to manipulate permit contracts using the new data packing feature: https://github.com/taquito-io/taquito/blob/main/integration-tests/__tests__/contract/permits.spec.ts
 
 ## @taquito/michelson-encoder - Improvement to the Schema.ExtractSchema() method
 
@@ -3513,7 +3570,7 @@ Please help us improve Taquito further by filling out this 2-minute survey by EO
 https://forms.gle/mqYySKeaWUUkF5NXA
 Thank you for your time and support!
 
-If you have feature or issue requests, please create an issue on http://github.com/ecadlabs/taquito/issues or join us on the Taquito community support channel on Telegram https://t.me/tezostaquito
+If you have feature or issue requests, please create an issue on http://github.com/taquito-io/taquito/issues or join us on the Taquito community support channel on Telegram https://t.me/tezostaquito
 
 # Taquito v9.2.0-beta
 ## Summary
@@ -3588,9 +3645,9 @@ We added a counter property (a map of an account and its counter) on the TezosTo
 
 We will work on integrating flextesa node into our CI pipeline. We are currently relying on testnets for testing purposes. Since many Taquito users use flextesa for testing, including it in our development process will help provide better support, especially regarding errors encountered during Operation.confirmation() issues.
 
-We plan to improve performance issues by implementing some caching. Please have a look at these open discussions: https://github.com/ecadlabs/taquito/discussions/917 https://github.com/ecadlabs/taquito/discussions/916. Any feedback or suggestions are appreciated.
+We plan to improve performance issues by implementing some caching. Please have a look at these open discussions: https://github.com/taquito-io/taquito/discussions/917 https://github.com/taquito-io/taquito/discussions/916. Any feedback or suggestions are appreciated.
 
-If you have feature or issue requests, please create an issue on http://github.com/ecadlabs/taquito/issues or join us on the Taquito community support channel on Telegram https://t.me/tezostaquito
+If you have feature or issue requests, please create an issue on http://github.com/taquito-io/taquito/issues or join us on the Taquito community support channel on Telegram https://t.me/tezostaquito
 
 
 # Taquito v9.1.1-beta
@@ -3652,9 +3709,9 @@ We will work on integrating flextesa node into our CI pipeline. We are currently
 
 We started some preliminary work on integrating Granadanet, the next Tezos protocol update proposal. We plan to deliver a final version of Taquito v10 early, giving teams a longer runway to upgrade their projects before protocol transition.
 
-We plan to improve the `michelson-encoder` implementation to open the door for Type generation from contracts and to provide easier discoverability of what parameters endpoints and initial storage take. We opened a discussion on this subject on GitHub where any feedback or suggestions are appreciated: https://github.com/ecadlabs/taquito/discussions/840.
+We plan to improve the `michelson-encoder` implementation to open the door for Type generation from contracts and to provide easier discoverability of what parameters endpoints and initial storage take. We opened a discussion on this subject on GitHub where any feedback or suggestions are appreciated: https://github.com/taquito-io/taquito/discussions/840.
 
-If you have feature or issue requests, please create an issue on http://github.com/ecadlabs/taquito/issues or join us on the Taquito community support channel on Telegram https://t.me/tezostaquito
+If you have feature or issue requests, please create an issue on http://github.com/taquito-io/taquito/issues or join us on the Taquito community support channel on Telegram https://t.me/tezostaquito
 
 
 # Taquito v9.0.0-beta
@@ -3684,7 +3741,7 @@ This introduced a breaking change for the method `getMultipleValues` of the `Big
 
 ## @taquito/taquito - Accept an operator for the retry strategy of the ObservableSubscription class
 
-To give more flexibility to the user on the retry strategy, we removed the parameters `observableSubscriptionRetryDelay` and `observableSubscriptionRetries` introduced in version 8.1.1-beta and replaced them to accept an `OperatorFunction`. When users configure the ObservableSubscription to retry on error, we use the `retry` operators from `rxjs` by default. An example showing how to set a custom retry strategy is available [here](https://github.com/ecadlabs/taquito/blob/master/example/example-streamer-custom-retry-logic.ts).
+To give more flexibility to the user on the retry strategy, we removed the parameters `observableSubscriptionRetryDelay` and `observableSubscriptionRetries` introduced in version 8.1.1-beta and replaced them to accept an `OperatorFunction`. When users configure the ObservableSubscription to retry on error, we use the `retry` operators from `rxjs` by default. An example showing how to set a custom retry strategy is available [here](https://github.com/taquito-io/taquito/blob/main/example/example-streamer-custom-retry-logic.ts).
 
 # Taquito v8.1.1-beta
 
@@ -3839,7 +3896,7 @@ Developer Experience is our high-priority item, and we have improvements in our 
 
 We have a good practice of Continuous Delivery in Taquito, but we plan to take this to the next level. Stay tuned!
 
-If you have feature or issue requests, please create an issue on http://github.com/ecadlabs/taquito/issues or join us on the Taquito community support channel on Telegram https://t.me/tezostaquito
+If you have feature or issue requests, please create an issue on http://github.com/taquito-io/taquito/issues or join us on the Taquito community support channel on Telegram https://t.me/tezostaquito
 
 # 8.0.6-beta.0 Updated beacon-sdk, bug fixed related to contract callback entry point
 
@@ -3850,7 +3907,7 @@ If you have feature or issue requests, please create an issue on http://github.c
 
 ## 8.0.4-beta.0 Refactor batch API, improve errors for LamdbaView
 
-* TezosToolkit.batch has been deprecated in favour of a batch() method on the contract and wallet API. See preliminary docs here: https://github.com/ecadlabs/taquito/pull/648/files and many examples of usage in our integration tests.
+* TezosToolkit.batch has been deprecated in favour of a batch() method on the contract and wallet API. See preliminary docs here: https://github.com/taquito-io/taquito/pull/648/files and many examples of usage in our integration tests.
 * LamdbaView returns a useful error message when a signer is not configured in Taquito
 * More intergration-tests to cover the Wallet API
 * Many small fixes to the Taquito documentation
@@ -3943,7 +4000,7 @@ Developer Experience is our high priority item, and we have improvements in our 
 
 We have a good practice of Continuous Delivery in Taquito, but we plan to take this to the next level. Making new features available for pre-view earlier, and test artefacts more visible. Stay tuned!
 
-If you have feature or issue requests, please create an issue on http://github.com/ecadlabs/taquito/issues or join us on the Taquito community support channel on Telegram https://t.me/tezostaquito
+If you have feature or issue requests, please create an issue on http://github.com/taquito-io/taquito/issues or join us on the Taquito community support channel on Telegram https://t.me/tezostaquito
 
 ## Taquito v7.1.0-beta
 
@@ -3977,7 +4034,7 @@ This release updates Taquito's Wallet API provider for TZIP-10/beacon-sdk to 1.2
 
 ## Taquito v7.0.0-beta
 
-As per the Taquito [Versioning Strategy](https://github.com/ecadlabs/taquito#versioning-strategy) this v7.0.0 release supports the upcoming Delphinet Tezos Protocol which we are expecting to reach quorum in the coming days.
+As per the Taquito [Versioning Strategy](https://github.com/taquito-io/taquito#versioning-strategy) this v7.0.0 release supports the upcoming Delphinet Tezos Protocol which we are expecting to reach quorum in the coming days.
 
 
 ### Delphinet Support
@@ -4039,7 +4096,7 @@ We removed the react-components package from Taquito. These may return in the fu
 
 ### Tests
 
-We have added many more tests to our [integration-test](https://github.com/ecadlabs/taquito/tree/master/integration-tests) suit. Including tests for draining of accounts
+We have added many more tests to our [integration-test](https://github.com/taquito-io/taquito/tree/main/integration-tests) suit. Including tests for draining of accounts
 
 ### Infrastructure / backend
 
@@ -4205,7 +4262,7 @@ map.set({firstName:"Joe", lastName: "Bloe"}, "myValue")
 storage.get({firstName:"Joe", lastName: "Bloe"})
 ```
 
-[https://github.com/ecadlabs/taquito/issues/251](https://github.com/ecadlabs/taquito/issues/251)
+[https://github.com/taquito-io/taquito/issues/251](https://github.com/taquito-io/taquito/issues/251)
 
 ### Documentation
 
@@ -4213,12 +4270,12 @@ New documentation covering how to interact with Smart Contracts using Taquito [h
 
 ### Improvements & Fixes
 
-* Add a `UnitType` symbol to the `MichelsonEncoder` [#221][[https://github.com/ecadlabs/taquito/issues/221](https://github.com/ecadlabs/taquito/issues/221)]
+* Add a `UnitType` symbol to the `MichelsonEncoder` [#221][[https://github.com/taquito-io/taquito/issues/221](https://github.com/taquito-io/taquito/issues/221)]
 * Improved test coverage throughout the project
 * Represent all Operation kinds as an ENUM
-* Fix for handling of Zarith numbers as reported by Doyensec's security audit [https://github.com/ecadlabs/taquito/issues/264](https://github.com/ecadlabs/taquito/issues/264)
-* Validate entrypoint name length as reported by Doyensec's security audit [https://github.com/ecadlabs/taquito/issues/265](https://github.com/ecadlabs/taquito/issues/265)
-* Improve [multi-sig integration test](https://github.com/ecadlabs/taquito/blob/f3a19c4682ba5af2073e72c5d06734860596f455/integration-tests/multisig-contract-scenario.spec.ts) example
+* Fix for handling of Zarith numbers as reported by Doyensec's security audit [https://github.com/taquito-io/taquito/issues/264](https://github.com/taquito-io/taquito/issues/264)
+* Validate entrypoint name length as reported by Doyensec's security audit [https://github.com/taquito-io/taquito/issues/265](https://github.com/taquito-io/taquito/issues/265)
+* Improve [multi-sig integration test](https://github.com/taquito-io/taquito/blob/f3a19c4682ba5af2073e72c5d06734860596f455/integration-tests/multisig-contract-scenario.spec.ts) example
 * Add the mutez option in send method for Smart contract abstraction #255
 
 ### CDN Bundle
@@ -4246,7 +4303,7 @@ Our integration tests for local forging work by forging many test cases using th
 
 #### Composite Forger
 
-A new CompositeForger API is available, that allows you to forge an operation using more than one forging method, such as nodes forge RPC and Local forger. This approach provides additional surety that your operation is correctly composed. The CompositeForger will use more than one forger to produce the operation bytes and check that the bytes from each forger are identical. If the operations differ, the API will throw an error. [#238](https://github.com/ecadlabs/taquito/pull/238)
+A new CompositeForger API is available, that allows you to forge an operation using more than one forging method, such as nodes forge RPC and Local forger. This approach provides additional surety that your operation is correctly composed. The CompositeForger will use more than one forger to produce the operation bytes and check that the bytes from each forger are identical. If the operations differ, the API will throw an error. [#238](https://github.com/taquito-io/taquito/pull/238)
 
 All Taquito integration tests that forge operations make use of the `CompositeForger` that relies on our local forger and the RPC based forger.
 
