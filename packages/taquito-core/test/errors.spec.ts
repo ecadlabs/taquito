@@ -8,6 +8,7 @@ import {
   PermissionDeniedError,
   InvalidAddressError,
   InvalidBlockHashError,
+  InvalidBlockIdError,
   InvalidDerivationPathError,
   InvalidHexStringError,
   InvalidMessageError,
@@ -120,6 +121,15 @@ describe('common error classes', () => {
         expect(error.message).toContain(`Invalid block hash "foo"`);
       }
     }
+  });
+
+  it('should throw an InvalidBlockIdError', () => {
+    const error = new InvalidBlockIdError('head+1', 'expected a hash, level or alias');
+    expect(error).toBeInstanceOf(ParameterValidationError);
+    expect(error.name).toBe('InvalidBlockIdError');
+    expect(error.blockId).toBe('head+1');
+    expect(error.message).toBe('Invalid block identifier "head+1"');
+    expect(error.errorDetail).toBe('expected a hash, level or alias');
   });
 
   it('should throw an InvalidBigMapParameterError', () => {

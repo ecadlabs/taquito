@@ -3799,11 +3799,11 @@ describe('RpcClient test', () => {
 
   describe('getBigMapExpr', () => {
     it('should query the right url and data', async () => {
-      await client.getBigMapExpr('1', '2');
+      await client.getBigMapExpr('1', 'exprtyY2HCDSTUoRSCW3ZhFeJEYH2MwD6oHxqsXpL8hPSXEoMXB2m2');
 
       expect(httpBackend.createRequest.mock.calls[0][0]).toEqual({
         method: 'GET',
-        url: 'root/chains/test/blocks/head/context/big_maps/1/2',
+        url: 'root/chains/test/blocks/head/context/big_maps/1/exprtyY2HCDSTUoRSCW3ZhFeJEYH2MwD6oHxqsXpL8hPSXEoMXB2m2',
       });
     });
   });

@@ -9,12 +9,12 @@ afterEach(() => {
 it('requests a finite values page at the selected chain and block', async () => {
   const backend = new HttpBackend();
   const request = vi.spyOn(backend, 'createRequest').mockResolvedValue([{ int: '42' }]);
-  const rpc = new RpcClient('https://rpc.invalid', 'other', backend);
+  const rpc = new RpcClient('https://rpc.invalid', 'NetXdQprcVkpaWU', backend);
   expect(await rpc.getBigMapValuesPage('123', { offset: 2, length: 1 }, { block: '42' })).toEqual([
     { int: '42' },
   ]);
   expect(request).toHaveBeenCalledExactlyOnceWith({
-    url: 'https://rpc.invalid/chains/other/blocks/42/context/big_maps/123',
+    url: 'https://rpc.invalid/chains/NetXdQprcVkpaWU/blocks/42/context/big_maps/123',
     method: 'GET',
     query: { offset: 2, length: 1 },
   });

@@ -26,7 +26,7 @@ it('sends exact aggregate-proof JSON through the real HTTP backend and preserves
   try {
     const address = server.address();
     if (address === null || typeof address === 'string') throw new Error('No TCP address');
-    const client = new RpcClient('http://127.0.0.1:' + address.port, 'custom');
+    const client = new RpcClient('http://127.0.0.1:' + address.port, 'NetXdQprcVkpaWU');
     const body = {
       public_key: fixtures.aggregate.public_key,
       proofs: fixtures.members.map((m) => m.overrideProof),

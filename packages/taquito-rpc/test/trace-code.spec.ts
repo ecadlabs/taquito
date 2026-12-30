@@ -257,12 +257,12 @@ async function withNode(
 it('posts run_code parameters to trace_code on the requested chain and block', async () => {
   const backend = new HttpBackend();
   const request = vi.spyOn(backend, 'createRequest').mockResolvedValue(shadownetResponse);
-  const client = new RpcClient('https://rpc.invalid/', 'custom', backend);
+  const client = new RpcClient('https://rpc.invalid/', 'NetXdQprcVkpaWU', backend);
 
   expect(await client.traceCode(params, { block: 'head~2' })).toBe(shadownetResponse);
   expect(request).toHaveBeenCalledExactlyOnceWith(
     {
-      url: 'https://rpc.invalid/chains/custom/blocks/head~2/helpers/scripts/trace_code',
+      url: 'https://rpc.invalid/chains/NetXdQprcVkpaWU/blocks/head~2/helpers/scripts/trace_code',
       method: 'POST',
     },
     params
