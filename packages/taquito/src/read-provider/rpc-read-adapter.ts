@@ -105,9 +105,8 @@ export class RpcReadAdapter implements TzReadProvider {
    * @returns Note: The code must be in the JSON format and not contain global constant
    */
   async getScript(contract: string, block: BlockIdentifier): Promise<ScriptedContracts> {
-    if (typeof this.rpc.getScript === 'function') {
-      return this.rpc.getScript(contract, { block: String(block) });
-    }
+    // Not /script: the node returns that one in its stored form, with addresses as bytes and right
+    // combs as sequences, while /storage, which later reads use, is in the readable form.
     const { script } = await this.rpc.getContract(contract, { block: String(block) });
     return script;
   }

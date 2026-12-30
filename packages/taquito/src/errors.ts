@@ -17,7 +17,20 @@ export class InvalidConfirmationCountError extends ParameterValidationError {
  *  Error that indicates that confirmation polling timed out
  */
 export class ConfirmationTimeoutError extends NetworkError {
-  constructor(public readonly message: string) {
+  /**
+   * @param message Error message
+   * @param cause Set by `WalletOperation` confirmation to the last failed read of a branch check
+   * that had not finished when the wait timed out
+   * @param offBranch Set by `WalletOperation` confirmation when the inclusion block was found not
+   * to be an ancestor of `headHash`, but it is not known whether the latest head's branch includes
+   * the operation: the search for a block that includes it again had not finished, or a check on
+   * a later head had not finished. It does not mean the operation was dropped.
+   */
+  constructor(
+    public readonly message: string,
+    public readonly cause?: unknown,
+    public readonly offBranch?: { inclusionBlockHash: string; headHash: string }
+  ) {
     super();
     this.name = 'ConfirmationTimeoutError';
   }
