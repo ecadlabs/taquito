@@ -4,14 +4,31 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { spawn } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
 const dir = path.join(__dirname, 'wire-bench');
 
-// Starts replay.js on a free port. With blockMs 0 the head only moves on advance().
+// Starts replay.js on a free port and returns its URL.
+async function start(t, args, onLog = () => {}) {
+  const child = spawn(process.execPath, [path.join(dir, 'replay.js'), ...args, '--port', '0']);
+  t.after(() => child.kill());
+  child.stderr.on('data', (chunk) => onLog(String(chunk)));
+  return new Promise((resolve, reject) => {
+    let stderr = '';
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk;
+      const m = /(?:serve|record) on (http:\/\/\S+)/.exec(stderr);
+      if (m) resolve(m[1]);
+    });
+    child.on('exit', (code) => reject(new Error(`replay.js exited with ${code}: ${stderr}`)));
+  });
+}
+
+// Serves the committed fixtures. With blockMs 0 the head only moves on advance().
 async function serve(t, blockMs = 0) {
-  const child = spawn(process.execPath, [
-    path.join(dir, 'replay.js'),
+  const url = await start(t, [
     'serve',
     '--fixture',
     path.join(dir, 'fixtures', 'shadownet-replay.json'),
@@ -19,19 +36,7 @@ async function serve(t, blockMs = 0) {
     path.join(dir, 'fixtures', 'shadownet-chain.json.gz'),
     '--block-ms',
     String(blockMs),
-    '--port',
-    '0',
   ]);
-  t.after(() => child.kill());
-  const url = await new Promise((resolve, reject) => {
-    let stderr = '';
-    child.stderr.on('data', (chunk) => {
-      stderr += chunk;
-      const m = /serve on (http:\/\/\S+)/.exec(stderr);
-      if (m) resolve(m[1]);
-    });
-    child.on('exit', (code) => reject(new Error(`replay.js exited with ${code}: ${stderr}`)));
-  });
   return {
     get: (p) => fetch(url + p).then(async (r) => ({ status: r.status, body: await r.json() })),
     reset: (chain) => fetch(`${url}/__bench/reset${chain ? '?chain=1' : ''}`, { method: 'POST' }),
@@ -98,4 +103,23 @@ test('moves the head on its own with --block-ms', async (t) => {
     assert.ok(next >= level, `head went back from ${level} to ${next}`);
     level = next;
   }
+});
+
+test('keeps error details out of the response when recording fails', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wire-bench-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const fixture = path.join(tmp, 'fixture.json');
+  fs.writeFileSync(fixture, JSON.stringify({ meta: { head: { hash: 'BL' } }, entries: {} }));
+  // fetch does not connect to port 1, so every upstream request fails.
+  let log = '';
+  const url = await start(
+    t,
+    ['record', '--upstream', 'http://127.0.0.1:1', '--fixture', fixture],
+    (text) => (log += text)
+  );
+
+  const res = await fetch(`${url}/version%c`);
+  assert.strictEqual(res.status, 502);
+  assert.deepStrictEqual(await res.json(), { error: 'recording failed, see the server log' });
+  assert.match(log, /recording failed: GET \/version%c [^]*fetch failed/);
 });

@@ -214,7 +214,8 @@ async function main() {
       save();
       send(res, r.status, text, contentType);
     } catch (e) {
-      send(res, 502, JSON.stringify({ error: String(e) }));
+      console.error('recording failed: %s', key, e);
+      send(res, 502, '{"error":"recording failed, see the server log"}');
     }
   });
 
