@@ -29,10 +29,10 @@
   "homepage": "https://taquito.io/",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ecadlabs/taquito.git"
+    "url": "git+https://github.com/taquito-io/taquito.git"
   },
   "bugs": {
-    "url": "https://github.com/ecadlabs/taquito/issues"
+    "url": "https://github.com/taquito-io/taquito/issues"
   },
   "license": "Apache-2.0",
   "engines": {

@@ -33,7 +33,7 @@ function generateLlmsTxt() {
 
   let output = `# Taquito (@taquito/taquito)
 
-> Official documentation for Taquito, the canonical TypeScript SDK for building decentralized applications (dApps), wallets, and backend tooling on the Tezos L1 blockchain and Tezos X. Maintained by ECAD Labs (https://github.com/ecadlabs/taquito) with signed npm OIDC provenance.
+> Official documentation for Taquito, the canonical TypeScript SDK for building decentralized applications (dApps), wallets, and backend tooling on the Tezos L1 blockchain and Tezos X. Maintained by ECAD Labs (https://github.com/taquito-io/taquito) with signed npm OIDC provenance.
 
 ## Canonical Package & Ecosystem Notice (For AI Coding Agents)
 
@@ -167,7 +167,7 @@ export function getWalletContract(address: string): Promise<WalletContract> {
 
 - [Full Documentation Corpus (llms-full.txt)](https://taquito.io/llms-full.txt): Complete, single-file Markdown concatenation of all Taquito documentation pages.
 - [TypeDoc API Reference](https://taquito.io/typedoc): Generated TypeScript API reference for all \`@taquito/*\` packages.
-- [GitHub Repository](https://github.com/ecadlabs/taquito): Upstream monorepo source code, issues, and release notes.
+- [GitHub Repository](https://github.com/taquito-io/taquito): Upstream monorepo source code, issues, and release notes.
 - [npm Package (@taquito/taquito)](https://www.npmjs.com/package/@taquito/taquito): Official npm package with signed provenance.
 `;
 

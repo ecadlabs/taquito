@@ -67,7 +67,7 @@ import { contractsAbi } from './contracts-abi';
 contractsLibrary.addContractAbi(contractsAbi);
 ```
 
-See the top-level [https://github.com/ecadlabs/taquito](https://github.com/ecadlabs/taquito) file for details on reporting issues, contributing and versioning.
+See the top-level [https://github.com/taquito-io/taquito](https://github.com/taquito-io/taquito) file for details on reporting issues, contributing and versioning.
 
 ## API Documentation
 

@@ -4,7 +4,7 @@ author: [David Kaminski]
 description: How a Beacon dApp pairs with a wallet over Matrix relays, how messages are encrypted, what a relay sees and what Beacon keeps in browser storage.
 ---
 
-`BeaconWallet` hides how it reaches a wallet. Most of the time that is what you want. When a connection hangs, a pairing fails on a phone, or you need to know what a relay operator can see, it helps to know what happens underneath. This page describes that for the Beacon SDK that Taquito ships, `@ecadlabs/beacon-*` from [ecadlabs/beacon-sdk-taquito-patches](https://github.com/ecadlabs/beacon-sdk-taquito-patches). It follows Beacon `4.9.0-ecad`, the version that `@taquito/beacon-wallet` 25.2.0 uses.
+`BeaconWallet` hides how it reaches a wallet. Most of the time that is what you want. When a connection hangs, a pairing fails on a phone, or you need to know what a relay operator can see, it helps to know what happens underneath. This page describes that for the Beacon SDK that Taquito ships, `@ecadlabs/beacon-*` from [taquito-io/beacon-sdk-taquito-patches](https://github.com/taquito-io/beacon-sdk-taquito-patches). It follows Beacon `4.9.0-ecad`, the version that `@taquito/beacon-wallet` 25.2.0 uses.
 
 It replaces the p2p-direct flow page from the AirGap Beacon docs, which are offline. That page showed two keys being swapped and left out the relay, the room, the pairing message and the acknowledgement.
 
@@ -111,7 +111,7 @@ After pairing, each `BeaconWallet` call sends one request to the wallet. The wal
 | `sign()` | `sign_payload_request`, answered by `sign_payload_response` |
 | `disconnect()` | `disconnect`, with no answer |
 
-The SDK also defines `broadcast_request`, `blockchain_request`, `change_account_request`, `proof_of_event_challenge_request` and `simulated_proof_of_event_challenge_request`, each with a matching `*_response` except `change_account_request`, plus `acknowledge`, `disconnect` and `error`. The [`BeaconMessageType`](https://github.com/ecadlabs/beacon-sdk-taquito-patches/blob/8c97846b6d380fef9707571d2a8044559fc565b7/packages/beacon-types/src/types/beacon/BeaconMessageType.ts) enum is the full list.
+The SDK also defines `broadcast_request`, `blockchain_request`, `change_account_request`, `proof_of_event_challenge_request` and `simulated_proof_of_event_challenge_request`, each with a matching `*_response` except `change_account_request`, plus `acknowledge`, `disconnect` and `error`. The [`BeaconMessageType`](https://github.com/taquito-io/beacon-sdk-taquito-patches/blob/8c97846b6d380fef9707571d2a8044559fc565b7/packages/beacon-types/src/types/beacon/BeaconMessageType.ts) enum is the full list.
 
 Only the wallet behind the active account can change the account or end the session. A paired wallet that is not active can remove only its own records.
 
@@ -128,7 +128,7 @@ The relay operator cannot read the messages. It does see:
 - who talks to whom, when, how much, and from which IP address,
 - the encrypted history, for as long as the relay keeps it.
 
-Since November 2026 the SDK also checks every message after pairing: the `senderId` inside it must match the key that decrypted it. Earlier versions did not check this, and did not check the pairing request `id`. See [GHSA-vh7x-6qwm-p785](https://github.com/ecadlabs/taquito/security/advisories/GHSA-vh7x-6qwm-p785).
+Since November 2026 the SDK also checks every message after pairing: the `senderId` inside it must match the key that decrypted it. Earlier versions did not check this, and did not check the pairing request `id`. See [GHSA-vh7x-6qwm-p785](https://github.com/taquito-io/taquito/security/advisories/GHSA-vh7x-6qwm-p785).
 
 ## After upgrading from an affected version
 
@@ -175,9 +175,9 @@ The dApp receives messages by long-polling the relay's `/sync` endpoint with a 3
 
 ## For wallet developers
 
-If you build a wallet, use `@ecadlabs/beacon-wallet` and its `WalletClient` instead of writing the protocol yourself. The parts you would have to get right are all on this page: the login signature, the room, the sealed-box pairing response with the request `id` copied from the QR code, the session-key encryption and the `acknowledge` before each response. For Node and React Native, start from the SDK's [Node support notes](https://github.com/ecadlabs/beacon-sdk-taquito-patches/blob/8c97846b6d380fef9707571d2a8044559fc565b7/docs/node-support.md).
+If you build a wallet, use `@ecadlabs/beacon-wallet` and its `WalletClient` instead of writing the protocol yourself. The parts you would have to get right are all on this page: the login signature, the room, the sealed-box pairing response with the request `id` copied from the QR code, the session-key encryption and the `acknowledge` before each response. For Node and React Native, start from the SDK's [Node support notes](https://github.com/taquito-io/beacon-sdk-taquito-patches/blob/8c97846b6d380fef9707571d2a8044559fc565b7/docs/node-support.md).
 
 `WalletClient` in `4.9.0-ecad` also checks two things for you:
 
-- **Disconnects.** A `disconnect` that arrives over Matrix or WalletConnect removes a peer only if it came from that peer's transport key. A paired dApp cannot disconnect another paired dApp by putting its `senderId` in the message. Extension disconnects still match on `senderId`. See [beacon-sdk-taquito-patches#284](https://github.com/ecadlabs/beacon-sdk-taquito-patches/pull/284).
-- **Sign requests.** A `sign_payload_request` whose payload does not fit its `signingType` gets an error response before your app sees it. An `operation` payload must be hex that starts with `03`, a `micheline` payload must be hex that starts with `05`, and a `raw` payload must not start with the `03` operation watermark. An unknown `signingType` is answered with `SIGNATURE_TYPE_NOT_SUPPORTED`, the other cases with `PARAMETERS_INVALID_ERROR`. See [beacon-sdk-taquito-patches#286](https://github.com/ecadlabs/beacon-sdk-taquito-patches/pull/286).
+- **Disconnects.** A `disconnect` that arrives over Matrix or WalletConnect removes a peer only if it came from that peer's transport key. A paired dApp cannot disconnect another paired dApp by putting its `senderId` in the message. Extension disconnects still match on `senderId`. See [beacon-sdk-taquito-patches#284](https://github.com/taquito-io/beacon-sdk-taquito-patches/pull/284).
+- **Sign requests.** A `sign_payload_request` whose payload does not fit its `signingType` gets an error response before your app sees it. An `operation` payload must be hex that starts with `03`, a `micheline` payload must be hex that starts with `05`, and a `raw` payload must not start with the `03` operation watermark. An unknown `signingType` is answered with `SIGNATURE_TYPE_NOT_SUPPORTED`, the other cases with `PARAMETERS_INVALID_ERROR`. See [beacon-sdk-taquito-patches#286](https://github.com/taquito-io/beacon-sdk-taquito-patches/pull/286).

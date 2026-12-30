@@ -38,6 +38,6 @@ they do not claim an independent PACK fixture for that un-packable type.
 
 Sources:
 
-- https://github.com/ecadlabs/taquito/issues/3004
+- https://github.com/taquito-io/taquito/issues/3004
 - https://github.com/trilitech/tezos-developer-docs/pull/422
 - https://gitlab.com/tezos/tzip/-/blob/master/proposals/tzip-26/tzip-26.md

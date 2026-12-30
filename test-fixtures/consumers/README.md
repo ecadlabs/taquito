@@ -3,7 +3,7 @@
 These checks install built Taquito tarballs outside the workspace. They cover
 public big-map methods, core and HTTP-utils compatibility, and Beacon wallet
 imports and declarations before the module migration in
-[#3345](https://github.com/ecadlabs/taquito/issues/3345). They do not remove UMD builds.
+[#3345](https://github.com/taquito-io/taquito/issues/3345). They do not remove UMD builds.
 
 Run on Linux, WSL or macOS. From the repository root:
 
