@@ -70,6 +70,17 @@ layout: ../layouts/MarkdownLayout.astro
 - HTTP GET requests can retry HTTP 429 responses within the existing shared retry budget. Valid `Retry-After` delays up to 30 seconds are honored, with the existing backoff used for missing or invalid headers. External aborts cancel rate-limit, gateway-status and transport retry waits.
 - The backoff between retries is `retryBaseMs * 2^n` plus jitter, as in 25.2.0. A backoff above 2^31 - 1 ms, which a timer runs after 1 ms, is now held at that limit instead.
 
+### `@taquito/http-utils` retry options
+
+- `new HttpBackend(timeout, options)` takes `HttpBackendOptions`: `retryCount`, `retryBaseMs` and `retryTransient500`. They set retries for one backend and also work in browsers. An option left out falls back to `TAQUITO_HTTP_RETRY_COUNT`, `TAQUITO_HTTP_RETRY_BASE_MS` or `TAQUITO_HTTP_RETRY_TRANSIENT_500`. The constructor throws `RangeError` for a `retryCount` that is not a non-negative integer or a `retryBaseMs` that is not a finite non-negative number.
+- With `retryTransient500: true`, the backend also retries an HTTP 500 that comes from a proxy or a briefly unavailable node. It is off by default and never applies to `/injection/operation`. The exported `isTransientHttp500Body` tells whether a response body counts as such an error.
+
+### `@taquito/contracts-library` type-only ABIs
+
+- `ContractsLibrary.addContract()` and the new `addContractAbi()` accept a contract's `parameter` and `storage` types, with optional views, events and entrypoints, in place of the full script. `{ script, entrypoints }` still works. For these contracts the storage is read from the node.
+- The new `taquito-pull-contracts` command reads scripts from a node and writes their ABIs as a TypeScript module or a JSON file.
+- New exports: `abiToScript`, `deriveEntrypoints`, `extractContractAbi`, `formatContractAbisModule`, `isContractAbi`, `InvalidScriptFormatError` and the ABI types.
+
 ### `@taquito/rpc` identifiers in RPC paths
 
 - `RpcClient` now checks each identifier it puts into a URL path and throws before sending the request when one is invalid. Most of these values used to reach the node and come back as an HTTP error, and a value containing `/`, `?`, `#` or `..` could change which route was requested on the same node.
@@ -105,6 +116,7 @@ layout: ../layouts/MarkdownLayout.astro
 - `RpcReadAdapter` and `RpcClientCache` now call `getCounter`, `getBlockHeaderShell` and `getOperationHashes` when the RPC client has them, instead of `getContract`, `getBlockHeader` and `getBlock`. A client that overrides one of the older methods, in a subclass or on the instance, without overriding the narrower one keeps getting the older call, so the override still applies.
 - `RpcReadAdapter.getCounter` still returns `"0"` for a `KT1` address. The node has no counter route for originated contracts, so the adapter reads the contract for them as before.
 - Contract API operations (not wallet ones) read skipped levels and branch checks during confirmation as block summaries (`getBlockHeaderShell` or `getBlockHeader`, and `getOperationHashes`) instead of full blocks. New heads still come from `subscribeBlock('head')` as full blocks. The protected `Operation.getInclusionBlock()` and `_includedInBlock` give the full block, as in 25.2.0. When a skipped level or a branch check found the inclusion, the full block is read once, when a subclass first asks for it. The new protected `getInclusionSummary()` returns what polling read, without that extra read.
+- `TzReadProvider` has a new optional method, `getBlockConfirmationSummary`. Its return type `BlockConfirmationSummary` is exported from `@taquito/taquito`. Custom read providers without the method keep working and read full blocks.
 
 ### `@taquito/taquito` contract code cache
 
