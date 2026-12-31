@@ -1223,6 +1223,35 @@ describe('WalletOperation', () => {
       ]);
     });
 
+    it('ignores a failed read of a skipped level once a newer head has arrived', async () => {
+      const inclusion = chainBlock(validBlockHashA, 10, blockHash1, true);
+      const level11 = chainBlock(validBlockHashB, 11, validBlockHashA);
+      const level12 = chainBlock(validBlockHashC, 12, validBlockHashB);
+      const level13 = chainBlock(validBlockHashD, 13, validBlockHashC);
+      let failFirstRead: (error: Error) => void = () => undefined;
+      const readProvider = {
+        getBlock: vi
+          .fn()
+          .mockImplementationOnce(() => new Promise((_, reject) => (failFirstRead = reject)))
+          .mockImplementation(async (level: number) => (level === 11 ? level11 : level12)),
+      };
+      const heads = new Subject<BlockResponse>();
+      const op = new WalletOperation(
+        opHash,
+        { config: {}, readProvider } as unknown as Context,
+        heads
+      );
+      const pending = op.confirmation(3);
+
+      heads.next(inclusion);
+      heads.next(level12);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      heads.next(level13);
+      failFirstRead(new HttpResponseError('Http error response: (500)', 500, '', '', 'http://rpc'));
+
+      expect(await pending).toMatchObject({ currentConfirmation: 3, completed: true });
+    });
+
     it('restarts the count when a reorg moves the inclusion to a later level', async () => {
       const inclusion = chainBlock(validBlockHashA, 10, blockHash1, true);
       const onInclusion = chainBlock(validBlockHashB, 11, validBlockHashA);

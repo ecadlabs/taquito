@@ -10,6 +10,7 @@ import {
   of,
   range,
   ReplaySubject,
+  throwError,
 } from 'rxjs';
 import {
   catchError,
@@ -110,7 +111,11 @@ export class WalletOperation {
       const missed = Math.max(0, newHead.header.level - prevHead - 1);
       return range(prevHead + 1, missed).pipe(
         concatMap((level) => this.context.readProvider.getBlock(level)),
-        endWith(newHead)
+        endWith(newHead),
+        // A newer head has replaced this one, so its skipped levels are no longer needed.
+        catchError((error: unknown) =>
+          newHead.hash === this.latestHeadHash ? throwError(() => error) : EMPTY
+        )
       );
     }),
     tap((newHead) => (this.lastHead = newHead)),
