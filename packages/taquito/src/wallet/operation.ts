@@ -310,12 +310,33 @@ export class WalletOperation {
     // The branch changed without an observed replacement at the old inclusion
     // level. Check the replacement blocks by hash before reporting a reorg.
     let block = head;
-    for (let i = 0; i < Math.min(distance, MAX_REINCLUSION_SEARCH); i++) {
+    let searched = 0;
+    const readParent = async () => {
       const hash = block.header.predecessor;
-      if (!isBlockHashIdentifier(hash)) break;
+      if (!isBlockHashIdentifier(hash)) return undefined;
       const parent = await read(() => readProvider.getBlock(hash));
-      if (parent.hash !== hash || parent.header.level !== block.header.level - 1) break;
+      if (parent.hash !== hash || parent.header.level !== block.header.level - 1) return undefined;
+      searched++;
+      return parent;
+    };
+    while (block.header.level > inclusion.header.level && searched < MAX_REINCLUSION_SEARCH) {
+      const parent = await readParent();
+      if (!parent) return undefined;
       if (this.recordInclusion(parent)) return parent;
+      block = parent;
+    }
+    if (block.header.level !== inclusion.header.level) return undefined;
+
+    // A reorg of two or more levels can include the operation again below the old inclusion
+    // level. Search down to the block that both branches share.
+    let oldAncestor = inclusion.header.predecessor;
+    while (block.header.predecessor !== oldAncestor && searched < MAX_REINCLUSION_SEARCH) {
+      const parent = await readParent();
+      if (!parent) return undefined;
+      if (this.recordInclusion(parent)) return parent;
+      const below = oldAncestor;
+      if (!isBlockHashIdentifier(below)) return undefined;
+      oldAncestor = await read(() => readProvider.getBlockHash(`${below}~1`));
       block = parent;
     }
   }
@@ -388,8 +409,8 @@ export class WalletOperation {
     const inclusion = this.latestInclusion ?? firstInclusion;
     const distance = head.header.level - inclusion.header.level;
     if (distance + 1 < conf) return of(inclusion);
-    if (distance === 0 && inclusion.hash !== head.hash) return of(this.orphan(inclusion, head));
     if (
+      (distance === 0 && inclusion.hash !== head.hash) ||
       (distance === 1 &&
         head.header.predecessor !== undefined &&
         head.header.predecessor !== inclusion.hash) ||

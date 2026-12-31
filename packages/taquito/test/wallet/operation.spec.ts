@@ -421,6 +421,12 @@ describe('WalletOperation', () => {
     const validBlockHashE = 'BKjCKsditsV3M8Xgk9H5RJMxovN49Ac3CKK32KNtuyhQoXrcbCS';
     const validBlockHashF = 'BM6NRnbjdWqknmErSjMmkh49NjaVqq64TNmKTsdQRaWke5iqHpz';
 
+    const hashAt = (n: number) =>
+      b58Encode(
+        new Uint8Array(32).map((_, i) => (i === 0 ? n & 0xff : i === 1 ? n >> 8 : 9)),
+        PrefixV2.BlockHash
+      );
+
     const chainBlock = (hash: string, level: number, predecessor: string, withOp = false) =>
       ({
         hash,
@@ -752,11 +758,6 @@ describe('WalletOperation', () => {
     });
 
     describe('timeout during an unfinished branch check', () => {
-      const hashAt = (n: number) =>
-        b58Encode(
-          new Uint8Array(32).map((_, i) => (i === 0 ? n & 0xff : i === 1 ? n >> 8 : 9)),
-          PrefixV2.BlockHash
-        );
       const serverError = () =>
         new HttpResponseError('Http error response: (500)', 500, '', '', 'http://rpc');
       const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -1052,6 +1053,79 @@ describe('WalletOperation', () => {
         expect(error).toBeInstanceOf(ConfirmationTimeoutError);
         expect(error).toMatchObject({ offBranch: undefined, cause: expect.any(HttpResponseError) });
       });
+    });
+
+    const timedOut = () =>
+      timer(0).pipe(
+        map(() => {
+          throw new ConfirmationTimeoutError('Confirmation polling timed out');
+        })
+      );
+
+    it.each([
+      ['one level', 1],
+      ['two levels', 2],
+    ])(
+      'finds the operation %s below the old inclusion level after a deeper reorg',
+      async (_, depth) => {
+        // Old branch: 9 <- 10 <- 11 <- 12 with the operation in 12.
+        const shared = validBlockHashF;
+        const old10 = chainBlock(hashAt(41), 10, shared);
+        const old11 = chainBlock(hashAt(42), 11, depth === 1 ? old10.hash : hashAt(40));
+        const inclusion = chainBlock(validBlockHashA, 12, old11.hash, true);
+        // New branch: it leaves the old one below the new inclusion and includes the operation
+        // again at level 12 - depth.
+        const new10 = depth === 2 ? chainBlock(hashAt(43), 10, shared, true) : old10;
+        const new11 = chainBlock(hashAt(44), 11, new10.hash, depth === 1);
+        const new12 = chainBlock(validBlockHashB, 12, new11.hash);
+        const new13 = chainBlock(validBlockHashC, 13, new12.hash);
+        const blocks = new Map([new10, new11, new12].map((block) => [block.hash, block]));
+        const readProvider = {
+          getBlock: vi.fn(async (hash: string) => blocks.get(hash)),
+          // Only the old branch is asked for an ancestor: the block below old level 11.
+          getBlockHash: vi.fn(async () => (depth === 1 ? old10.hash : hashAt(40))),
+        };
+        const op = new WalletOperation(
+          opHash,
+          { config: {}, readProvider } as unknown as Context,
+          concat(of(inclusion, new12, new13), timedOut())
+        );
+
+        const result = await op.confirmation(2);
+
+        // Level 12 only replaces the old inclusion block. The search runs at level 13.
+        expect(result).toMatchObject({
+          block: new13,
+          currentConfirmation: depth + 2,
+          completed: true,
+        });
+        expect(await op['getInclusionBlock']()).toBe(depth === 1 ? new11 : new10);
+      }
+    );
+
+    it('reports a reorg when the new branch reaches the shared block without the operation', async () => {
+      const old10 = chainBlock(hashAt(51), 10, validBlockHashF);
+      const old11 = chainBlock(hashAt(52), 11, old10.hash);
+      const inclusion = chainBlock(validBlockHashA, 12, old11.hash, true);
+      const new11 = chainBlock(hashAt(53), 11, old10.hash);
+      const new12 = chainBlock(validBlockHashB, 12, new11.hash);
+      const new13 = chainBlock(validBlockHashC, 13, new12.hash);
+      const blocks = new Map([new11, new12].map((block) => [block.hash, block]));
+      const readProvider = {
+        getBlock: vi.fn(async (hash: string) => blocks.get(hash)),
+        getBlockHash: vi.fn(async () => old10.hash),
+      };
+      const op = new WalletOperation(
+        opHash,
+        { config: {}, readProvider } as unknown as Context,
+        concat(of(inclusion, new12, new13), timedOut())
+      );
+
+      await expect(op.confirmation(2)).rejects.toThrow(OperationReorgError);
+      // The search reads levels 12 and 11 of the new branch and stops at level 10, which both
+      // branches share.
+      expect(readProvider.getBlock.mock.calls).toEqual([[new12.hash], [new11.hash]]);
+      expect(readProvider.getBlockHash.mock.calls).toEqual([[`${old11.hash}~1`]]);
     });
 
     it('restarts the count when a reorg moves the inclusion to a later level', async () => {
