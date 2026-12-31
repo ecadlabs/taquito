@@ -98,19 +98,25 @@ const delaysBetweenRequests = async (
   return sentAt.slice(1).map((time, index) => time - sentAt[index]);
 };
 
-// setTimeout fires delays of 2^31 ms or more after 1 ms, so a large backoff would retry at once.
-// Capped backoffs keep their jitter so that clients do not retry in lockstep.
-// Below the cap the documented `retryBaseMs * 2^n` plus jitter applies unchanged.
+// setTimeout fires delays of 2^31 ms or more after 1 ms, so a larger backoff would retry at once.
+// Below that limit the backoff is `retryBaseMs * 2^n` plus jitter, as in 25.2.0.
 it.each([
-  { retryCount: 1, retryBaseMs: 2 ** 31, draws: [0], delays: [29999] },
-  { retryCount: 1, retryBaseMs: 2 ** 31, draws: [0.9999], delays: [15001] },
+  { retryCount: 1, retryBaseMs: 2 ** 31, draws: [0], delays: [2 ** 31 - 1] },
+  { retryCount: 1, retryBaseMs: 2 ** 31, draws: [0.9999], delays: [2 ** 31 - 1] },
   { retryCount: 2, retryBaseMs: 12000, draws: [0, 0], delays: [12000, 24000] },
   {
     retryCount: 6,
     retryBaseMs: 5000,
     draws: [0, 0.5, 0.99, 0.25, 0.75, 0.1],
-    delays: [5000, 12500, 24950, 28749, 26249, 29499],
+    delays: [5000, 12500, 24950, 41250, 83750, 160500],
   },
-])('keeps each backoff under 30 seconds (%o)', async ({ draws, delays, ...options }) => {
+  // The CI settings of this repository: about two minutes before a read fails.
+  {
+    retryCount: 7,
+    retryBaseMs: 1000,
+    draws: [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5],
+    delays: [1500, 2500, 4500, 8500, 16500, 32500, 64500],
+  },
+])('doubles the backoff up to the timer limit (%o)', async ({ draws, delays, ...options }) => {
   expect(await delaysBetweenRequests(options, [...draws])).toEqual(delays);
 });

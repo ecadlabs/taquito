@@ -68,6 +68,7 @@ layout: ../layouts/MarkdownLayout.astro
 ### GET rate-limit retries
 
 - HTTP GET requests can retry HTTP 429 responses within the existing shared retry budget. Valid `Retry-After` delays up to 30 seconds are honored, with the existing backoff used for missing or invalid headers. External aborts cancel rate-limit, gateway-status and transport retry waits.
+- The backoff between retries is `retryBaseMs * 2^n` plus jitter, as in 25.2.0. A backoff above 2^31 - 1 ms, which a timer runs after 1 ms, is now held at that limit instead.
 
 ### `@taquito/rpc` identifiers in RPC paths
 
