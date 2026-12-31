@@ -1,7 +1,7 @@
 import { Uint8ArrayConsumer } from '../uint8array-consumer';
 import { Encoder } from '../encoder';
 import { opMappingReverse, opMapping } from '../constants';
-import { decodeUtf8, encodeUtf8ToHex, pad, toHexString } from '../utils';
+import { canonicalInteger, decodeUtf8, encodeUtf8ToHex, pad, toHexString } from '../utils';
 import { OperationDecodingError, UnexpectedMichelsonValueError } from '../errors';
 import { InvalidHexStringError } from '@taquito/core';
 
@@ -163,13 +163,15 @@ export const stringDecoder = (value: Uint8ArrayConsumer): StringValue => {
  * byte, with the sign in bit 6) and 7 bits (following bytes), least significant group first.
  * Bit 7 marks that another byte follows.
  *
- * @throws {@link UnexpectedMichelsonValueError} if `int` is not a string matching `-?[0-9]+`
+ * @throws {@link UnexpectedMichelsonValueError} if `int` is not a decimal integer string
  */
 export const intEncoder: Encoder<IntValue> = ({ int }) => {
-  if (typeof int !== 'string' || !/^-?\d+$/.test(int)) {
+  // Also accepts the spellings that 25.2.0 encoded as the same integer, such as `+5` or `1.0`.
+  const canonical = canonicalInteger(int);
+  if (canonical === undefined) {
     throw new UnexpectedMichelsonValueError(`int: ${JSON.stringify(int)}`);
   }
-  let magnitude = BigInt(int);
+  let magnitude = BigInt(canonical);
   const negative = magnitude < 0n;
   if (negative) {
     magnitude = -magnitude;

@@ -46,8 +46,9 @@ describe('Zarith', () => {
   });
 
   test('Reject values that are not natural numbers in decimal', () => {
-    // These used to forge as 00, 0-1, 01.8 or a silently trimmed value.
-    for (const value of ['', ' ', ' 1', '-1', '+5', '1.0', '1.5', '-0']) {
+    // These used to forge as 00, 0-1 or 01.8. Spellings of a whole number such as ' 1', '+5',
+    // '1.0' and '-0' forged as that number and are still accepted.
+    for (const value of ['', ' ', '-1', '1.5']) {
       expect(() => zarithEncoder(value)).toThrow(TypeError);
     }
   });

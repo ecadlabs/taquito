@@ -28,7 +28,7 @@ describe('fixed-width integers', () => {
     expect(codec.decoder(hex)).toBe(value);
   });
 
-  it.each([1e21, 1e-7, 1.5, NaN, Infinity, '1.5', '123abc', '1e2', ' 1', '+1', '', null, true])(
+  it.each([1e21, 1e-7, 1.5, NaN, Infinity, '1.5', '123abc', '1e2', '', null, true])(
     'rejects %j without truncation or coercion',
     (value) => {
       expect(() => slot.encoder(value)).toThrow(TypeError);

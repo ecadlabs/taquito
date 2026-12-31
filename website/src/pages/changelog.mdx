@@ -60,7 +60,7 @@ layout: ../layouts/MarkdownLayout.astro
 
 ### `@taquito/local-forging` integer validation
 
-- Use decimal digit strings for Zarith fields such as `fee`, `counter` and `amount`. Other inputs throw `TypeError`. Michelson `int` literals must match `-?[0-9]+` or the codec throws `UnexpectedMichelsonValueError`.
+- Use decimal digit strings for Zarith fields such as `fee`, `counter` and `amount`. Values that are not whole numbers throw `TypeError`. Michelson `int` literals that are not whole numbers throw `UnexpectedMichelsonValueError`. See the number spellings section below for the accepted forms.
 - Fixed-width encoders reject fractions, incomplete decimal strings and out-of-range values with `TypeError`. The codec treats `slot` as unsigned 16-bit and DAL `slot_index` as unsigned 8-bit. Voting periods accept signed 32-bit integers. Levels and rounds require nonnegative 32-bit signed integers.
 - Decoded Zarith values of 10^21 and above are now exact decimals instead of `1e+21`.
 - `@taquito/local-forging` no longer depends on `bignumber.js`.
@@ -136,7 +136,8 @@ layout: ../layouts/MarkdownLayout.astro
 
 ### `@taquito/local-forging` number spellings
 
-- Number spellings that used to be accepted now throw. Zarith fields reject `"1.0"`, `"1."`, `" 1"`, `"+1"` and `"-0"` with `TypeError`. Michelson `int` values reject `"+5"`, `" 5"`, `"1.0"` and `""` with `UnexpectedMichelsonValueError`. The 16-bit `slot` field rejects `-1` with `TypeError`; it used to encode it as `ffff`, the same bytes as `65535`.
+- Number spellings that 25.2.0 encoded as the integer they spell are still accepted: surrounding whitespace, a leading `+` and a fraction of zeros, such as `" 1"`, `"+1"` and `"1.0"`, and `"-0"` for zero. They forge the same bytes as the plain decimal.
+- Spellings that 25.2.0 encoded as a different value now throw. Zarith fields reject `""`, `"-1"` and `"1.5"` with `TypeError`. Michelson `int` values reject `""` and `"1.5"` with `UnexpectedMichelsonValueError`. Fixed-width fields reject `"7.5"` and `""`, which used to forge as `7` and `0`. The 16-bit `slot` field rejects `-1` with `TypeError`; it used to encode it as `ffff`, the same bytes as `65535`.
 
 ### Node.js 26 LTS support
 
