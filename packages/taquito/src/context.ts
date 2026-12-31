@@ -16,6 +16,7 @@ import { ParserProvider } from './parser/interface';
 import { MichelCodecParser } from './parser/michel-codec-parser';
 import { Packer } from './packer/interface';
 import { MichelCodecPacker } from './packer/michel-codec-packer';
+import { RpcPacker } from './packer/rpc-packer';
 import { BehaviorSubject } from 'rxjs';
 import { GlobalConstantsProvider } from './global-constants/interface-global-constants-provider';
 import { NoopGlobalConstantsProvider } from './global-constants/noop-global-constants-provider';
@@ -52,10 +53,10 @@ export interface ConfigConfirmation {
    */
   maxFeeMutez?: number;
   /**
-   * Cache immutable contract definitions (code, entrypoints, and parsed schemas) in memory
-   * across repeated `.at()` calls on the same RPC / read provider. Defaults to `true`.
-   * Set to `false` to disable contract definition memoization. `TezosToolkit.clearContractCache()`
-   * empties the cache.
+   * Cache immutable contract definitions (code and entrypoints) in memory across repeated
+   * `.at()` calls on the same RPC / read provider. Every call builds its own script, entrypoints
+   * and schemas from the cached definition. Defaults to `false`.
+   * Set to `true` to turn the cache on. `TezosToolkit.clearContractCache()` empties it.
    */
   cacheContractDefinitions?: boolean;
 }
@@ -123,7 +124,8 @@ export class Context {
     this.operationFactory = new OperationFactory(this);
     this._walletProvider = wallet ? wallet : new LegacyWalletProvider(this);
     this._parser = parser ? parser : new MichelCodecParser(this);
-    this._packer = packer ? packer : new MichelCodecPacker();
+    // Valid keys are packed locally; the node still checks the rest, as RpcPacker did.
+    this._packer = packer ? packer : new MichelCodecPacker(new RpcPacker(this));
     this._globalConstantsProvider = globalConstantsProvider
       ? globalConstantsProvider
       : new NoopGlobalConstantsProvider();
@@ -315,7 +317,7 @@ export class Context {
     return !(this.signer instanceof NoopSigner);
   }
 
-  /** Clear cached immutable contract definitions and parsed schemas. */
+  /** Clear cached immutable contract definitions. */
   clearContractCache(): void {
     this.contractDefinitionCache.clear();
   }

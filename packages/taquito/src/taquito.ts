@@ -17,6 +17,7 @@ import { GlobalConstantsProvider } from './global-constants/interface-global-con
 import { NoopGlobalConstantsProvider } from './global-constants/noop-global-constants-provider';
 import { Packer } from './packer/interface';
 import { MichelCodecPacker } from './packer/michel-codec-packer';
+import { RpcPacker } from './packer/rpc-packer';
 import { TzReadProvider } from './read-provider/interface';
 import { RpcReadAdapter } from './read-provider/rpc-read-adapter';
 import { PreparationProvider } from './prepare/interface';
@@ -282,7 +283,8 @@ export class TezosToolkit {
 
   /**
    * Sets Packer provider on the Tezos Taquito instance.
-   * Defaults to `MichelCodecPacker` for local packing without RPC round-trips.
+   * Defaults to `MichelCodecPacker`, which packs valid values locally and sends the others to the
+   * node's `pack_data` so that invalid values are still rejected.
    *
    * @param packer packer to use to interact with the Tezos network
    *
@@ -291,7 +293,7 @@ export class TezosToolkit {
    */
   setPackerProvider(packer?: SetProviderOptions['packer']) {
     if (!this._options.packer && typeof packer === 'undefined') {
-      const p = new MichelCodecPacker();
+      const p = new MichelCodecPacker(new RpcPacker(this._context));
       this._context.setDefaultPacker(p);
       this._options.packer = p;
     } else if (typeof packer !== 'undefined') {
@@ -462,7 +464,7 @@ export class TezosToolkit {
   }
 
   /**
-   * Drop the contract code, entrypoints and parsed schemas that `contract.at()` and
+   * Drop the contract code and entrypoints that `contract.at()` and
    * `wallet.at()` cache for `head` (see `config.cacheContractDefinitions`). A long-running
    * process can call this after a protocol migration, which can rewrite contract code.
    *

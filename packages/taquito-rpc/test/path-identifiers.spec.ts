@@ -63,6 +63,17 @@ describe('block identifiers', () => {
     `${BLOCK_HASH}~2`,
     `${BLOCK_HASH}-2`,
     `${BLOCK_HASH}+2`,
+    // OCaml integer syntax and delimiter forms that Octez also parses and 25.2.0 sent unchanged.
+    'head~0x2',
+    'head~0o2',
+    'head~0b10',
+    'head~1_0',
+    'head~',
+    '~head',
+    '+5',
+    '-0',
+    '0x5',
+    '1_000',
   ];
 
   it.each(valid)('sends %s unchanged', async (block) => {
@@ -91,13 +102,9 @@ describe('block identifiers', () => {
     '-1',
     '1.5',
     'head~2~3',
-    // Octez parses the next five; Taquito accepts a subset without them.
-    'head~',
-    '~head',
-    '+5',
-    '-0',
-    'head~0x2',
+    'head~+2',
     'head~-1',
+    'head~ 2',
     'Head',
     ' head',
     'BLnotahash',

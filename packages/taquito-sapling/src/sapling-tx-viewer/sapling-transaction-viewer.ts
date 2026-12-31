@@ -72,7 +72,9 @@ export class SaplingTransactionViewer {
    */
   async getIncomingAndOutgoingTransactionsRaw() {
     const incoming = [];
-    const outgoing = [];
+    // Declared with an optional position so that objects written for 25.2.0, which had none,
+    // still type-check. Every entry built here has one.
+    const outgoing: Array<Omit<Input, 'position'> & { position?: number }> = [];
 
     const { commitments_and_ciphertexts, nullifiers } = await this.getSaplingDiff();
 

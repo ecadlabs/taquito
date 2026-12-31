@@ -14,8 +14,10 @@ export interface SaplingIncomingTransaction {
   /**
    * Index of the note in the pool's commitment list. A note the viewing key both sent and received,
    * such as change from a spend, appears in `incoming` and `outgoing` with the same position.
+   * `SaplingTransactionViewer` always sets it. It is optional so that objects built without it,
+   * such as fixtures written for earlier versions, still type-check.
    */
-  position: number;
+  position?: number;
 }
 
 export interface SaplingOutgoingTransaction {
@@ -25,8 +27,10 @@ export interface SaplingOutgoingTransaction {
   /**
    * Index of the note in the pool's commitment list. A note the viewing key both sent and received,
    * such as change from a spend, appears in `incoming` and `outgoing` with the same position.
+   * `SaplingTransactionViewer` always sets it. It is optional so that objects built without it,
+   * such as fixtures written for earlier versions, still type-check.
    */
-  position: number;
+  position?: number;
 }
 
 export interface SaplingTransaction {

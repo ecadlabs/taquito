@@ -31,7 +31,7 @@ import {
   stripLengthPrefixFromBytes,
 } from './michelson/codec';
 import { Uint8ArrayConsumer } from './uint8array-consumer';
-import { decodeUtf8, encodeUtf8ToHex, pad, toHexString } from './utils';
+import { canonicalInteger, decodeUtf8, encodeUtf8ToHex, pad, toHexString } from './utils';
 import {
   InvalidAddressError,
   InvalidContractAddressError,
@@ -173,9 +173,9 @@ export const delegateEncoder = (val: string) => {
 };
 
 const fixedWidthEncoder = (min: number, max: number, hexLength: number) => {
-  const decimal = min < 0 ? /^-?\d+$/ : /^\d+$/;
   return (value: number | string): string => {
-    const num = typeof value === 'string' && decimal.test(value) ? Number(value) : value;
+    const canonical = canonicalInteger(value);
+    const num = canonical !== undefined ? Number(canonical) : value;
     if (typeof num !== 'number' || !Number.isInteger(num) || num < min || num > max) {
       throw new TypeError(`Expected an integer between ${min} and ${max}, got ${value}`);
     }
@@ -345,12 +345,15 @@ export const smartRollupCommitmentHashDecoder = (val: Uint8ArrayConsumer) => {
 };
 
 /**
- * Reads a natural number written as decimal digits, as the Octez RPC schema requires.
- * Returns `undefined` for anything else, including `''`, `'-1'`, `'1.5'` and `' 1'`, which
- * the previous BigNumber parser turned into `00`, `0-1` or non-hex output.
+ * Reads a natural number written as decimal digits, as the Octez RPC schema requires, or in one
+ * of the spellings that 25.2.0 also encoded as that number, such as `'+1'`, `' 1'` or `'1.0'`.
+ * Returns `undefined` for anything else, including `''`, `'-1'` and `'1.5'`, which the previous
+ * BigNumber parser turned into `00`, `0-1` or non-hex output.
  */
-const parseNatural = (n: unknown): bigint | undefined =>
-  typeof n === 'string' && /^\d+$/.test(n) ? BigInt(n) : undefined;
+const parseNatural = (n: unknown): bigint | undefined => {
+  const canonical = canonicalInteger(n);
+  return canonical !== undefined && !canonical.startsWith('-') ? BigInt(canonical) : undefined;
+};
 
 /** Encodes a natural number as Zarith: 7 bits per byte, least significant group first. */
 export const zarithEncoder = (n: string): string => {

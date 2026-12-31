@@ -189,14 +189,14 @@ try {
 
 ### Cache contract definitions
 
-`Tezos.contract.at()` and `Tezos.wallet.at()` at `head` keep the contract code, entry points and parsed schemas in memory. A later `at()` for the same address on the same RPC client reads only the storage. The cache holds up to 256 contracts per RPC client and drops the least recently used one first. `atExactBlock()`, and `at()` at an earlier block, do not use the cache. Neither does a toolkit with a `ContractsLibrary` extension, because each `at()` call then wraps the read provider in a new object.
+`Tezos.contract.at()` and `Tezos.wallet.at()` read the contract code, the entry points and the storage on every call. Set `config.cacheContractDefinitions` to `true` to keep the code and entry points read at `head` in memory. Each call builds its own script, entry points and schemas from them, so changing the objects of one contract never changes another. A later `at()` for the same address on the same RPC client reads only the storage. The cache holds up to 256 contracts per RPC client and drops the least recently used one first. `atExactBlock()`, and `at()` at an earlier block, do not use the cache. Neither does a toolkit with a `ContractsLibrary` extension, because each `at()` call then wraps the read provider in a new object.
 
-Set `config.cacheContractDefinitions` to `false` to turn the cache off. A long-running process can call `Tezos.clearContractCache()` after a protocol migration, which can rewrite contract code.
+The cache is off by default. A long-running process can call `Tezos.clearContractCache()` after a protocol migration, which can rewrite contract code.
 
 ```typescript
-Tezos.setProvider({ config: { cacheContractDefinitions: false } });
+Tezos.setProvider({ config: { cacheContractDefinitions: true } });
 
-// or keep the cache and empty it when needed
+// empty the cache when needed
 Tezos.clearContractCache();
 ```
 

@@ -6,6 +6,7 @@ import { defaultRPCOptions, RpcClientInterface, RPCOptions } from '../rpc-client
 import {
   normalizeBigMapPagination,
   normalizeSaplingDiffOffsets,
+  prefersNarrowRead,
   type SaplingDiffQueryArguments,
 } from '../utils/utils';
 import {
@@ -128,12 +129,31 @@ export class RpcClientCache implements RpcClientInterface {
   ) {}
 
   /**
-   * Returns a copy of the cached entries, keyed by cache key. Entries added later do not appear
-   * in it, and deleting a key from it does not change the cache; use `deleteAllCachedData()` to
-   * clear the cache.
+   * Returns a live view of the cached entries, keyed by cache key. Entries added later appear in it,
+   * and deleting a key from it removes that entry from the cache. Use `deleteAllCachedData()` to
+   * clear the whole cache.
    */
   getAllCachedData(): CachedDataInterface {
-    return Object.fromEntries(this._cache);
+    const cache = this._cache;
+    const remove = (key: string) => this.remove(key);
+    return new Proxy({} as CachedDataInterface, {
+      get: (_target, key) => (typeof key === 'string' ? cache.get(key) : undefined),
+      set: (_target, key, value: CachedEntry) => {
+        if (typeof key !== 'string') return false;
+        cache.set(key, value);
+        return true;
+      },
+      has: (_target, key) => typeof key === 'string' && cache.has(key),
+      deleteProperty: (_target, key) => {
+        if (typeof key === 'string') remove(key);
+        return true;
+      },
+      ownKeys: () => [...cache.keys()],
+      getOwnPropertyDescriptor: (_target, key) => {
+        if (typeof key !== 'string' || !cache.has(key)) return undefined;
+        return { value: cache.get(key), writable: true, enumerable: true, configurable: true };
+      },
+    });
   }
   /**
    * Remove all the data in the cache.
@@ -591,7 +611,8 @@ export class RpcClientCache implements RpcClientInterface {
       return this.get(key);
     } else {
       const response =
-        typeof this.rpcClient.getCounter === 'function'
+        prefersNarrowRead(this.rpcClient, ['getCounter'], ['getContract']) &&
+        this.rpcClient.getCounter
           ? this.rpcClient.getCounter(address, { block })
           : this.rpcClient.getContract(address, { block }).then(({ counter }) => counter || '0');
       this.put(key, response);
@@ -845,7 +866,8 @@ export class RpcClientCache implements RpcClientInterface {
       return this.get(key);
     } else {
       const response =
-        typeof this.rpcClient.getBlockHeaderShell === 'function'
+        prefersNarrowRead(this.rpcClient, ['getBlockHeaderShell'], ['getBlockHeader']) &&
+        this.rpcClient.getBlockHeaderShell
           ? this.rpcClient.getBlockHeaderShell({ block })
           : this.getBlockHeader({ block }).then((header) => ({
               level: header.level,
@@ -876,7 +898,8 @@ export class RpcClientCache implements RpcClientInterface {
       return this.get(key);
     } else {
       const response =
-        typeof this.rpcClient.getOperationHashes === 'function'
+        prefersNarrowRead(this.rpcClient, ['getOperationHashes'], ['getBlock']) &&
+        this.rpcClient.getOperationHashes
           ? this.rpcClient.getOperationHashes({ block })
           : this.getBlock({ block }).then((fullBlock) =>
               fullBlock.operations.map((pass) => pass.map((op) => op.hash))

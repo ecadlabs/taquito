@@ -9,7 +9,7 @@ layout: ../layouts/MarkdownLayout.astro
 ### `@taquito/sapling` note positions in transaction history
 
 - Incoming and outgoing entries from `SaplingTransactionViewer.getIncomingAndOutgoingTransactions` and `getIncomingAndOutgoingTransactionsRaw` include `position`, the index of the note in the pool's commitment list. A note the viewing key both sent and received, such as change, appears in both lists with the same position. A payment to one of your own addresses also appears in both lists, so a matching position does not tell you whether a note is change.
-- `position` is a required field on `SaplingIncomingTransaction` and `SaplingOutgoingTransaction`. Code that builds these objects, such as test fixtures, or compares results with `toEqual`, must include it.
+- `position` is an optional field on `SaplingIncomingTransaction` and `SaplingOutgoingTransaction`, so objects built without it, such as test fixtures, still type-check. The viewer always sets it, so a result compared with `toEqual` against an object without `position` no longer matches.
 
 ### `@taquito/tezosx` uses `viem` 2.58.13
 
@@ -60,7 +60,7 @@ layout: ../layouts/MarkdownLayout.astro
 
 ### `@taquito/local-forging` integer validation
 
-- Use decimal digit strings for Zarith fields such as `fee`, `counter` and `amount`. Other inputs throw `TypeError`. Michelson `int` literals must match `-?[0-9]+` or the codec throws `UnexpectedMichelsonValueError`.
+- Use decimal digit strings for Zarith fields such as `fee`, `counter` and `amount`. Values that are not whole numbers throw `TypeError`. Michelson `int` literals that are not whole numbers throw `UnexpectedMichelsonValueError`. See the number spellings section below for the accepted forms.
 - Fixed-width encoders reject fractions, incomplete decimal strings and out-of-range values with `TypeError`. The codec treats `slot` as unsigned 16-bit and DAL `slot_index` as unsigned 8-bit. Voting periods accept signed 32-bit integers. Levels and rounds require nonnegative 32-bit signed integers.
 - Decoded Zarith values of 10^21 and above are now exact decimals instead of `1e+21`.
 - `@taquito/local-forging` no longer depends on `bignumber.js`.
@@ -68,17 +68,28 @@ layout: ../layouts/MarkdownLayout.astro
 ### GET rate-limit retries
 
 - HTTP GET requests can retry HTTP 429 responses within the existing shared retry budget. Valid `Retry-After` delays up to 30 seconds are honored, with the existing backoff used for missing or invalid headers. External aborts cancel rate-limit, gateway-status and transport retry waits.
+- The backoff between retries is `retryBaseMs * 2^n` plus jitter, as in 25.2.0. A backoff above 2^31 - 1 ms, which a timer runs after 1 ms, is now held at that limit instead.
+
+### `@taquito/http-utils` retry options
+
+- `new HttpBackend(timeout, options)` takes `HttpBackendOptions`: `retryCount`, `retryBaseMs` and `retryTransient500`. They set retries for one backend and also work in browsers. An option left out falls back to `TAQUITO_HTTP_RETRY_COUNT`, `TAQUITO_HTTP_RETRY_BASE_MS` or `TAQUITO_HTTP_RETRY_TRANSIENT_500`. The constructor throws `RangeError` for a `retryCount` that is not a non-negative integer or a `retryBaseMs` that is not a finite non-negative number.
+- With `retryTransient500: true`, the backend also retries an HTTP 500 that comes from a proxy or a briefly unavailable node. It is off by default and never applies to `/injection/operation`. The exported `isTransientHttp500Body` tells whether a response body counts as such an error.
+
+### `@taquito/contracts-library` type-only ABIs
+
+- `ContractsLibrary.addContract()` and the new `addContractAbi()` accept a contract's `parameter` and `storage` types, with optional views, events and entrypoints, in place of the full script. `{ script, entrypoints }` still works. For these contracts the storage is read from the node.
+- The new `taquito-pull-contracts` command reads scripts from a node and writes their ABIs as a TypeScript module or a JSON file.
+- New exports: `abiToScript`, `deriveEntrypoints`, `extractContractAbi`, `formatContractAbisModule`, `isContractAbi`, `InvalidScriptFormatError` and the ABI types.
 
 ### `@taquito/rpc` identifiers in RPC paths
 
 - `RpcClient` now checks each identifier it puts into a URL path and throws before sending the request when one is invalid. Most of these values used to reach the node and come back as an HTTP error, and a value containing `/`, `?`, `#` or `..` could change which route was requested on the same node.
-- The block and chain checks accept a subset of what Octez `parse_block` and `parse_chain` accept.
-- Block (`{ block }` option): `InvalidBlockIdError`, new in `@taquito/core`, unless the value is a block hash, a level, `head`, `genesis`, `checkpoint`, `savepoint` or `caboose`, optionally followed by `~N`, `-N` or `+N` in decimal. As in Octez, `head` takes no `+N` and `genesis` takes only `+N`.
+- The block check accepts what Octez `parse_block` accepts. The chain check accepts what Octez `parse_chain` accepts.
+- Block (`{ block }` option): `InvalidBlockIdError`, new in `@taquito/core`, unless the value is a block hash, a level, `head`, `genesis`, `checkpoint`, `savepoint` or `caboose`, optionally followed by `~N`, `-N` or `+N`. As in Octez, `head` takes no `+N`, `genesis` takes only `+N`, a level cannot be negative, and levels and offsets may use OCaml integer syntax (`head~0x2`, `1_000`, `+5`).
 - Chain (constructor argument): `InvalidChainIdError` unless the value is `main`, `test` or a Base58 chain id. Custom names such as `custom` now throw.
 - `getBigMapExpr`: `InvalidBigMapParameterError` unless the ID is a non-negative integer and the key is a Base58 `expr` hash. `getSaplingDiffById`: `ParameterValidationError` unless the ID is a non-negative integer.
 - Addresses: `InvalidAddressError` for an address with a `%entrypoint` suffix. `getSaplingDiffByContract`, `getStorageUsedSpace`, `getStoragePaidSpace`, `getTicketBalance`, `getAllTicketBalances`, `getActiveStakingParameters`, `getPendingStakingParameters` and `getDestinationIndex` now validate their address like the other address methods. `getDestinationIndex` also accepts `epx1` zk rollup addresses.
-- Octez parses some block spellings that now throw: OCaml integer syntax (`head~0x2`, `1_000`) and a leading or trailing delimiter or sign (`head~`, `~head`, `+5` for level 5, `-0` for genesis). Write these as `head~2`, `1000`, `head`, `5` and `0`.
-
+- Values that Octez rejects, such as `head+1`, `-1`, `genesis~1` or `HEAD`, now throw before the request instead of returning HTTP 400.
 ### `@taquito/rpc` script tracing
 
 - Added `RpcClient.traceCode` for the node's `helpers/scripts/trace_code` RPC. It takes the same parameters as `runCode` and returns the new storage, the emitted operations, any `lazy_storage_diff` and the stack after each instruction. A failing script rejects with `HttpResponseError`, and the `script_rejected` error in its `body` holds the trace up to the failing instruction. Like `run_code`, the read-only `trace_code` POST retries transport failures and HTTP 502, 503 and 504.
@@ -88,19 +99,13 @@ layout: ../layouts/MarkdownLayout.astro
 
 - `unpackData` and `unpackDataBytes` now decode each nested sequence and prim once instead of twice per level. Decoded values are unchanged, and nested values decode faster.
 
-### `@taquito/rpc` ZK rollup flag type
+### `@taquito/rpc` protocol constants that differ from their types
 
-- `ConstantsResponse.zk_rollup_enable`, returned by `RpcClient.getConstants()`, is now typed `boolean` to match the node's response. The value at runtime is unchanged. Code or mocks that typed the flag as a number, or compared it with `1`, must use `true` or `false`.
-
-### `@taquito/rpc` DAL ratio types
-
-- `minimal_participation_ratio`, `rewards_ratio` and `traps_fraction` in `ConstantsResponse.dal_parametric` are now typed as `DalRatio`, with `numerator` and `denominator` as strings. Nodes have always sent strings, so adding two of these values compiled but joined their digits. The values at runtime are unchanged. Convert them, for example with `Number(ratio.numerator)`, before you calculate with them. Mocks that use numbers must use strings.
-
-### `@taquito/rpc` types of two protocol constants
-
-- `liquidity_baking_subsidy` is now typed `BigNumber`, which is what `RpcClient.getConstants()` returns. `ConstantsResponseProto020` to `ConstantsResponseProto025` typed it as a `string` and `ConstantsResponse` as both, so string methods compiled and failed at runtime.
-- `ConstantsResponse.max_slashing_threshold` is now typed `Ratio`, which nodes send since protocol 022. The type also claimed to be a `number`, so calculating with it compiled and gave `NaN`. For blocks of protocols 020 and 021 the node still returns a number, and `ConstantsResponseProto020` and `ConstantsResponseProto021` still say so. The result of `getConstants()` can no longer be assigned to those two types. For such blocks, cast it with `as unknown as ConstantsResponseProto021`.
-- The values at runtime are unchanged.
+- The declared types of `ConstantsResponse` are the same as in 25.2.0, and so are the values at runtime. Four of them do not match what `RpcClient.getConstants()` returns, and their comments now say so:
+  - `minimal_participation_ratio`, `rewards_ratio` and `traps_fraction` in `dal_parametric` hold `numerator` and `denominator` as strings. Adding two of these values joins their digits, so convert them first, for example with `Number(ratio.numerator)`.
+  - `zk_rollup_enable` is a boolean.
+  - `liquidity_baking_subsidy` is a `BigNumber`.
+  - `max_slashing_threshold` is a `Ratio` since protocol 022 and a number in blocks of protocols 020 and 021.
 
 ### `@taquito/wallet-connect` removed
 
@@ -108,31 +113,35 @@ layout: ../layouts/MarkdownLayout.astro
 
 ### `@taquito/taquito` smaller RPC reads
 
-- `RpcReadAdapter` now calls `getCounter`, `getBlockHeaderShell` and `getOperationHashes` when the RPC client has them, instead of `getContract`, `getBlockHeader` and `getBlock`. A class that extends `RpcClient` and overrides only one of the older methods must override the narrower one too, or these reads skip the override.
-- `RpcReadAdapter.getCounter` now rejects with HTTP 404 for a `KT1` address. It used to return `"0"`.
-- Contract API operations (not wallet ones) watch new heads for confirmations through the stream's `subscribe('head')`, which delivers block hashes, instead of `subscribeBlock('head')`. The protected `Operation.getInclusionBlock()` returns a block summary (`hash`, `header.level`, `header.predecessor`, `operationHashes`) instead of a full block. Custom read providers without `getBlockConfirmationSummary` keep `subscribeBlock` and the full block.
+- `RpcReadAdapter` and `RpcClientCache` now call `getCounter`, `getBlockHeaderShell` and `getOperationHashes` when the RPC client has them, instead of `getContract`, `getBlockHeader` and `getBlock`. A client that overrides one of the older methods, in a subclass or on the instance, without overriding the narrower one keeps getting the older call, so the override still applies.
+- `RpcReadAdapter.getCounter` still returns `"0"` for a `KT1` address. The node has no counter route for originated contracts, so the adapter reads the contract for them as before.
+- Contract API operations (not wallet ones) read skipped levels and branch checks during confirmation as block summaries (`getBlockHeaderShell` or `getBlockHeader`, and `getOperationHashes`) instead of full blocks. New heads still come from `subscribeBlock('head')` as full blocks. The protected `Operation.getInclusionBlock()` and `_includedInBlock` give the full block, as in 25.2.0. When a skipped level or a branch check found the inclusion, the full block is read once, when a subclass first asks for it. The new protected `getInclusionSummary()` returns what polling read, without that extra read.
+- `TzReadProvider` has a new optional method, `getBlockConfirmationSummary`. Its return type `BlockConfirmationSummary` is exported from `@taquito/taquito`. Custom read providers without the method keep working and read full blocks.
 
 ### `@taquito/taquito` contract code cache
 
-- `contract.at()` and `wallet.at()` keep a contract's code and entrypoints after the first read at `head`, and read only its storage on later calls. Set `config.cacheContractDefinitions` to `false` to turn this off, or call `Tezos.clearContractCache()` to empty the cache.
+- Set `config.cacheContractDefinitions` to `true` to make `contract.at()` and `wallet.at()` keep a contract's code and entrypoints after the first read at `head`, and read only its storage on later calls. The cache is off by default. `Tezos.clearContractCache()` empties it.
 
 ### `@taquito/taquito` big-map keys packed locally
 
-- `MichelCodecPacker` is now the default packer, so big-map keys are packed without asking the node, and the node no longer type-checks them. A key the node rejects, such as `-1` for a `nat` key or a `string` key with non-ASCII characters, now leads to a lookup that returns 404, so `BigMapAbstraction.get` resolves to `undefined`. The node's `pack_data` used to reject such a key with HTTP 500. To keep the node's check, call `Tezos.setPackerProvider(Tezos.getFactory(RpcPacker)())`.
+- `MichelCodecPacker` is now the default packer, so valid big-map keys are packed without asking the node. The default packer still sends a key that local validation rejects, or a `string` key with characters outside printable ASCII, to the node's `pack_data`, so a key such as `-1` for a `nat` key still rejects with HTTP 500 instead of resolving to `undefined`. `new MichelCodecPacker()` without an argument packs every value locally. To keep the node's check for every key, call `Tezos.setPackerProvider(Tezos.getFactory(RpcPacker)())`.
 
 ### `@taquito/taquito` wallet confirmation timeouts
 
 - `WalletOperation.confirmation()` can now reject with `OperationReorgError` when a reorg drops the operation and no block includes it again before the timeout. The conditions are below.
-- When `WalletOperation.confirmation()` checks that the inclusion block is still on the head's branch and a block read fails, it does not reject; the next head is checked again. A timeout then rejects with `ConfirmationTimeoutError`, now exported from `@taquito/taquito`, with the last failed read as `cause` and, if the inclusion block was found off a head's branch, `offBranch` naming the inclusion block and that head.
-- `OperationReorgError` is reported only if a search found no block with the operation on a head's branch and each later head directly extends the one before it. If a check on another head has not started, is still running, was cancelled or failed when the timeout fires, the result is `ConfirmationTimeoutError` with `offBranch`, even after a finished search: for example, a second fork head that does not extend the first. The same applies to a later `confirmation()` call that receives no head before it times out.
+- `WalletOperation.confirmation()` checks that the inclusion block is on the head's branch. A head that directly extends a head already checked needs no read, so on a chain without skipped heads or forks the wallet makes the same requests as 25.2.0. The event with `completed: true` is emitted only when the newest head received is the checked head or extends it. If a newer head arrived during the check and is two or more levels higher, one `getBlockHash` read decides that.
+- When that check needs a read and the read fails, the confirmation does not reject; the next head is checked again. 25.2.0 made no such check and resolved. A timeout then rejects with `ConfirmationTimeoutError`, now exported from `@taquito/taquito`, with the last failed read as `cause` and, if the inclusion block was found off a head's branch, `offBranch` naming the inclusion block and that head.
+- A failed read of a skipped level no longer rejects `WalletOperation.confirmation()` when a newer head has already arrived. The newer head reads its own skipped levels. A failed read for the newest head still rejects with the read error, as in 25.2.0.
+- `OperationReorgError` is reported only if a search found no block with the operation on a head's branch and each later head directly extends the one before it. The search goes down the new branch to the block that it shares with the old one, so an operation that a deeper reorg includes again below its old block is found. If a check on another head has not started, is still running, was cancelled or failed when the timeout fires, the result is `ConfirmationTimeoutError` with `offBranch`, even after a finished search: for example, a second fork head that does not extend the first. The same applies to a later `confirmation()` call that receives no head before it times out.
+
+### `@taquito/taquito` storage limit too low
+
+- A Contract API operation sent with its own `fee`, `gasLimit` and `storageLimit` now rejects with `TezosOperationError` when the preapply answers `backtracked` with an error: the storage limit is too low (`storage_exhausted.operation`), or the sender cannot pay for the storage (`contract.cannot_pay_storage_fee` among the `errors`). Taquito used to inject it. The node then included it as `backtracked`: the fee was charged, the transfer or origination did not happen, and `confirmation()` still resolved. Operations that let Taquito estimate any of the limits already rejected.
+- This includes an operation whose storage limit is enough only once another sender's pending operation is in a block, for example a transfer with `storageLimit: 0` to an address that a pending transfer is about to create. It used to be injected, and the order in the block decided whether it was applied. Send it after the other operation is included.
 
 ### `@taquito/rpc` `RpcClientCache` entry limit
 
 - `RpcClientCache` holds at most 10,000 entries and drops the oldest one to make room. Pass a different limit as the third constructor argument.
-
-### `@taquito/rpc` `RpcClientCache.getAllCachedData` returns a copy
-
-- `getAllCachedData()` now returns a copy of the cached entries instead of the cache's own object. Entries added later do not appear in an object obtained earlier, and deleting a key from it no longer removes the entry from the cache. Use `deleteAllCachedData()` to clear the cache.
 
 ### `@taquito/signer` BLS signatures
 
@@ -140,7 +149,8 @@ layout: ../layouts/MarkdownLayout.astro
 
 ### `@taquito/local-forging` number spellings
 
-- Number spellings that used to be accepted now throw. Zarith fields reject `"1.0"`, `"1."`, `" 1"`, `"+1"` and `"-0"` with `TypeError`. Michelson `int` values reject `"+5"`, `" 5"`, `"1.0"` and `""` with `UnexpectedMichelsonValueError`. The 16-bit `slot` field rejects `-1` with `TypeError`; it used to encode it as `ffff`, the same bytes as `65535`.
+- Number spellings that 25.2.0 encoded as the integer they spell are still accepted: surrounding whitespace, a leading `+` and a fraction of zeros, such as `" 1"`, `"+1"` and `"1.0"`, and `"-0"` for zero. They forge the same bytes as the plain decimal.
+- Spellings that 25.2.0 encoded as a different value now throw. Zarith fields reject `""`, `"-1"` and `"1.5"` with `TypeError`. Michelson `int` values reject `""` and `"1.5"` with `UnexpectedMichelsonValueError`. Fixed-width fields reject `"7.5"` and `""`, which used to forge as `7` and `0`. The 16-bit `slot` field rejects `-1` with `TypeError`; it used to encode it as `ffff`, the same bytes as `65535`.
 
 ### Node.js 26 LTS support
 

@@ -61,7 +61,7 @@ describe('Int', () => {
   });
 
   test('Reject int literals that are not decimal integers', () => {
-    for (const int of ['', ' 1', '+5', '1.0', '0x10']) {
+    for (const int of ['', '1.5', '0x10']) {
       expect(() => intEncoder({ int })).toThrow(UnexpectedMichelsonValueError);
     }
   });

@@ -2072,9 +2072,8 @@ export type ConstantsResponse = ConstantsResponseCommon &
   ConstantsResponseProto024 &
   ConstantsResponseProto023 &
   ConstantsResponseProto022 &
-  // `max_slashing_threshold` was a number up to protocol 021 and is a `Ratio` since 022.
-  Omit<ConstantsResponseProto021, 'max_slashing_threshold'> &
-  Omit<ConstantsResponseProto020, 'max_slashing_threshold'> &
+  ConstantsResponseProto021 &
+  ConstantsResponseProto020 &
   ConstantsResponseProto019 &
   ConstantsResponseProto017 &
   ConstantsResponseProto016 &
@@ -2119,9 +2118,6 @@ export interface ConstantsResponseCommon {
 
 export type Ratio = { numerator: number; denominator: number };
 
-/** A ratio of `dal_parametric`. Unlike `Ratio`, the node sends it as decimal strings. */
-export type DalRatio = { numerator: string; denominator: string };
-
 export interface ConstantsResponseProto025 extends Omit<
   ConstantsResponseProto024,
   'dal_parametric'
@@ -2139,14 +2135,17 @@ export interface ConstantsResponseProto025 extends Omit<
     dynamic_lag_enable: boolean;
     feature_enable: boolean;
     incentives_enable: boolean;
-    minimal_participation_ratio: DalRatio;
+    /** The node sends the numerator and denominator as decimal strings. Convert them before use. */
+    minimal_participation_ratio: Ratio;
     number_of_shards: number;
     number_of_slots: number;
     page_size: number;
     redundancy_factor: number;
-    rewards_ratio: DalRatio;
+    /** The node sends the numerator and denominator as decimal strings. Convert them before use. */
+    rewards_ratio: Ratio;
     slot_size: number;
-    traps_fraction: DalRatio;
+    /** The node sends the numerator and denominator as decimal strings. Convert them before use. */
+    traps_fraction: Ratio;
   };
 }
 
@@ -2183,14 +2182,17 @@ export interface ConstantsResponseProto022 extends Omit<
     attestation_threshold: number;
     feature_enable: boolean;
     incentives_enable: boolean;
-    minimal_participation_ratio: DalRatio;
+    /** The node sends the numerator and denominator as decimal strings. Convert them before use. */
+    minimal_participation_ratio: Ratio;
     number_of_shards: number;
     number_of_slots: number;
     page_size: number;
     redundancy_factor: number;
-    rewards_ratio: DalRatio;
+    /** The node sends the numerator and denominator as decimal strings. Convert them before use. */
+    rewards_ratio: Ratio;
     slot_size: number;
-    traps_fraction: DalRatio;
+    /** The node sends the numerator and denominator as decimal strings. Convert them before use. */
+    traps_fraction: Ratio;
   };
   denunciation_period: number;
   issuance_modification_delay: number;
@@ -2278,7 +2280,8 @@ export interface ConstantsResponseProto020 extends Omit<
     seed_nonce_revelation_tip_weight: number;
     vdf_revelation_tip_weight: number;
   };
-  liquidity_baking_subsidy: BigNumber;
+  /** `RpcClient.getConstants()` returns a `BigNumber`. */
+  liquidity_baking_subsidy: string;
   max_slashing_per_block: number;
   max_slashing_threshold: number;
   ns_enable: boolean;
@@ -2425,7 +2428,8 @@ export interface ConstantsResponseProto015 extends Omit<
   sc_rollup_number_of_sections_in_dissection: number;
   sc_rollup_timeout_period_in_blocks: number;
   sc_rollup_max_number_of_cemented_commitments: number;
-  zk_rollup_enable: boolean;
+  /** The node sends a boolean. */
+  zk_rollup_enable: number;
   zk_rollup_origination_size: number;
   zk_rollup_min_pending_to_process: number;
 }

@@ -161,22 +161,18 @@ export function isTransientHttp500Body(body: string): boolean {
     return true;
   }
 
-  return parsed.every(
-    (entry) => entry.kind !== 'permanent' && isTransientOctezErrorId(entry.id)
-  );
+  return parsed.every((entry) => entry.kind !== 'permanent' && isTransientOctezErrorId(entry.id));
 }
 
 // Related to Octez.js #50. This policy retries GET 429 only, not POST responses.
-// Also the longest backoff between retries.
 const MAX_RETRY_AFTER_MS = 30000;
 
-// setTimeout runs delays above 2^31 - 1 ms after 1 ms, so the backoff stays below 30 s. A delay
-// that would reach 30 s is drawn from just below it instead, so capped retries still spread.
+// setTimeout runs a delay above 2^31 - 1 ms after 1 ms, so a larger backoff would retry at once.
+// Below that limit the backoff is `baseMs * 2^attempt` plus jitter, as in 25.2.0.
+const MAX_TIMER_DELAY_MS = 2 ** 31 - 1;
 const computeRetryDelayMs = (attempt: number, baseMs: number) => {
-  const draw = Math.random();
-  const delay = baseMs * Math.pow(2, attempt) + Math.floor(draw * baseMs);
-  if (delay < MAX_RETRY_AFTER_MS) return delay;
-  return MAX_RETRY_AFTER_MS - 1 - Math.floor(draw * Math.min(baseMs, MAX_RETRY_AFTER_MS / 2));
+  const delay = baseMs * Math.pow(2, attempt) + Math.floor(Math.random() * baseMs);
+  return Math.min(delay, MAX_TIMER_DELAY_MS);
 };
 const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -352,9 +348,8 @@ export interface HttpBackendOptions {
    */
   retryCount?: number;
   /**
-   * Base backoff delay in milliseconds; attempt `n` waits `retryBaseMs * 2^n` plus jitter. A delay
-   * that would reach 30 seconds is drawn from below 30 seconds instead, at most `retryBaseMs` and
-   * at most 15 seconds lower.
+   * Base backoff delay in milliseconds; attempt `n` waits `retryBaseMs * 2^n` plus jitter. The
+   * wait never exceeds 2^31 - 1 ms, the longest delay a timer can run.
    * Defaults to `TAQUITO_HTTP_RETRY_BASE_MS`, then `100`.
    */
   retryBaseMs?: number;
@@ -602,8 +597,7 @@ export class HttpBackend {
         // classification so RPC body text containing strings like "connection reset" is not
         // misclassified as a transport error.
         if (e instanceof HttpResponseError) {
-          const retryTransient500 =
-            this.options?.retryTransient500 ?? isRetryTransient500Enabled();
+          const retryTransient500 = this.options?.retryTransient500 ?? isRetryTransient500Enabled();
           const canRetryTransient500 =
             retryTransient500 &&
             e.status === STATUS_CODE.INTERNAL_SERVER_ERROR &&

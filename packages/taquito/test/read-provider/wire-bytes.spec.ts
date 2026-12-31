@@ -134,6 +134,33 @@ describe('Wire-byte RPC optimizations', () => {
     expect(getBlock).not.toHaveBeenCalled();
   });
 
+  it('reads the summary of a block named relative to a hash in one round', async () => {
+    const tip = 'BKjcGSmAbSoBvxvXkrzG7XZ722cW8sfQu6tyykT1e7tDcNJvj9m';
+    const blockHash = 'BKiiym5cWWUEL6xzjK7FtMdP3RzHXYvGYGqmRLj5KvfhsCcaAQb';
+    const predecessor = 'BKjAd6vPYydi8XwmF63kzwbF2jJPqDHqigsNhYb3V2GxjpbXB49';
+    const rpc = {
+      getBlockHash: vi.fn(),
+      getBlockHeaderShell: vi.fn(),
+      getBlockHeader: vi.fn().mockResolvedValue({ hash: blockHash, level: 498, predecessor }),
+      getOperationHashes: vi.fn().mockResolvedValue([[], [], [], ['ooTestHash']]),
+      getBlock: vi.fn(),
+    } as any;
+
+    const summary = await new RpcReadAdapter(rpc).getBlockConfirmationSummary(`${tip}~2`);
+
+    expect(summary).toEqual({
+      hash: blockHash,
+      header: { level: 498, predecessor },
+      operationHashes: [[], [], [], ['ooTestHash']],
+    });
+    // No request for the hash first: the header names it.
+    expect(rpc.getBlockHash).not.toHaveBeenCalled();
+    expect(rpc.getBlockHeaderShell).not.toHaveBeenCalled();
+    expect(rpc.getBlockHeader).toHaveBeenCalledWith({ block: `${tip}~2` });
+    expect(rpc.getOperationHashes).toHaveBeenCalledWith({ block: `${tip}~2` });
+    expect(rpc.getBlock).not.toHaveBeenCalled();
+  });
+
   it('falls back cleanly when RpcClientCache wraps a legacy RPC client without compact methods', async () => {
     const legacyRpc = {
       getRpcUrl: () => 'http://legacy.invalid',

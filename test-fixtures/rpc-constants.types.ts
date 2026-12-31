@@ -1,23 +1,30 @@
-import type { RpcClient } from '@taquito/rpc';
+import type {
+  ConstantsResponseProto020,
+  ConstantsResponseProto021,
+  Ratio,
+  RpcClient,
+} from '@taquito/rpc';
 
+// Code written against Taquito 25.2.0 must keep compiling in every 25.x release, so these
+// declarations stay as they were even where the node sends something else.
 type Constants = Awaited<ReturnType<RpcClient['getConstants']>>;
-type DalConstants = Constants['dal_parametric'];
-// As nodes return them, for example rpc.tzkt.io/mainnet on 2026-12-24.
-const ratios: Pick<
-  DalConstants,
-  'minimal_participation_ratio' | 'rewards_ratio' | 'traps_fraction'
-> = {
-  minimal_participation_ratio: { numerator: '16', denominator: '25' },
-  rewards_ratio: { numerator: '1', denominator: '10' },
-  traps_fraction: { numerator: '1', denominator: '2000' },
-};
-// @ts-expect-error The node sends strings, so `+` would join them instead of adding.
-const invalid: DalConstants['rewards_ratio'] = { numerator: 1, denominator: 10 };
 declare const response: Constants;
-const constants: Pick<Constants, 'liquidity_baking_subsidy' | 'max_slashing_threshold'> = {
-  // `getConstants` converts it to a `BigNumber`, like `cost_per_byte`.
-  liquidity_baking_subsidy: response.cost_per_byte,
-  // As nodes return it since protocol 022.
-  max_slashing_threshold: { numerator: 1, denominator: 3 },
+
+const ratios: Ratio[] = [
+  response.dal_parametric.minimal_participation_ratio,
+  response.dal_parametric.rewards_ratio,
+  response.dal_parametric.traps_fraction,
+];
+const mock: Pick<Constants['dal_parametric'], 'rewards_ratio'> = {
+  rewards_ratio: { numerator: 1, denominator: 10 },
 };
-void [ratios, invalid, constants];
+const zkRollup: number = response.zk_rollup_enable;
+const zkRollupMock: Pick<Constants, 'zk_rollup_enable'> = { zk_rollup_enable: 0 };
+const subsidyText: string = response.liquidity_baking_subsidy;
+const subsidy: Constants['cost_per_byte'] = response.liquidity_baking_subsidy;
+const slashing: Ratio = response.max_slashing_threshold;
+const slashingNumber: number = response.max_slashing_threshold;
+const proto021: ConstantsResponseProto021 = response;
+const proto020: ConstantsResponseProto020 = response;
+void [ratios, mock, zkRollup, zkRollupMock, subsidyText, subsidy];
+void [slashing, slashingNumber, proto021, proto020];
