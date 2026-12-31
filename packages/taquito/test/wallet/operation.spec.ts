@@ -458,8 +458,9 @@ describe('WalletOperation', () => {
     it('reports OperationReorgError when the wait for re-inclusion times out', async () => {
       const inclusionBlock = chainBlock(validBlockHashA, 10, blockHash1, true);
       const headAt12 = chainBlock(validBlockHashC, 12, validBlockHashB);
+      // Level 11 of the new branch sits on a level 10 block other than the inclusion block.
       const readProvider = {
-        getBlock: vi.fn().mockResolvedValue(chainBlock(validBlockHashB, 11, validBlockHashA)),
+        getBlock: vi.fn().mockResolvedValue(chainBlock(validBlockHashB, 11, validBlockHashD)),
         getBlockHash: vi.fn().mockResolvedValue(validBlockHashB),
       };
       const timedOut = timer(0).pipe(
@@ -474,7 +475,8 @@ describe('WalletOperation', () => {
       );
 
       await expect(op.confirmation(3)).rejects.toThrow(OperationReorgError);
-      expect(readProvider.getBlockHash).toHaveBeenCalledWith(`${validBlockHashC}~2`);
+      // The search for a block that includes the operation again went down the new branch.
+      expect(readProvider.getBlock).toHaveBeenCalledWith(validBlockHashD);
     });
 
     it('returns false from isInCurrentBranch() on a same-level reorg', async () => {
@@ -536,7 +538,8 @@ describe('WalletOperation', () => {
 
     it('retries the ancestor read when the RPC node has not seen the head yet', async () => {
       const inclusion = chainBlock(validBlockHashA, 10, blockHash1, true);
-      const head = chainBlock(validBlockHashC, 12, validBlockHashB);
+      // The head does not extend the level 11 block that the wallet reads, so its branch is checked.
+      const head = chainBlock(validBlockHashC, 12, validBlockHashF);
       const readProvider = {
         getBlock: vi.fn().mockResolvedValue(chainBlock(validBlockHashB, 11, validBlockHashA)),
         getBlockHash: vi.fn().mockRejectedValueOnce(notFound()).mockResolvedValue(validBlockHashA),
@@ -583,7 +586,8 @@ describe('WalletOperation', () => {
       async (_, error) => {
         const inclusion = chainBlock(validBlockHashA, 10, blockHash1, true);
         const second = chainBlock(validBlockHashB, 11, validBlockHashA);
-        const third = chainBlock(validBlockHashC, 12, validBlockHashB);
+        // Level 12 extends a level 11 block that the wallet has not seen, so its branch is checked.
+        const third = chainBlock(validBlockHashC, 12, validBlockHashF);
         const fourth = chainBlock(validBlockHashD, 13, validBlockHashC);
         const readProvider = {
           getBlockHash: vi.fn().mockRejectedValueOnce(error()).mockResolvedValue(validBlockHashA),
@@ -620,7 +624,8 @@ describe('WalletOperation', () => {
     it('times out without a completed event while the ancestor read keeps failing', async () => {
       const inclusion = chainBlock(validBlockHashA, 10, blockHash1, true);
       const second = chainBlock(validBlockHashB, 11, validBlockHashA);
-      const third = chainBlock(validBlockHashC, 12, validBlockHashB);
+      // Level 12 extends a level 11 block that the wallet has not seen, so its branch is checked.
+      const third = chainBlock(validBlockHashC, 12, validBlockHashF);
       const readProvider = {
         getBlockHash: vi
           .fn()
@@ -654,7 +659,8 @@ describe('WalletOperation', () => {
     it('keeps the failed branch-check read as the cause of the timeout error', async () => {
       const inclusion = chainBlock(validBlockHashA, 10, blockHash1, true);
       const second = chainBlock(validBlockHashB, 11, validBlockHashA);
-      const third = chainBlock(validBlockHashC, 12, validBlockHashB);
+      // Level 12 extends a level 11 block that the wallet has not seen, so its branch is checked.
+      const third = chainBlock(validBlockHashC, 12, validBlockHashF);
       const readError = new HttpResponseError(
         'Http error response: (500)',
         500,
@@ -813,7 +819,8 @@ describe('WalletOperation', () => {
         const fork10 = chainBlock(hashAt(13), 10, genesis);
         const fork11 = chainBlock(hashAt(14), 11, fork10.hash);
         const forkHead = chainBlock(hashAt(15), 12, fork11.hash);
-        const third = chainBlock(hashAt(16), 12, second.hash);
+        // Not a child of a head whose branch was checked, so the ancestor read is needed.
+        const third = chainBlock(hashAt(16), 12, hashAt(18));
         const fourth = chainBlock(hashAt(17), 13, third.hash);
         let down = false;
         const readProvider = {
@@ -1016,7 +1023,8 @@ describe('WalletOperation', () => {
         const fork10 = chainBlock(hashAt(23), 10, genesis);
         const fork11 = chainBlock(hashAt(24), 11, fork10.hash);
         const forkHead = chainBlock(hashAt(25), 12, fork11.hash);
-        const third = chainBlock(hashAt(26), 12, second.hash);
+        // Not a child of a head whose branch was checked, so the ancestor read is needed.
+        const third = chainBlock(hashAt(26), 12, hashAt(28));
         const fourth = chainBlock(hashAt(27), 13, third.hash);
         let down = false;
         const readProvider = {
@@ -1128,6 +1136,93 @@ describe('WalletOperation', () => {
       expect(readProvider.getBlockHash.mock.calls).toEqual([[`${old11.hash}~1`]]);
     });
 
+    it('does not complete on a head that a replacement arrived for during its branch check', async () => {
+      const inclusion = chainBlock(validBlockHashA, 10, blockHash1, true);
+      // Both level 12 heads sit on level 11 blocks that the wallet has not seen.
+      const head = chainBlock(validBlockHashC, 12, hashAt(61));
+      const replacement = chainBlock(validBlockHashD, 12, hashAt(62));
+      let answerFirstCheck: (hash: string) => void = () => undefined;
+      const readProvider = {
+        getBlockHash: vi
+          .fn()
+          // The check of `head` finds the inclusion block on its branch, but answers late.
+          .mockImplementationOnce(() => new Promise((resolve) => (answerFirstCheck = resolve)))
+          // The replacement has another block at the inclusion level.
+          .mockResolvedValue(validBlockHashE),
+        getBlock: vi.fn(async (block: string | number) =>
+          // Level 11 as the node showed it when the wallet read the skipped level.
+          block === 11
+            ? chainBlock(hashAt(63), 11, validBlockHashA)
+            : block === hashAt(62)
+              ? chainBlock(hashAt(62), 11, validBlockHashE)
+              : chainBlock(validBlockHashE, 10, blockHash1)
+        ),
+      };
+      const heads = new Subject<BlockResponse>();
+      const op = new WalletOperation(
+        opHash,
+        { config: {}, readProvider } as unknown as Context,
+        heads
+      );
+      const events: string[] = [];
+      const error = new Promise((resolve) =>
+        op.confirmationObservable(3).subscribe({
+          next: ({ block, currentConfirmation, completed }) =>
+            events.push(`${block.header.level}:${currentConfirmation}:${completed}`),
+          error: resolve,
+        })
+      );
+
+      heads.next(inclusion);
+      heads.next(head);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      heads.next(replacement);
+      answerFirstCheck(validBlockHashA);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      heads.error(new ConfirmationTimeoutError('Confirmation polling timed out'));
+
+      expect(await error).toBeInstanceOf(OperationReorgError);
+      expect(events).toEqual(['10:1:false', '11:2:false']);
+    });
+
+    it('completes on a head once a newer head that extends it is confirmed by one read', async () => {
+      const inclusion = chainBlock(validBlockHashA, 10, blockHash1, true);
+      const head = chainBlock(validBlockHashC, 12, hashAt(71));
+      // Two levels above `head`, on the same branch.
+      const newer = chainBlock(validBlockHashD, 14, hashAt(72));
+      let answerFirstCheck: (hash: string) => void = () => undefined;
+      const readProvider = {
+        getBlockHash: vi
+          .fn()
+          .mockImplementationOnce(() => new Promise((resolve) => (answerFirstCheck = resolve)))
+          .mockResolvedValue(head.hash),
+        getBlock: vi.fn(async (level: number) =>
+          level === 11
+            ? chainBlock(hashAt(73), 11, validBlockHashA)
+            : chainBlock(hashAt(72), 13, head.hash)
+        ),
+      };
+      const heads = new Subject<BlockResponse>();
+      const op = new WalletOperation(
+        opHash,
+        { config: {}, readProvider } as unknown as Context,
+        heads
+      );
+      const pending = op.confirmation(3);
+
+      heads.next(inclusion);
+      heads.next(head);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      heads.next(newer);
+      answerFirstCheck(validBlockHashA);
+
+      expect(await pending).toMatchObject({ block: head, currentConfirmation: 3, completed: true });
+      expect(readProvider.getBlockHash.mock.calls).toEqual([
+        [`${validBlockHashC}~2`],
+        [`${validBlockHashD}~2`],
+      ]);
+    });
+
     it('restarts the count when a reorg moves the inclusion to a later level', async () => {
       const inclusion = chainBlock(validBlockHashA, 10, blockHash1, true);
       const onInclusion = chainBlock(validBlockHashB, 11, validBlockHashA);
@@ -1158,7 +1253,8 @@ describe('WalletOperation', () => {
       // Confirmations count blocks on top of the inclusion on the current branch.
       expect(events).toEqual(['10:1', '11:2', '11:1', '12:2', '13:3']);
       expect(done).toHaveBeenCalledOnce();
-      expect(readProvider.getBlockHash).toHaveBeenCalledWith(`${validBlockHashF}~2`);
+      // Each head extends the one before it, so no branch read is needed.
+      expect(readProvider.getBlockHash).not.toHaveBeenCalled();
     });
   });
 });

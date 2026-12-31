@@ -2,6 +2,7 @@ import { BlockResponse, OperationContentsAndResult, OperationResultStatusEnum } 
 import {
   combineLatest,
   defer,
+  EMPTY,
   firstValueFrom,
   from,
   lastValueFrom,
@@ -94,12 +95,15 @@ export class WalletOperation {
   private lastHead: BlockResponse | undefined;
   // The newest head received since the head stream started. It can be ahead of the head being
   // checked: heads wait here while skipped levels are read and earlier heads are checked.
-  private latestHeadHash?: string;
+  private latestHead?: BlockResponse;
+  private get latestHeadHash() {
+    return this.latestHead?.hash;
+  }
   protected newHead$: Observable<BlockResponse> = defer(() => {
-    this.latestHeadHash = undefined;
+    this.latestHead = undefined;
     return this._newHead$;
   }).pipe(
-    tap((newHead) => (this.latestHeadHash = newHead.hash)),
+    tap((newHead) => (this.latestHead = newHead)),
     // Finish each backfill even when another head arrives before its reads complete.
     concatMap((newHead) => {
       const prevHead = this.lastHead?.header.level ?? newHead.header.level - 1;
@@ -132,6 +136,9 @@ export class WalletOperation {
   // check that settled with a failed read keeps its error after its subscription ends.
   private offBranch?: { inclusion: BlockResponse; head: BlockResponse };
   private branchCheckError?: unknown;
+  // The last head known to have `inclusion` on its branch. A head that directly extends it needs
+  // no read.
+  private verified?: { inclusion: BlockResponse; head: BlockResponse };
 
   private clearUnfinishedCheck() {
     this.offBranch = undefined;
@@ -344,6 +351,7 @@ export class WalletOperation {
   // Wait for re-inclusion. The head observable's timeout still bounds the wait.
   private orphan(inclusion: BlockResponse, head: BlockResponse) {
     this.latestInclusion = undefined;
+    this.verified = undefined;
     this.orphaned = { inclusion, head };
     return undefined;
   }
@@ -367,6 +375,7 @@ export class WalletOperation {
           this.clearUnfinishedCheck();
           if (found) {
             this.orphaned = undefined;
+            this.verified = { inclusion: found, head };
             subscriber.next(this.recordInclusion(found));
           } else {
             subscriber.next(this.orphan(inclusion, head));
@@ -388,6 +397,68 @@ export class WalletOperation {
     });
   }
 
+  // Whether the newest head received is `head` or has `head` on its branch, when that can be
+  // told without a read. Undefined when the newest head is two or more levels above `head`.
+  private extendsToNewestHead(head: BlockResponse): boolean | undefined {
+    const newest = this.latestHead;
+    if (!newest || newest.hash === head.hash) return true;
+    // Hashes that are not block hashes cannot be compared or looked up.
+    if (!isBlockHashIdentifier(newest.hash) || !isBlockHashIdentifier(head.hash)) return true;
+    const gap = newest.header.level - head.header.level;
+    if (gap <= 0) return false;
+    if (gap === 1) return newest.header.predecessor === head.hash;
+    return undefined;
+  }
+
+  // Passes `found` on when the newest head received is `head` or extends it. A head that
+  // reaches the confirmation count is checked against its own branch first, and a newer head can
+  // arrive during that check. When the newest head does not extend `head`, nothing is emitted
+  // and that head is checked in its turn. A failed read is handled as in `verifyOnBranch`.
+  private whenOnNewestBranch<T>(head: BlockResponse, found: T): Observable<T> {
+    const known = this.extendsToNewestHead(head);
+    if (known !== undefined) return known ? of(found) : EMPTY;
+    return new Observable((subscriber) => {
+      let cancelled = false;
+      let settled = false;
+      const check = async () => {
+        for (;;) {
+          const extended = this.extendsToNewestHead(head);
+          if (extended !== undefined) return extended;
+          // Read the ancestor of the newest head at the level of `head`. A head that arrives
+          // during the read is checked in the next round.
+          const newest = this.latestHead as BlockResponse;
+          const gap = newest.header.level - head.header.level;
+          const ancestor = await retryOnNotFound(() => {
+            if (cancelled) throw new Error('Branch check cancelled');
+            return this.context.readProvider.getBlockHash(
+              `${newest.hash}~${gap}` as BlockIdentifier
+            );
+          });
+          if (cancelled) throw new Error('Branch check cancelled');
+          if (ancestor !== head.hash) return false;
+          if (this.latestHead === newest) return true;
+        }
+      };
+      check().then(
+        (extended) => {
+          if (cancelled) return;
+          settled = true;
+          if (extended) subscriber.next(found);
+          subscriber.complete();
+        },
+        (error: unknown) => {
+          if (cancelled) return;
+          settled = true;
+          this.branchCheckError = error;
+          subscriber.complete();
+        }
+      );
+      return () => {
+        if (!settled) cancelled = true;
+      };
+    });
+  }
+
   private confirmationInclusion(
     head: BlockResponse,
     firstInclusion: BlockResponse,
@@ -396,6 +467,7 @@ export class WalletOperation {
     if (this.recordInclusion(head)) {
       this.orphaned = undefined;
       this.clearUnfinishedCheck();
+      this.verified = { inclusion: head, head };
       return of(head);
     }
     if (this.orphaned) {
@@ -408,6 +480,16 @@ export class WalletOperation {
     }
     const inclusion = this.latestInclusion ?? firstInclusion;
     const distance = head.header.level - inclusion.header.level;
+    const { verified } = this;
+    if (
+      (distance === 0 && head.hash === inclusion.hash) ||
+      (distance === 1 && head.header.predecessor === inclusion.hash) ||
+      (verified?.inclusion.hash === inclusion.hash &&
+        (head.hash === verified.head.hash || head.header.predecessor === verified.head.hash))
+    ) {
+      this.verified = { inclusion, head };
+      return of(inclusion);
+    }
     if (distance + 1 < conf) return of(inclusion);
     if (
       (distance === 0 && inclusion.hash !== head.hash) ||
@@ -460,7 +542,13 @@ export class WalletOperation {
       concatMap(([firstInclusion, head]) =>
         this.confirmationInclusion(head, firstInclusion, conf).pipe(
           filter((foundAtBlock): foundAtBlock is BlockResponse => foundAtBlock !== undefined),
-          map((foundAtBlock) => ({ foundAtBlock, head }))
+          map((foundAtBlock) => ({ foundAtBlock, head })),
+          // Only the event that completes the wait is held back for the newest head.
+          concatMap((found) =>
+            head.header.level - found.foundAtBlock.header.level >= conf - 1
+              ? this.whenOnNewestBranch(head, found)
+              : of(found)
+          )
         )
       ),
       map(({ foundAtBlock, head }) => {
