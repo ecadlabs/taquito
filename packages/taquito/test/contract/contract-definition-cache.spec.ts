@@ -80,7 +80,7 @@ describe('Parallel .at() loading and contract definition cache', () => {
     expect(contract.readBlock).toBe('BLockHash1');
   });
 
-  it('memoizes immutable definitions and parsed schemas across repeated .at() calls', async () => {
+  it('memoizes immutable definitions but gives each .at() call its own parsed schemas', async () => {
     const mockRpc = createMockRpc();
     const toolkit = new TezosToolkit(mockRpc as any);
 
@@ -91,11 +91,12 @@ describe('Parallel .at() loading and contract definition cache', () => {
     expect(mockRpc.getContract).toHaveBeenCalledTimes(1);
     expect(mockRpc.getEntrypoints).toHaveBeenCalledTimes(1);
     expect(mockRpc.getStorage).toHaveBeenCalledTimes(2);
-    expect(second.schema).toBe(first.schema);
-    expect(second.parameterSchema).toBe(first.parameterSchema);
-    expect(second.viewSchema).toBe(first.viewSchema);
-    expect(second.eventSchema).toBe(first.eventSchema);
-    expect(walletContract.schema).toBe(first.schema);
+    expect(second.schema).not.toBe(first.schema);
+    expect(second.parameterSchema).not.toBe(first.parameterSchema);
+    expect(second.viewSchema).not.toBe(first.viewSchema);
+    expect(second.eventSchema).not.toBe(first.eventSchema);
+    expect(walletContract.schema).not.toBe(first.schema);
+    expect(second.schema.generateSchema()).toEqual(first.schema.generateSchema());
   });
 
   it('fetches fresh head storage on cached .at() calls and keeps historical reads out of the cache', async () => {
@@ -132,7 +133,7 @@ describe('Parallel .at() loading and contract definition cache', () => {
 
     const cachedHead = await toolkit.contract.at(ADDRESS_1);
     expect(cachedHead.script.storage).toEqual(updatedHeadStorage);
-    expect(cachedHead.schema).toBe(head.schema);
+    expect(cachedHead.schema).not.toBe(head.schema);
     expect(mockRpc.getContract).toHaveBeenCalledTimes(2);
     expect(mockRpc.getStorage).toHaveBeenCalledWith(ADDRESS_1, { block: 'head' });
   });
@@ -152,7 +153,9 @@ describe('Parallel .at() loading and contract definition cache', () => {
 
     scriptDeferred.resolve({ script: SCRIPT });
     const [c1, c2] = await Promise.all([p1, p2]);
-    expect(c1.schema).toBe(c2.schema);
+    expect(c1.schema).not.toBe(c2.schema);
+    expect(c1.script.storage).not.toBe(c2.script.storage);
+    expect(c1.script.storage).toEqual(c2.script.storage);
     c1.entrypoints.entrypoints.default.prim = 'nat';
     c1.script.code.pop();
     expect(c2.entrypoints).toEqual(ENTRYPOINTS);
@@ -294,5 +297,267 @@ describe('Parallel .at() loading and contract definition cache', () => {
     expect(mockRpc.getContract).toHaveBeenCalledTimes(2);
     expect(mockRpc.getEntrypoints).toHaveBeenCalledTimes(2);
     expect(second.schema).not.toBe(first.schema);
+  });
+});
+
+// A script with a view and an event, so every schema kind has something to share.
+const RICH_SCRIPT = {
+  code: [
+    {
+      prim: 'parameter',
+      args: [
+        {
+          prim: 'or',
+          args: [
+            { prim: 'nat', annots: ['%add'] },
+            { prim: 'unit', annots: ['%reset'] },
+          ],
+        },
+      ],
+    },
+    {
+      prim: 'storage',
+      args: [
+        {
+          prim: 'pair',
+          args: [
+            { prim: 'int', annots: ['%counter'] },
+            { prim: 'string', annots: ['%label'] },
+          ],
+        },
+      ],
+    },
+    {
+      prim: 'code',
+      args: [
+        [
+          { prim: 'CDR' },
+          { prim: 'PUSH', args: [{ prim: 'nat' }, { int: '1' }] },
+          { prim: 'EMIT', args: [{ prim: 'nat' }], annots: ['%changed'] },
+          { prim: 'NIL', args: [{ prim: 'operation' }] },
+          { prim: 'PAIR' },
+        ],
+      ],
+    },
+    {
+      prim: 'view',
+      args: [
+        { string: 'current' },
+        { prim: 'unit' },
+        { prim: 'int' },
+        [{ prim: 'CDR' }, { prim: 'CAR' }],
+      ],
+    },
+  ],
+  storage: {
+    prim: 'Pair',
+    args: [{ int: '22' }, { string: 'first' }],
+  },
+};
+
+const RICH_ENTRYPOINTS = {
+  entrypoints: {
+    add: { prim: 'nat' },
+    reset: { prim: 'unit' },
+  },
+};
+
+// A real node answers each request with a new object. The default mock hands out one shared object.
+function createNodeLikeRpc() {
+  const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value));
+  return {
+    getRpcUrl: vi.fn().mockReturnValue('https://rpc.example'),
+    getContract: vi.fn().mockImplementation(async () => ({ script: copy(RICH_SCRIPT) })),
+    getEntrypoints: vi.fn().mockImplementation(async () => copy(RICH_ENTRYPOINTS)),
+    getStorage: vi.fn().mockImplementation(async () => copy(RICH_SCRIPT.storage)),
+    getChainId: vi.fn().mockResolvedValue('NetXdQprcVkpaWU'),
+  };
+}
+
+const SKIPPED_KEYS = new Set(['provider', 'storageProvider', 'rpc', 'readProvider']);
+
+// Overwrites every string and number reachable from the value and empties every array.
+function wreck(root: unknown): number {
+  const seen = new Set<object>();
+  let touched = 0;
+  const visit = (node: unknown) => {
+    if (node === null || typeof node !== 'object' || seen.has(node)) return;
+    seen.add(node);
+    const record = node as Record<string, unknown>;
+    for (const key of Object.keys(record)) {
+      if (SKIPPED_KEYS.has(key)) continue;
+      const value = record[key];
+      if (typeof value === 'string') {
+        record[key] = `edited ${value}`;
+        touched++;
+      } else if (typeof value === 'number') {
+        record[key] = -1;
+        touched++;
+      } else {
+        visit(value);
+      }
+    }
+    if (Array.isArray(node)) {
+      node.length = 0;
+      touched++;
+    }
+  };
+  visit(root);
+  return touched;
+}
+
+// Everything a caller can read from an abstraction, as text.
+function describeContract(contract: any): string {
+  return JSON.stringify({
+    script: contract.script,
+    entrypoints: contract.entrypoints,
+    storageType: contract.schema.val,
+    storageSchema: contract.schema.generateSchema(),
+    parameterSchema: contract.parameterSchema.generateSchema(),
+    signatures: contract.parameterSchema.ExtractSignatures(),
+    views: contract.viewSchema.map((view: any) => ({
+      name: view.viewName,
+      args: view.viewArgsType,
+      returns: view.viewReturnType,
+      instructions: view.instructions,
+    })),
+    events: contract.eventSchema.map((event: any) => ({ tag: event.tag, type: event.type })),
+    methods: Object.keys(contract.methodsObject),
+    contractViews: Object.keys(contract.contractViews),
+  });
+}
+
+function wreckContract(contract: any): number {
+  return [
+    contract.script,
+    contract.entrypoints,
+    contract.schema,
+    contract.parameterSchema,
+    contract.viewSchema,
+    contract.eventSchema,
+  ]
+    .map(wreck)
+    .reduce((sum, count) => sum + count, 0);
+}
+
+describe('Contract definition cache isolation', () => {
+  const expected = async () => {
+    const toolkit = new TezosToolkit(createNodeLikeRpc() as any);
+    toolkit.setProvider({ config: { cacheContractDefinitions: false } });
+    return describeContract(await toolkit.contract.at(ADDRESS_1));
+  };
+
+  it('sees a view, an event and two entrypoints in the test contract', async () => {
+    const toolkit = new TezosToolkit(createNodeLikeRpc() as any);
+    const contract = await toolkit.contract.at(ADDRESS_1);
+    expect(contract.viewSchema).toHaveLength(1);
+    expect(contract.eventSchema).toHaveLength(1);
+    expect(Object.keys(contract.methodsObject)).toEqual(['add', 'reset']);
+  });
+
+  it('does not let an edit to one of two concurrent first reads reach the other or a later read', async () => {
+    const before = await expected();
+    const toolkit = new TezosToolkit(createNodeLikeRpc() as any);
+
+    const [fromContract, fromWallet] = await Promise.all([
+      toolkit.contract.at(ADDRESS_1),
+      toolkit.wallet.at(ADDRESS_1),
+    ]);
+    expect(wreckContract(fromContract)).toBeGreaterThan(40);
+
+    expect(describeContract(fromWallet)).toBe(before);
+    expect(describeContract(await toolkit.wallet.at(ADDRESS_1))).toBe(before);
+    expect(describeContract(await toolkit.contract.at(ADDRESS_1))).toBe(before);
+  });
+
+  it('does not let an edit to a read served from the cache reach a held or a later read', async () => {
+    const before = await expected();
+    const toolkit = new TezosToolkit(createNodeLikeRpc() as any);
+    await toolkit.contract.at(ADDRESS_1);
+    const held = await toolkit.wallet.at(ADDRESS_1);
+    const edited = await toolkit.contract.at(ADDRESS_1);
+
+    wreckContract(edited);
+
+    expect(describeContract(held)).toBe(before);
+    expect(describeContract(await toolkit.contract.at(ADDRESS_1))).toBe(before);
+    expect(describeContract(await toolkit.wallet.at(ADDRESS_1))).toBe(before);
+  });
+
+  it('keeps the edited copy working on its own', async () => {
+    const toolkit = new TezosToolkit(createNodeLikeRpc() as any);
+    const first = await toolkit.contract.at(ADDRESS_1);
+    const second = await toolkit.contract.at(ADDRESS_1);
+    first.script.code.length = 0;
+    expect(second.script.code).toHaveLength(4);
+    expect(second.methodsObject.add(1).toTransferParams().parameter).toEqual({
+      entrypoint: 'add',
+      value: { int: '1' },
+    });
+  });
+
+  it('does not let an edit to a historical read reach a head read, or the other way round', async () => {
+    const before = await expected();
+    const toolkit = new TezosToolkit(createNodeLikeRpc() as any);
+    await toolkit.contract.at(ADDRESS_1);
+
+    wreckContract(await toolkit.contract.at(ADDRESS_1, undefined, 'BLockHash1'));
+    expect(describeContract(await toolkit.contract.at(ADDRESS_1))).toBe(before);
+
+    wreckContract(await toolkit.contract.at(ADDRESS_1));
+    expect(describeContract(await toolkit.contract.at(ADDRESS_1, undefined, 'BLockHash1'))).toBe(
+      before
+    );
+  });
+
+  it('does not let an edit to an atExactBlock() read at head reach later reads', async () => {
+    const before = await expected();
+    const toolkit = new TezosToolkit(createNodeLikeRpc() as any);
+
+    wreckContract(await (toolkit.wallet as any).atExactBlock(ADDRESS_1, undefined, 'head'));
+
+    expect(describeContract(await toolkit.contract.at(ADDRESS_1))).toBe(before);
+    expect(describeContract(await toolkit.wallet.at(ADDRESS_1))).toBe(before);
+  });
+
+  it('does not keep the objects the node answered with', async () => {
+    // A cache in front of the RPC client, or a test double, returns one object again and again.
+    const reused = { script: JSON.parse(JSON.stringify(RICH_SCRIPT)) };
+    const rpc = createNodeLikeRpc();
+    rpc.getContract.mockImplementation(async () => reused);
+    const toolkit = new TezosToolkit(rpc as any);
+    const first = await toolkit.contract.at(ADDRESS_1);
+    const before = describeContract(first);
+
+    wreck(reused);
+
+    expect(describeContract(await toolkit.contract.at(ADDRESS_1))).toBe(before);
+  });
+
+  it('does not share the storage of concurrent first reads', async () => {
+    const toolkit = new TezosToolkit(createNodeLikeRpc() as any);
+    const [a, b] = await Promise.all([
+      toolkit.contract.at(ADDRESS_1),
+      toolkit.wallet.at(ADDRESS_1),
+    ]);
+    (a.script.storage as any).args[0].int = '9999999';
+    expect(b.script.storage).toEqual(RICH_SCRIPT.storage);
+  });
+
+  it('loads again after concurrent first reads fail together', async () => {
+    const rpc = createNodeLikeRpc();
+    rpc.getContract.mockRejectedValueOnce(new Error('node unavailable'));
+    const toolkit = new TezosToolkit(rpc as any);
+
+    const results = await Promise.allSettled([
+      toolkit.contract.at(ADDRESS_1),
+      toolkit.wallet.at(ADDRESS_1),
+    ]);
+    expect(results.map((result) => result.status)).toEqual(['rejected', 'rejected']);
+    expect(rpc.getContract).toHaveBeenCalledTimes(1);
+
+    const contract = await toolkit.contract.at(ADDRESS_1);
+    expect(describeContract(contract)).toBe(await expected());
+    expect(rpc.getContract).toHaveBeenCalledTimes(2);
   });
 });

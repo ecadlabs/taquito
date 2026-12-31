@@ -10,10 +10,21 @@ export interface ContractSchemas {
   readonly eventSchema: EventSchema[];
 }
 
+/**
+ * The immutable part of a contract as JSON text. Text cannot be edited, so no caller can change
+ * what the cache holds, and it takes about a tenth of the memory of the parsed Micheline.
+ */
 export interface CachedContractDefinition {
-  readonly code: ScriptedContracts['code'];
-  readonly entrypoints: EntrypointsResponse;
-  readonly schemas: ContractSchemas;
+  readonly code: string;
+  readonly entrypoints: string;
+}
+
+/**
+ * What concurrent first loads of one contract share. Every caller parses its own copy, because the
+ * abstraction exposes script, entrypoints and schemas as mutable objects.
+ */
+export interface SharedContractDefinition extends CachedContractDefinition {
+  readonly storage?: string;
 }
 
 export interface LoadedContractDefinition {
@@ -31,17 +42,31 @@ export function parseContractSchemas(script: ScriptedContracts): ContractSchemas
   };
 }
 
-// The public contract exposes mutable Micheline. Never hand a caller the cache's
-// copy, even on a cold load shared by concurrent contract and wallet requests.
-function forCaller({
-  script,
-  entrypoints,
-  schemas,
-}: LoadedContractDefinition): LoadedContractDefinition {
+function toCached(
+  script: ScriptedContracts,
+  entrypoints: EntrypointsResponse
+): CachedContractDefinition {
+  return { code: JSON.stringify(script.code), entrypoints: JSON.stringify(entrypoints) };
+}
+
+function toShared(
+  script: ScriptedContracts,
+  entrypoints: EntrypointsResponse
+): SharedContractDefinition {
+  return { ...toCached(script, entrypoints), storage: JSON.stringify(script.storage) };
+}
+
+// The schemas keep references into the script they are parsed from, so each caller gets schemas
+// parsed from its own script. Parsing takes about a millisecond for a 300 kB contract.
+function forCaller(
+  definition: CachedContractDefinition,
+  storage: ScriptedContracts['storage']
+): LoadedContractDefinition {
+  const script: ScriptedContracts = { code: JSON.parse(definition.code), storage };
   return {
-    script: { ...script, code: structuredClone(script.code) },
-    entrypoints: structuredClone(entrypoints),
-    schemas,
+    script,
+    entrypoints: JSON.parse(definition.entrypoints),
+    schemas: parseContractSchemas(script),
   };
 }
 
@@ -56,7 +81,7 @@ export class ContractDefinitionCache {
   >();
   private inflight = new WeakMap<
     TzReadProvider,
-    WeakMap<RpcClientInterface, Map<string, Promise<LoadedContractDefinition>>>
+    WeakMap<RpcClientInterface, Map<string, Promise<SharedContractDefinition>>>
   >();
   private generation = 0;
 
@@ -131,8 +156,8 @@ export class ContractDefinitionCache {
     rpc: RpcClientInterface,
     readProvider: TzReadProvider,
     address: string,
-    loader: () => Promise<LoadedContractDefinition>
-  ): Promise<LoadedContractDefinition> {
+    loader: () => Promise<SharedContractDefinition>
+  ): Promise<SharedContractDefinition> {
     const inflightBucket = this.getBucket(this.inflight, rpc, readProvider, true)!;
     const key = address;
     const existing = inflightBucket.get(key);
@@ -143,17 +168,9 @@ export class ContractDefinitionCache {
     const clearGeneration = this.generation;
     const pending = loader()
       .then((loaded) => {
-        this.set(
-          rpc,
-          readProvider,
-          address,
-          {
-            code: loaded.script.code,
-            entrypoints: loaded.entrypoints,
-            schemas: loaded.schemas,
-          },
-          clearGeneration
-        );
+        // Storage changes with every block and is never cached.
+        const { code, entrypoints } = loaded;
+        this.set(rpc, readProvider, address, { code, entrypoints }, clearGeneration);
         return loaded;
       })
       .finally(() => {
@@ -197,45 +214,40 @@ export async function loadContractDefinitionForAt(
   cache: ContractDefinitionCache,
   useCache: boolean
 ): Promise<LoadedContractDefinition> {
-  const loadWithFallback = async (): Promise<LoadedContractDefinition> => {
-    let contractState: { script: ScriptedContracts; entrypoints: EntrypointsResponse };
+  const loadWithFallback = async (): Promise<{
+    script: ScriptedContracts;
+    entrypoints: EntrypointsResponse;
+  }> => {
     try {
-      contractState = await fetchContractState(address, block, rpc, readProvider);
+      return await fetchContractState(address, block, rpc, readProvider);
     } catch (error) {
       // Rolling nodes occasionally 404 a just-originated contract at the exact inclusion level
       // even after confirmation. Retry at head so the abstraction resolves once the index catches up.
       if (block !== 'head' && isNotFoundError(error)) {
-        contractState = await retryOnNotFound(() =>
-          fetchContractState(address, 'head', rpc, readProvider)
-        );
-      } else {
-        throw error;
+        return retryOnNotFound(() => fetchContractState(address, 'head', rpc, readProvider));
       }
+      throw error;
     }
-    return {
-      script: contractState.script,
-      entrypoints: contractState.entrypoints,
-      schemas: parseContractSchemas(contractState.script),
-    };
   };
 
   // Only head reads use the cache, so code and storage always come from the same block.
   // A script read at an older block may predate a protocol migration that rewrote it.
   if (!useCache || block !== 'head') {
-    return loadWithFallback();
+    const { script, entrypoints } = await loadWithFallback();
+    return { script, entrypoints, schemas: parseContractSchemas(script) };
   }
 
   const cached = cache.get(rpc, readProvider, address);
   if (cached) {
     const storage = await readProvider.getStorage(address, 'head');
-    return {
-      script: { code: structuredClone(cached.code), storage },
-      entrypoints: structuredClone(cached.entrypoints),
-      schemas: cached.schemas,
-    };
+    return forCaller(cached, storage);
   }
 
-  return forCaller(await cache.getOrLoad(rpc, readProvider, address, loadWithFallback));
+  const shared = await cache.getOrLoad(rpc, readProvider, address, async () => {
+    const { script, entrypoints } = await loadWithFallback();
+    return toShared(script, entrypoints);
+  });
+  return forCaller(shared, shared.storage === undefined ? undefined : JSON.parse(shared.storage));
 }
 
 export async function loadContractDefinitionForExactBlock(
@@ -251,11 +263,7 @@ export async function loadContractDefinitionForExactBlock(
     const cached = cache.get(rpc, readProvider, address);
     if (cached) {
       const storage = await readProvider.getStorage(address, block);
-      return {
-        script: { code: structuredClone(cached.code), storage },
-        entrypoints: structuredClone(cached.entrypoints),
-        schemas: cached.schemas,
-      };
+      return forCaller(cached, storage);
     }
   }
 
@@ -265,26 +273,10 @@ export async function loadContractDefinitionForExactBlock(
     rpc.getEntrypoints(address, { block: String(block) }),
   ]);
 
-  const loaded: LoadedContractDefinition = {
-    script,
-    entrypoints,
-    schemas: parseContractSchemas(script),
-  };
-
   if (cacheable) {
-    cache.set(
-      rpc,
-      readProvider,
-      address,
-      {
-        code: loaded.script.code,
-        entrypoints: loaded.entrypoints,
-        schemas: loaded.schemas,
-      },
-      clearGeneration
-    );
-    return forCaller(loaded);
+    // The caller keeps the objects the node returned. The cache keeps only their text.
+    cache.set(rpc, readProvider, address, toCached(script, entrypoints), clearGeneration);
   }
 
-  return loaded;
+  return { script, entrypoints, schemas: parseContractSchemas(script) };
 }
