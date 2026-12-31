@@ -53,8 +53,9 @@ export interface ConfigConfirmation {
    */
   maxFeeMutez?: number;
   /**
-   * Cache immutable contract definitions (code, entrypoints, and parsed schemas) in memory
-   * across repeated `.at()` calls on the same RPC / read provider. Defaults to `true`.
+   * Cache immutable contract definitions (code and entrypoints) in memory across repeated
+   * `.at()` calls on the same RPC / read provider. Every call builds its own script, entrypoints
+   * and schemas from the cached definition. Defaults to `true`.
    * Set to `false` to disable contract definition memoization. `TezosToolkit.clearContractCache()`
    * empties the cache.
    */
@@ -317,7 +318,7 @@ export class Context {
     return !(this.signer instanceof NoopSigner);
   }
 
-  /** Clear cached immutable contract definitions and parsed schemas. */
+  /** Clear cached immutable contract definitions. */
   clearContractCache(): void {
     this.contractDefinitionCache.clear();
   }

@@ -464,7 +464,7 @@ export class TezosToolkit {
   }
 
   /**
-   * Drop the contract code, entrypoints and parsed schemas that `contract.at()` and
+   * Drop the contract code and entrypoints that `contract.at()` and
    * `wallet.at()` cache for `head` (see `config.cacheContractDefinitions`). A long-running
    * process can call this after a protocol migration, which can rewrite contract code.
    *
