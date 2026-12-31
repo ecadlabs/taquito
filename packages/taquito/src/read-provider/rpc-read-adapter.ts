@@ -289,6 +289,19 @@ export class RpcReadAdapter implements TzReadProvider {
   async getBlockConfirmationSummary(block: BlockIdentifier): Promise<BlockConfirmationSummary> {
     const blockId = String(block);
     if (prefersNarrowRead(this.rpc, ['getBlockHeaderShell', 'getOperationHashes'], ['getBlock'])) {
+      // A block named relative to a hash, such as `B...~2`, is the same block for every request,
+      // so the header can give its hash in the same round as the operation hashes.
+      if (isBlockHashIdentifier(blockId.split('~')[0]) && !isBlockHashIdentifier(blockId)) {
+        const [header, operationHashes] = await Promise.all([
+          this.rpc.getBlockHeader({ block: blockId }),
+          this.rpc.getOperationHashes!({ block: blockId }),
+        ]);
+        return {
+          hash: header.hash,
+          header: { level: header.level, predecessor: header.predecessor },
+          operationHashes,
+        };
+      }
       const hash = isBlockHashIdentifier(blockId)
         ? blockId
         : await this.rpc.getBlockHash({ block: blockId });
