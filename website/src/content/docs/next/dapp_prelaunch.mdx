@@ -154,7 +154,7 @@ const displayToken = rawTokenBalance.shiftedBy(-18).toFixed(); // '1.5'
 ### 1. Configure your own WalletConnect (`Reown`) `projectId` and domain allowlist
 
 >[!WARNING]
-> Every production dApp using `@taquito/beacon-wallet` must register its own `projectId` at [Reown Cloud](https://dashboard.reown.com/) and pass it via `walletConnectOptions.projectId`. The legacy shared fallback `projectId` is deprecated, violates the Reown Terms of Service, and will be removed in the next minor release. Without your own `projectId`, WalletConnect pairings (such as Kukai Mobile and scanning the Kukai QR code) will stop working.
+> Every production dApp using `@taquito/beacon-wallet` must register its own `projectId` at [Reown Cloud](https://dashboard.reown.com/) and pass it via `walletConnectOptions.projectId`. The legacy shared fallback `projectId` is deprecated, violates the Reown Terms of Service, and will be removed in the next major release of Beacon. Without your own `projectId`, WalletConnect pairings (such as Kukai Mobile and scanning the Kukai QR code) will stop working.
 
 Follow the full setup steps in [Wallet API: WalletConnect Project ID](./wallet_API#walletconnect-project-id):
 1. Create a free project in [Reown Cloud](https://dashboard.reown.com/) and pass `walletConnectOptions: { projectId }` to `new BeaconWallet(...)`.

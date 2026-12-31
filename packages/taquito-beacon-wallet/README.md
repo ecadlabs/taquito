@@ -235,4 +235,4 @@ const wallet = new BeaconWallet({
 });
 ```
 
-A `projectId` is a public client identifier (not a secret), with access control enforced through your Reown Cloud domain allowlist. Any built-in fallback `projectId` in the underlying Beacon SDK is for demo/testing purposes only; using it in production may put your project in breach of the WalletConnect/Reown Terms of Service, and it will be removed in the next minor release (after which omitting `projectId` will only disable WalletConnect pairings, while extension and Matrix wallets continue to work).
+A `projectId` is a public client identifier (not a secret), with access control enforced through your Reown Cloud domain allowlist. Any built-in fallback `projectId` in the underlying Beacon SDK is for demo/testing purposes only; using it in production may put your project in breach of the WalletConnect/Reown Terms of Service, and it will be removed in the next major release of Beacon (after which omitting `projectId` will only disable WalletConnect pairings, while extension and Matrix wallets continue to work).

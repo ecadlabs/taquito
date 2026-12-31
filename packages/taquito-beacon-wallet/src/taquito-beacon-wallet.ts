@@ -290,7 +290,7 @@ export class BeaconWallet implements WalletProvider {
    *
    * Relying on Beacon's built-in default `projectId` in production may put
    * your project in breach of the WalletConnect/Reown Terms of Service; that
-   * demo-only fallback is deprecated and will be removed in the next minor
+   * demo-only fallback is deprecated and will be removed in the next major
    * release of `@ecadlabs/beacon-dapp` (after which omitting `projectId` will
    * only disable WalletConnect pairings; extension and Matrix wallets will
    * continue to work).
