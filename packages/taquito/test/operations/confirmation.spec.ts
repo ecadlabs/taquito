@@ -4,6 +4,7 @@ import { Context } from '../../src/context';
 import { ConfirmationTimeoutError } from '../../src/errors';
 import { Operation } from '../../src/operations/operations';
 import { OperationReorgError } from '../../src/operations/errors';
+import { SubscribeProvider } from '../../src/subscribe/interface';
 import { PollingSubscribeProvider } from '../../src/subscribe/polling-subcribe-provider';
 import { blockResponse } from '../read-provider/data';
 
@@ -180,7 +181,10 @@ describe('Operation.confirmation', () => {
         .mocked(rpc.getOperationHashes)
         .mock.calls.map(([options]) => options?.block)
         .filter((block) => block !== undefined && block !== 'head');
-      expect(rpc.getBlock).not.toHaveBeenCalled();
+      // Only the head from the stream is read as a full block. Skipped levels use the summary.
+      expect(vi.mocked(rpc.getBlock).mock.calls.map(([options]) => options?.block)).toEqual([
+        head.hash,
+      ]);
       expect(historicalReads.length).toBeGreaterThan(0);
       expect(new Set(historicalReads).size).toBe(historicalReads.length);
       for (const identifier of historicalReads) {
@@ -637,6 +641,131 @@ describe('Operation.confirmation', () => {
     await confirmation;
     expect(operation.includedInBlock).toBe(102);
   });
+
+  type BlockRead = 'getBlock' | 'getBlockHeaderShell' | 'getOperationHashes';
+  function delayReads(delays: Partial<Record<BlockRead, number>>) {
+    for (const [method, delay] of Object.entries(delays) as [BlockRead, number][]) {
+      const read = vi.mocked(rpc[method]).getMockImplementation() as (
+        ...args: unknown[]
+      ) => Promise<unknown>;
+      vi.mocked(rpc[method] as (...args: unknown[]) => Promise<unknown>).mockImplementation(
+        async (...args) => {
+          await new Promise<void>((resolve) => setTimeout(resolve, delay));
+          return read(...args);
+        }
+      );
+    }
+  }
+
+  // A stream that pushes heads, such as a websocket provider. It offers hashes and full blocks.
+  function createPushStream() {
+    type Listener = (data: unknown) => void;
+    const subscriptions = new Set<{ kind: 'hash' | 'block'; listeners: Set<Listener> }>();
+    const subscribe = (kind: 'hash' | 'block') => () => {
+      const subscription = { kind, listeners: new Set<Listener>() };
+      subscriptions.add(subscription);
+      return {
+        on: (type: string, listener: Listener) => {
+          if (type === 'data') subscription.listeners.add(listener);
+        },
+        off: (_type: string, listener: Listener) => {
+          subscription.listeners.delete(listener);
+        },
+        close: () => {
+          subscriptions.delete(subscription);
+        },
+      };
+    };
+    return {
+      stream: {
+        subscribe: subscribe('hash'),
+        subscribeBlock: subscribe('block'),
+        subscribeOperation: () => {
+          throw new Error('not used');
+        },
+        subscribeEvent: () => {
+          throw new Error('not used');
+        },
+      },
+      push(block: BlockResponse) {
+        for (const { kind, listeners } of [...subscriptions]) {
+          for (const listener of [...listeners]) listener(kind === 'hash' ? block.hash : block);
+        }
+      },
+    };
+  }
+
+  it.each([1, 2])(
+    'does not confirm when a pushing stream delivers a replacement head in the same turn (confirmation count %i)',
+    async (count) => {
+      const replacement = [makeBlock(101, false, true), makeBlock(102, false, true)];
+      blocks.push(...replacement);
+      head = replacement[1];
+      // Reading the operations of a block takes longer than reading a header.
+      delayReads({ getBlock: 50, getOperationHashes: 50, getBlockHeaderShell: 5 });
+      const { stream, push } = createPushStream();
+      context.stream = stream as unknown as SubscribeProvider;
+      const resolved = vi.fn();
+      const rejected = vi.fn();
+      void createOperation().confirmation(count).then(resolved, rejected);
+      await vi.advanceTimersByTimeAsync(0);
+
+      push(blocks[1]);
+      if (count === 2) {
+        await vi.advanceTimersByTimeAsync(100);
+        push(blocks[2]);
+      }
+      // The replacement drops the operation and arrives before any read for the old tip ends.
+      push(replacement[count - 1]);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(resolved).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(confirmationTimeoutSeconds * 1000);
+      expect(resolved).not.toHaveBeenCalled();
+      expect(rejected).toHaveBeenCalledWith(expect.any(OperationReorgError));
+    }
+  );
+
+  it('confirms on the replacement when a pushing stream re-includes the operation in the same turn', async () => {
+    const replacement = [makeBlock(101, false, true), makeBlock(102, true, true)];
+    blocks.push(...replacement);
+    head = replacement[1];
+    const { stream, push } = createPushStream();
+    context.stream = stream as unknown as SubscribeProvider;
+    const operation = createOperation();
+    const confirmation = operation.confirmation(1);
+    await vi.advanceTimersByTimeAsync(0);
+
+    push(blocks[1]);
+    push(replacement[0]);
+    push(replacement[1]);
+    await vi.advanceTimersByTimeAsync(1000);
+
+    await expect(confirmation).resolves.toBe(102);
+    expect(operation.includedInBlock).toBe(102);
+  });
+
+  it.each([1, 3])(
+    'confirms while every block read takes longer than the time between heads (confirmation count %i)',
+    async (count) => {
+      blocks = Array.from({ length: 120 }, (_, offset) => makeBlock(100 + offset, offset === 1));
+      head = blocks[1];
+      // The head hash poll stays fast, so the node reports a new head at every poll.
+      delayReads({ getBlock: 250, getBlockHeaderShell: 250, getOperationHashes: 250 });
+      const resolved = vi.fn();
+      const rejected = vi.fn();
+      void createOperation().confirmation(count).then(resolved, rejected);
+
+      // A new head every 100 ms for 10 s, the whole time the caller is given below.
+      for (let offset = 2; offset < 102; offset++) {
+        await vi.advanceTimersByTimeAsync(100);
+        head = blocks[offset];
+      }
+
+      expect(rejected).not.toHaveBeenCalled();
+      expect(resolved).toHaveBeenCalledWith(101 + count - 1);
+    }
+  );
 
   it('times out when the operation is absent from both historical blocks and the head', async () => {
     blocks = blocks.map((block) => makeBlock(block.header.level));

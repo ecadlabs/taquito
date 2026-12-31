@@ -156,10 +156,11 @@ export class Operation {
   private lastHead: ConfirmationBlock | undefined;
   private lastObservedHeadHash: string | undefined;
   /**
-   * The block that includes the operation. When the read provider implements
-   * `getBlockConfirmationSummary`, this is a `BlockConfirmationSummary` (hash,
-   * level, predecessor and operation hashes) rather than a full `BlockResponse`. A subclass that needs
-   * the full block can read it with `this.context.readProvider.getBlock(block.hash)`.
+   * The block that includes the operation. It is a full `BlockResponse` when a head from the
+   * stream includes the operation. When a skipped level or a branch check finds the inclusion and
+   * the read provider implements `getBlockConfirmationSummary`, it is a `BlockConfirmationSummary`
+   * (hash, level, predecessor and operation hashes). A subclass that needs the full block in that
+   * case can read it with `this.context.readProvider.getBlock(block.hash)`.
    */
   protected _includedInBlock = new ReplaySubject<ConfirmationBlock>(1);
 
@@ -181,21 +182,20 @@ export class Operation {
       );
     }),
     switchMap(() => {
-      const headBlock$ =
-        typeof this.context.readProvider.getBlockConfirmationSummary === 'function' &&
-        typeof this.context.stream.subscribe === 'function'
-          ? defer(() =>
-              createObservableFromSubscription(this.context.stream.subscribe('head'))
-            ).pipe(concatMap((hash) => this.fetchConfirmationBlock(hash as BlockIdentifier)))
-          : defer(() =>
-              createObservableFromSubscription(this.context.stream.subscribeBlock('head'))
-            );
-
-      return headBlock$.pipe(
+      // Heads come as full blocks, so a head counts as observed the moment the stream delivers
+      // it. A stream of hashes needs a read per head first: a head that arrives during that read
+      // is then either missed by the check below, or keeps every checked head out of date while
+      // reads are slower than blocks.
+      return defer(() =>
+        createObservableFromSubscription(this.context.stream.subscribeBlock('head'))
+      ).pipe(
         tap((head) => (this.lastObservedHeadHash = head.hash)),
         // Finish each backfill before handling another head, even when reads take longer than a block.
         concatMap((newHead) => {
-          const observed = { block: newHead, observed: true };
+          const observed: { block: ConfirmationBlock; observed: boolean } = {
+            block: newHead,
+            observed: true,
+          };
           if (Number.isFinite(this._foundAt)) return of(observed);
           return defer(async () => {
             if (this.lastHead) {

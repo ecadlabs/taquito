@@ -103,7 +103,7 @@ layout: ../layouts/MarkdownLayout.astro
 
 - `RpcReadAdapter` and `RpcClientCache` now call `getCounter`, `getBlockHeaderShell` and `getOperationHashes` when the RPC client has them, instead of `getContract`, `getBlockHeader` and `getBlock`. A client that overrides one of the older methods, in a subclass or on the instance, without overriding the narrower one keeps getting the older call, so the override still applies.
 - `RpcReadAdapter.getCounter` still returns `"0"` for a `KT1` address. The node has no counter route for originated contracts, so the adapter reads the contract for them as before.
-- Contract API operations (not wallet ones) watch new heads for confirmations through the stream's `subscribe('head')`, which delivers block hashes, instead of `subscribeBlock('head')`. The protected `Operation.getInclusionBlock()` returns a block summary (`hash`, `header.level`, `header.predecessor`, `operationHashes`) instead of a full block. Custom read providers without `getBlockConfirmationSummary` keep `subscribeBlock` and the full block.
+- Contract API operations (not wallet ones) read skipped levels and branch checks during confirmation as block summaries (`getBlockHeaderShell` and `getOperationHashes`) instead of full blocks. New heads still come from `subscribeBlock('head')` as full blocks. The protected `Operation.getInclusionBlock()` returns the full block when a head from the stream includes the operation, and a block summary (`hash`, `header.level`, `header.predecessor`, `operationHashes`) when a skipped level or a branch check finds it. Custom read providers without `getBlockConfirmationSummary` always get the full block.
 
 ### `@taquito/taquito` contract code cache
 
