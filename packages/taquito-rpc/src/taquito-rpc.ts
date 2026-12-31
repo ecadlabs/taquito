@@ -108,13 +108,20 @@ import {
   ParameterValidationError,
 } from '@taquito/core';
 
-// A subset of the block identifiers that Octez `parse_block` accepts: a block hash, a level, or an
-// alias, optionally followed by one `~N`, `-N` or `+N` offset in decimal. It leaves out OCaml
-// integer syntax such as `0x2` or `1_000` and leading or trailing delimiters and signs such as
-// `head~`, `~head` or `+5`.
-const BLOCK_ID =
-  /^(head|genesis|checkpoint|savepoint|caboose|\d+|B[1-9A-HJ-NP-Za-km-z]{50})(?:([~+-])\d+)?$/;
+// Block identifiers that Octez `parse_block` accepts: a block hash, a level, or an alias, optionally
+// followed by one `~N`, `-N` or `+N` offset. Levels and offsets use OCaml integer syntax, as in
+// Octez (`0x2`, `0o2`, `0b10`, `1_000`, a leading `+`); the offset digits may be omitted (`head~`)
+// and the identifier may start with `~`. Every form uses only characters that cannot change the
+// route, and each one was sent unchanged by 25.2.0 and answered by the node.
+const OCAML_NAT =
+  '(?:0[xX][0-9a-fA-F][0-9a-fA-F_]*|0[oO][0-7][0-7_]*|0[bB][01][01_]*|[0-9][0-9_]*)';
+const BLOCK_ID = new RegExp(
+  `^~?(head|genesis|checkpoint|savepoint|caboose|[+-]?${OCAML_NAT}|B[1-9A-HJ-NP-Za-km-z]{50})(?:([~+-])(${OCAML_NAT})?)?$`
+);
 const NON_NEGATIVE_INTEGER = /^\d+$/;
+
+// Parses an OCaml integer literal without its sign.
+const parseOcamlNat = (value: string): bigint => BigInt(value.replace(/_/g, ''));
 
 function isValidBlockId(block: string): boolean {
   const match = BLOCK_ID.exec(block);
@@ -131,7 +138,11 @@ function isValidBlockId(block: string): boolean {
   if (base.startsWith('B')) {
     return validateBlock(base) === ValidationResult.VALID;
   }
-  return true;
+  if (base === 'checkpoint' || base === 'savepoint' || base === 'caboose') {
+    return true;
+  }
+  // A level. Octez rejects negative levels but reads -0 as level 0.
+  return !base.startsWith('-') || parseOcamlNat(base.slice(1)) === 0n;
 }
 
 export { castToBigNumber } from './utils/utils';
