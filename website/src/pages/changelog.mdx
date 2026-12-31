@@ -108,7 +108,7 @@ layout: ../layouts/MarkdownLayout.astro
 
 ### `@taquito/taquito` smaller RPC reads
 
-- `RpcReadAdapter` now calls `getCounter`, `getBlockHeaderShell` and `getOperationHashes` when the RPC client has them, instead of `getContract`, `getBlockHeader` and `getBlock`. A class that extends `RpcClient` and overrides only one of the older methods must override the narrower one too, or these reads skip the override.
+- `RpcReadAdapter` and `RpcClientCache` now call `getCounter`, `getBlockHeaderShell` and `getOperationHashes` when the RPC client has them, instead of `getContract`, `getBlockHeader` and `getBlock`. A client that overrides one of the older methods, in a subclass or on the instance, without overriding the narrower one keeps getting the older call, so the override still applies.
 - `RpcReadAdapter.getCounter` now rejects with HTTP 404 for a `KT1` address. It used to return `"0"`.
 - Contract API operations (not wallet ones) watch new heads for confirmations through the stream's `subscribe('head')`, which delivers block hashes, instead of `subscribeBlock('head')`. The protected `Operation.getInclusionBlock()` returns a block summary (`hash`, `header.level`, `header.predecessor`, `operationHashes`) instead of a full block. Custom read providers without `getBlockConfirmationSummary` keep `subscribeBlock` and the full block.
 

@@ -20,6 +20,29 @@ import {
   TzReadProvider,
 } from './interface';
 
+// How far up the prototype chain `name` is defined: 0 on the object itself.
+function definitionDepth(target: object, name: string): number {
+  let depth = 0;
+  for (let o: object | null = target; o !== null; o = Object.getPrototypeOf(o), depth++) {
+    if (Object.prototype.hasOwnProperty.call(o, name)) {
+      return depth;
+    }
+  }
+  return Number.POSITIVE_INFINITY;
+}
+
+// True when the client has the narrow reads and none of the legacy methods they replace is defined
+// closer to the object, so a subclass or an instance overriding only `getContract`, `getBlockHeader`
+// or `getBlock` keeps that override.
+function prefersNarrowRead(rpc: RpcClientInterface, narrow: string[], legacy: string[]): boolean {
+  const record = rpc as unknown as Record<string, unknown>;
+  if (!narrow.every((name) => typeof record[name] === 'function')) {
+    return false;
+  }
+  const depth = Math.max(...narrow.map((name) => definitionDepth(rpc, name)));
+  return legacy.every((name) => definitionDepth(rpc, name) >= depth);
+}
+
 /**
  * Converts calls from TzReadProvider into calls to the wrapped RpcClient in a format it can understand.
  */
@@ -131,8 +154,8 @@ export class RpcReadAdapter implements TzReadProvider {
    * Access the block level
    */
   async getBlockLevel(block: BlockIdentifier): Promise<number> {
-    if (typeof this.rpc.getBlockHeaderShell === 'function') {
-      const { level } = await this.rpc.getBlockHeaderShell({ block: String(block) });
+    if (prefersNarrowRead(this.rpc, ['getBlockHeaderShell'], ['getBlockHeader'])) {
+      const { level } = await this.rpc.getBlockHeaderShell!({ block: String(block) });
       return level;
     }
     const { level } = await this.rpc.getBlockHeader({ block: String(block) });
@@ -145,8 +168,8 @@ export class RpcReadAdapter implements TzReadProvider {
    * @param block from which we want to retrieve the counter
    */
   async getCounter(pkh: string, block: BlockIdentifier): Promise<string> {
-    if (typeof this.rpc.getCounter === 'function') {
-      const counter = await this.rpc.getCounter(pkh, { block: String(block) });
+    if (prefersNarrowRead(this.rpc, ['getCounter'], ['getContract'])) {
+      const counter = await this.rpc.getCounter!(pkh, { block: String(block) });
       return counter || '0';
     }
     const { counter } = await this.rpc.getContract(pkh, { block: String(block) });
@@ -159,8 +182,8 @@ export class RpcReadAdapter implements TzReadProvider {
    * @returns date ISO format zero UTC offset ("2022-01-19T22:37:07Z")
    */
   async getBlockTimestamp(block: BlockIdentifier): Promise<string> {
-    if (typeof this.rpc.getBlockHeaderShell === 'function') {
-      const { timestamp } = await this.rpc.getBlockHeaderShell({ block: String(block) });
+    if (prefersNarrowRead(this.rpc, ['getBlockHeaderShell'], ['getBlockHeader'])) {
+      const { timestamp } = await this.rpc.getBlockHeaderShell!({ block: String(block) });
       return timestamp;
     }
     const { timestamp } = await this.rpc.getBlockHeader({ block: String(block) });
@@ -263,16 +286,13 @@ export class RpcReadAdapter implements TzReadProvider {
    */
   async getBlockConfirmationSummary(block: BlockIdentifier): Promise<BlockConfirmationSummary> {
     const blockId = String(block);
-    if (
-      typeof this.rpc.getBlockHeaderShell === 'function' &&
-      typeof this.rpc.getOperationHashes === 'function'
-    ) {
+    if (prefersNarrowRead(this.rpc, ['getBlockHeaderShell', 'getOperationHashes'], ['getBlock'])) {
       const hash = isBlockHashIdentifier(blockId)
         ? blockId
         : await this.rpc.getBlockHash({ block: blockId });
       const [header, operationHashes] = await Promise.all([
-        this.rpc.getBlockHeaderShell({ block: hash }),
-        this.rpc.getOperationHashes({ block: hash }),
+        this.rpc.getBlockHeaderShell!({ block: hash }),
+        this.rpc.getOperationHashes!({ block: hash }),
       ]);
       return {
         hash,

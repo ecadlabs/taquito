@@ -127,3 +127,28 @@ export function normalizeSaplingDiffOffsets(
   }
   return { offset_commitment: offsetCommitment, offset_nullifier: offsetNullifier };
 }
+
+// How far up the prototype chain `name` is defined: 0 on the object itself.
+function definitionDepth(target: object, name: string): number {
+  let depth = 0;
+  for (let o: object | null = target; o !== null; o = Object.getPrototypeOf(o), depth++) {
+    if (Object.prototype.hasOwnProperty.call(o, name)) {
+      return depth;
+    }
+  }
+  return Number.POSITIVE_INFINITY;
+}
+
+/**
+ * True when `target` has every method in `narrow` and none of the `legacy` methods it replaces is
+ * defined closer to the object than them. A subclass or an instance that overrides only a legacy
+ * read, such as `getContract`, keeps that read instead of the narrower one.
+ */
+export function prefersNarrowRead(target: object, narrow: string[], legacy: string[]): boolean {
+  const record = target as Record<string, unknown>;
+  if (!narrow.every((name) => typeof record[name] === 'function')) {
+    return false;
+  }
+  const depth = Math.max(...narrow.map((name) => definitionDepth(target, name)));
+  return legacy.every((name) => definitionDepth(target, name) >= depth);
+}
