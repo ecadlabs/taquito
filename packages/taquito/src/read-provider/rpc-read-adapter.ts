@@ -168,7 +168,9 @@ export class RpcReadAdapter implements TzReadProvider {
    * @param block from which we want to retrieve the counter
    */
   async getCounter(pkh: string, block: BlockIdentifier): Promise<string> {
-    if (prefersNarrowRead(this.rpc, ['getCounter'], ['getContract'])) {
+    // The node has no counter route for originated contracts. Their contract read has no counter,
+    // which has always given '0'.
+    if (!pkh.startsWith('KT1') && prefersNarrowRead(this.rpc, ['getCounter'], ['getContract'])) {
       const counter = await this.rpc.getCounter!(pkh, { block: String(block) });
       return counter || '0';
     }
