@@ -130,10 +130,6 @@ layout: ../layouts/MarkdownLayout.astro
 
 - `RpcClientCache` holds at most 10,000 entries and drops the oldest one to make room. Pass a different limit as the third constructor argument.
 
-### `@taquito/rpc` `RpcClientCache.getAllCachedData` returns a copy
-
-- `getAllCachedData()` now returns a copy of the cached entries instead of the cache's own object. Entries added later do not appear in an object obtained earlier, and deleting a key from it no longer removes the entry from the cache. Use `deleteAllCachedData()` to clear the cache.
-
 ### `@taquito/signer` BLS signatures
 
 - For `tz4` keys, `sign().sig` and `provePossession().sig` now start with `BLsig`, like `prefixSig`. They were encoded with the prefix bytes of the generic 64-byte signature, which gave strings starting with `G4s`.
