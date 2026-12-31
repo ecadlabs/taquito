@@ -107,7 +107,7 @@ layout: ../layouts/MarkdownLayout.astro
 
 ### `@taquito/taquito` contract code cache
 
-- `contract.at()` and `wallet.at()` keep a contract's code and entrypoints after the first read at `head`, and read only its storage on later calls. Set `config.cacheContractDefinitions` to `false` to turn this off, or call `Tezos.clearContractCache()` to empty the cache.
+- Set `config.cacheContractDefinitions` to `true` to make `contract.at()` and `wallet.at()` keep a contract's code and entrypoints after the first read at `head`, and read only its storage on later calls. The cache is off by default. `Tezos.clearContractCache()` empties it.
 
 ### `@taquito/taquito` big-map keys packed locally
 

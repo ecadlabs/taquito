@@ -37,6 +37,12 @@ function createMockRpc(url = 'https://rpc-a.example') {
   };
 }
 
+function createCachingToolkit(rpc: unknown) {
+  const toolkit = new TezosToolkit(rpc as any);
+  toolkit.setProvider({ config: { cacheContractDefinitions: true } });
+  return toolkit;
+}
+
 describe('Parallel .at() loading and contract definition cache', () => {
   it('fetches script and entrypoints concurrently in contract.at()', async () => {
     const scriptDeferred = createDeferred<{ script: typeof SCRIPT }>();
@@ -45,7 +51,7 @@ describe('Parallel .at() loading and contract definition cache', () => {
     mockRpc.getContract.mockReturnValue(scriptDeferred.promise);
     mockRpc.getEntrypoints.mockReturnValue(entrypointsDeferred.promise);
 
-    const toolkit = new TezosToolkit(mockRpc as any);
+    const toolkit = createCachingToolkit(mockRpc);
     const pending = toolkit.contract.at(ADDRESS_1);
 
     await Promise.resolve();
@@ -66,7 +72,7 @@ describe('Parallel .at() loading and contract definition cache', () => {
     mockRpc.getContract.mockReturnValue(scriptDeferred.promise);
     mockRpc.getEntrypoints.mockReturnValue(entrypointsDeferred.promise);
 
-    const toolkit = new TezosToolkit(mockRpc as any);
+    const toolkit = createCachingToolkit(mockRpc);
     const pending = toolkit.wallet.atExactBlock(ADDRESS_1, undefined, 'BLockHash1');
 
     await Promise.resolve();
@@ -82,7 +88,7 @@ describe('Parallel .at() loading and contract definition cache', () => {
 
   it('memoizes immutable definitions but gives each .at() call its own parsed schemas', async () => {
     const mockRpc = createMockRpc();
-    const toolkit = new TezosToolkit(mockRpc as any);
+    const toolkit = createCachingToolkit(mockRpc);
 
     const first = await toolkit.contract.at(ADDRESS_1);
     const second = await toolkit.contract.at(ADDRESS_1);
@@ -121,7 +127,7 @@ describe('Parallel .at() loading and contract definition cache', () => {
     });
     mockRpc.getStorage.mockResolvedValueOnce(updatedHeadStorage);
 
-    const toolkit = new TezosToolkit(mockRpc as any);
+    const toolkit = createCachingToolkit(mockRpc);
     const historical = await (toolkit.contract as any).atExactBlock(ADDRESS_1, undefined, 50);
     expect(historical.script.storage).toEqual(historicalStorage);
 
@@ -143,7 +149,7 @@ describe('Parallel .at() loading and contract definition cache', () => {
     const mockRpc = createMockRpc();
     mockRpc.getContract.mockReturnValue(scriptDeferred.promise);
 
-    const toolkit = new TezosToolkit(mockRpc as any);
+    const toolkit = createCachingToolkit(mockRpc);
     const p1 = toolkit.contract.at(ADDRESS_1);
     const p2 = toolkit.wallet.at(ADDRESS_1);
 
@@ -176,7 +182,7 @@ describe('Parallel .at() loading and contract definition cache', () => {
       .mockRejectedValueOnce(new Error('transient rpc failure'))
       .mockResolvedValueOnce({ script: SCRIPT });
 
-    const toolkit = new TezosToolkit(mockRpc as any);
+    const toolkit = createCachingToolkit(mockRpc);
     await expect(toolkit.contract.at(ADDRESS_1)).rejects.toThrow('transient rpc failure');
 
     const contract = await toolkit.contract.at(ADDRESS_1);
@@ -195,7 +201,7 @@ describe('Parallel .at() loading and contract definition cache', () => {
     };
     mockRpc.getStorage.mockResolvedValue(blockStorage);
 
-    const toolkit = new TezosToolkit(mockRpc as any);
+    const toolkit = createCachingToolkit(mockRpc);
     const first = await toolkit.contract.at(ADDRESS_1);
     const pinned = await (toolkit.contract as any).atExactBlock(ADDRESS_1, undefined, 'BLockHash2');
 
@@ -211,7 +217,7 @@ describe('Parallel .at() loading and contract definition cache', () => {
     const mockRpcA = createMockRpc('https://rpc-a.example');
     const mockRpcB = createMockRpc('https://rpc-b.example');
 
-    const toolkit = new TezosToolkit(mockRpcA as any);
+    const toolkit = createCachingToolkit(mockRpcA);
     await toolkit.contract.at(ADDRESS_1);
     expect(mockRpcA.getContract).toHaveBeenCalledTimes(1);
 
@@ -222,7 +228,7 @@ describe('Parallel .at() loading and contract definition cache', () => {
 
   it('keeps a cached definition when the same RPC client reports another URL', async () => {
     const mockRpc = createMockRpc('https://rpc-a.example');
-    const toolkit = new TezosToolkit(mockRpc as any);
+    const toolkit = createCachingToolkit(mockRpc);
     await toolkit.contract.at(ADDRESS_1);
 
     // A client that fails over between nodes can report the node it uses at the moment.
@@ -235,7 +241,7 @@ describe('Parallel .at() loading and contract definition cache', () => {
 
   it('drops cached definitions through TezosToolkit.clearContractCache()', async () => {
     const mockRpc = createMockRpc();
-    const toolkit = new TezosToolkit(mockRpc as any);
+    const toolkit = createCachingToolkit(mockRpc);
     const first = await toolkit.contract.at(ADDRESS_1);
 
     toolkit.clearContractCache();
@@ -245,17 +251,20 @@ describe('Parallel .at() loading and contract definition cache', () => {
     expect(second.schema).not.toBe(first.schema);
   });
 
-  it('supports opting out via config.cacheContractDefinitions = false', async () => {
-    const mockRpc = createMockRpc();
-    const toolkit = new TezosToolkit(mockRpc as any);
-    toolkit.setProvider({ config: { cacheContractDefinitions: false } });
+  it.each([undefined, {}, { cacheContractDefinitions: false }])(
+    'reads the definition on every call when config is %j',
+    async (config) => {
+      const mockRpc = createMockRpc();
+      const toolkit = new TezosToolkit(mockRpc as any);
+      if (config) toolkit.setProvider({ config });
 
-    await toolkit.contract.at(ADDRESS_1);
-    await toolkit.contract.at(ADDRESS_1);
+      await toolkit.contract.at(ADDRESS_1);
+      await toolkit.contract.at(ADDRESS_1);
 
-    expect(mockRpc.getContract).toHaveBeenCalledTimes(2);
-    expect(mockRpc.getEntrypoints).toHaveBeenCalledTimes(2);
-  });
+      expect(mockRpc.getContract).toHaveBeenCalledTimes(2);
+      expect(mockRpc.getEntrypoints).toHaveBeenCalledTimes(2);
+    }
+  );
 
   it('evicts the least-recently-used entry when maxEntries is exceeded', () => {
     const cache = new ContractDefinitionCache(2);
@@ -284,7 +293,7 @@ describe('Parallel .at() loading and contract definition cache', () => {
       .mockReturnValueOnce(firstScriptDeferred.promise)
       .mockResolvedValueOnce({ script: SCRIPT });
 
-    const toolkit = new TezosToolkit(mockRpc as any);
+    const toolkit = createCachingToolkit(mockRpc);
     const pending = toolkit.contract.at(ADDRESS_1);
 
     await Promise.resolve();
@@ -443,12 +452,11 @@ function wreckContract(contract: any): number {
 describe('Contract definition cache isolation', () => {
   const expected = async () => {
     const toolkit = new TezosToolkit(createNodeLikeRpc() as any);
-    toolkit.setProvider({ config: { cacheContractDefinitions: false } });
     return describeContract(await toolkit.contract.at(ADDRESS_1));
   };
 
   it('sees a view, an event and two entrypoints in the test contract', async () => {
-    const toolkit = new TezosToolkit(createNodeLikeRpc() as any);
+    const toolkit = createCachingToolkit(createNodeLikeRpc());
     const contract = await toolkit.contract.at(ADDRESS_1);
     expect(contract.viewSchema).toHaveLength(1);
     expect(contract.eventSchema).toHaveLength(1);
@@ -457,7 +465,7 @@ describe('Contract definition cache isolation', () => {
 
   it('does not let an edit to one of two concurrent first reads reach the other or a later read', async () => {
     const before = await expected();
-    const toolkit = new TezosToolkit(createNodeLikeRpc() as any);
+    const toolkit = createCachingToolkit(createNodeLikeRpc());
 
     const [fromContract, fromWallet] = await Promise.all([
       toolkit.contract.at(ADDRESS_1),
@@ -472,7 +480,7 @@ describe('Contract definition cache isolation', () => {
 
   it('does not let an edit to a read served from the cache reach a held or a later read', async () => {
     const before = await expected();
-    const toolkit = new TezosToolkit(createNodeLikeRpc() as any);
+    const toolkit = createCachingToolkit(createNodeLikeRpc());
     await toolkit.contract.at(ADDRESS_1);
     const held = await toolkit.wallet.at(ADDRESS_1);
     const edited = await toolkit.contract.at(ADDRESS_1);
@@ -485,7 +493,7 @@ describe('Contract definition cache isolation', () => {
   });
 
   it('keeps the edited copy working on its own', async () => {
-    const toolkit = new TezosToolkit(createNodeLikeRpc() as any);
+    const toolkit = createCachingToolkit(createNodeLikeRpc());
     const first = await toolkit.contract.at(ADDRESS_1);
     const second = await toolkit.contract.at(ADDRESS_1);
     first.script.code.length = 0;
@@ -498,7 +506,7 @@ describe('Contract definition cache isolation', () => {
 
   it('does not let an edit to a historical read reach a head read, or the other way round', async () => {
     const before = await expected();
-    const toolkit = new TezosToolkit(createNodeLikeRpc() as any);
+    const toolkit = createCachingToolkit(createNodeLikeRpc());
     await toolkit.contract.at(ADDRESS_1);
 
     wreckContract(await toolkit.contract.at(ADDRESS_1, undefined, 'BLockHash1'));
@@ -512,7 +520,7 @@ describe('Contract definition cache isolation', () => {
 
   it('does not let an edit to an atExactBlock() read at head reach later reads', async () => {
     const before = await expected();
-    const toolkit = new TezosToolkit(createNodeLikeRpc() as any);
+    const toolkit = createCachingToolkit(createNodeLikeRpc());
 
     wreckContract(await (toolkit.wallet as any).atExactBlock(ADDRESS_1, undefined, 'head'));
 
@@ -525,7 +533,7 @@ describe('Contract definition cache isolation', () => {
     const reused = { script: JSON.parse(JSON.stringify(RICH_SCRIPT)) };
     const rpc = createNodeLikeRpc();
     rpc.getContract.mockImplementation(async () => reused);
-    const toolkit = new TezosToolkit(rpc as any);
+    const toolkit = createCachingToolkit(rpc);
     const first = await toolkit.contract.at(ADDRESS_1);
     const before = describeContract(first);
 
@@ -535,7 +543,7 @@ describe('Contract definition cache isolation', () => {
   });
 
   it('does not share the storage of concurrent first reads', async () => {
-    const toolkit = new TezosToolkit(createNodeLikeRpc() as any);
+    const toolkit = createCachingToolkit(createNodeLikeRpc());
     const [a, b] = await Promise.all([
       toolkit.contract.at(ADDRESS_1),
       toolkit.wallet.at(ADDRESS_1),
@@ -547,7 +555,7 @@ describe('Contract definition cache isolation', () => {
   it('loads again after concurrent first reads fail together', async () => {
     const rpc = createNodeLikeRpc();
     rpc.getContract.mockRejectedValueOnce(new Error('node unavailable'));
-    const toolkit = new TezosToolkit(rpc as any);
+    const toolkit = createCachingToolkit(rpc);
 
     const results = await Promise.allSettled([
       toolkit.contract.at(ADDRESS_1),

@@ -1035,7 +1035,7 @@ export class RpcContractProvider extends Provider implements ContractProvider, S
     const extendedContext = this.context.withExtensions();
     const rpc = extendedContext.rpc;
     const readProvider = extendedContext.readProvider;
-    const useCache = this.context.config.cacheContractDefinitions !== false;
+    const useCache = this.context.config.cacheContractDefinitions === true;
 
     const definition = await loadContractDefinitionForAt(
       address,
@@ -1073,7 +1073,7 @@ export class RpcContractProvider extends Provider implements ContractProvider, S
     const extendedContext = this.context.withExtensions();
     const rpc = extendedContext.rpc;
     const readProvider = extendedContext.readProvider;
-    const useCache = this.context.config.cacheContractDefinitions !== false;
+    const useCache = this.context.config.cacheContractDefinitions === true;
 
     const definition = await loadContractDefinitionForExactBlock(
       address,

@@ -55,9 +55,8 @@ export interface ConfigConfirmation {
   /**
    * Cache immutable contract definitions (code and entrypoints) in memory across repeated
    * `.at()` calls on the same RPC / read provider. Every call builds its own script, entrypoints
-   * and schemas from the cached definition. Defaults to `true`.
-   * Set to `false` to disable contract definition memoization. `TezosToolkit.clearContractCache()`
-   * empties the cache.
+   * and schemas from the cached definition. Defaults to `false`.
+   * Set to `true` to turn the cache on. `TezosToolkit.clearContractCache()` empties it.
    */
   cacheContractDefinitions?: boolean;
 }
