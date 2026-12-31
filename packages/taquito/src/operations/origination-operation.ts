@@ -119,7 +119,7 @@ export class OriginationOperation<TContract extends DefaultContractType = Defaul
       throw new OriginationOperationError('Confirmation completed but includedInBlock was not set');
     }
 
-    const inclusionBlock = await this.getInclusionBlock();
+    const inclusionBlock = await this.getInclusionSummary();
     if (!isBlockHashIdentifier(inclusionBlock.hash)) {
       throw new OriginationOperationError('Confirmation completed but includedInBlock was not set');
     }

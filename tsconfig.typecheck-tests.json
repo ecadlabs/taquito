@@ -24,6 +24,7 @@
     "packages/taquito-rpc/test/sapling-diff-offsets.spec.ts",
     "test-fixtures/rpc-constants.types.ts",
     "test-fixtures/sapling-history.types.ts",
+    "test-fixtures/operation-inclusion-block.types.ts",
     "packages/taquito-signer/test/aggregate-proof*.spec.ts",
     "packages/taquito/test/contract/smart-rollup-whitelist.spec.ts",
     "packages/taquito-timelock/test/protocol-compatibility.spec.ts",

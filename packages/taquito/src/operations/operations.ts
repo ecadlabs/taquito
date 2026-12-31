@@ -155,14 +155,30 @@ export class Operation {
   private _pollingConfig$ = new ReplaySubject<PollingConfig>(1);
   private lastHead: ConfirmationBlock | undefined;
   private lastObservedHeadHash: string | undefined;
+  // The inclusion block as polling read it: a summary when the read provider has
+  // `getBlockConfirmationSummary`, a full block otherwise.
+  private _inclusion$ = new ReplaySubject<ConfirmationBlock>(1);
+  private _fullInclusionBlock$?: ReplaySubject<BlockResponse>;
+  private _fullInclusion?: { hash: string; block: Promise<BlockResponse> };
+
   /**
-   * The block that includes the operation. It is a full `BlockResponse` when a head from the
-   * stream includes the operation. When a skipped level or a branch check finds the inclusion and
-   * the read provider implements `getBlockConfirmationSummary`, it is a `BlockConfirmationSummary`
-   * (hash, level, predecessor and operation hashes). A subclass that needs the full block in that
-   * case can read it with `this.context.readProvider.getBlock(block.hash)`.
+   * Emits the full block that includes the operation. Polling reads only block summaries, so the
+   * full block is read when this subject is first used.
    */
-  protected _includedInBlock = new ReplaySubject<ConfirmationBlock>(1);
+  protected get _includedInBlock(): ReplaySubject<BlockResponse> {
+    if (this._fullInclusionBlock$ === undefined) {
+      const subject = new ReplaySubject<BlockResponse>(1);
+      this._fullInclusionBlock$ = subject;
+      this._inclusion$.pipe(concatMap((block) => this.toFullBlock(block))).subscribe(subject);
+    }
+    return this._fullInclusionBlock$;
+  }
+
+  private async toFullBlock(block: ConfirmationBlock): Promise<BlockResponse> {
+    return 'operations' in block
+      ? block
+      : this.context.readProvider.getBlock(block.hash as BlockIdentifier);
+  }
 
   private fetchConfirmationBlock(block: BlockIdentifier): Promise<ConfirmationBlock> {
     if (typeof this.context.readProvider.getBlockConfirmationSummary === 'function') {
@@ -243,7 +259,7 @@ export class Operation {
     map(({ block: head }) => {
       if (hasBlockOperationHash(head, this.hash)) {
         this._foundAt = head.header.level;
-        this._includedInBlock.next(head);
+        this._inclusion$.next(head);
         return this._foundAt;
       }
 
@@ -261,8 +277,28 @@ export class Operation {
     return this._foundAt;
   }
 
-  protected async getInclusionBlock() {
-    const inclusionBlock = await firstValueFrom(this._includedInBlock.pipe(first()), {
+  /**
+   * The full block that includes the operation. Reads it once if polling only read its summary.
+   */
+  protected async getInclusionBlock(): Promise<BlockResponse> {
+    const inclusion = await this.getInclusionSummary();
+    if (this._fullInclusion?.hash !== inclusion.hash) {
+      const block = this.toFullBlock(inclusion);
+      this._fullInclusion = { hash: inclusion.hash, block };
+      // A failed read is not kept, so the next call reads again.
+      block.catch(() => {
+        if (this._fullInclusion?.block === block) this._fullInclusion = undefined;
+      });
+    }
+    return this._fullInclusion.block;
+  }
+
+  /**
+   * The inclusion block as polling read it, without an extra read: a `BlockConfirmationSummary`
+   * when the read provider implements `getBlockConfirmationSummary`, a full block otherwise.
+   */
+  protected async getInclusionSummary(): Promise<ConfirmationBlock> {
+    const inclusionBlock = await firstValueFrom(this._inclusion$.pipe(first()), {
       defaultValue: undefined,
     });
     if (!inclusionBlock) {
@@ -425,7 +461,7 @@ export class Operation {
                 recordedInclusion = orphaned.inclusion;
               } else {
                 recordedInclusion =
-                  verified?.inclusion ?? orphaned?.inclusion ?? (await this.getInclusionBlock());
+                  verified?.inclusion ?? orphaned?.inclusion ?? (await this.getInclusionSummary());
                 // A head below the inclusion comes from a node that is behind, not from a reorg.
                 if (head.header.level < recordedInclusion.header.level) return undefined;
                 ({ inclusion, searchedToBranch } = await this.findConfirmationInclusion(
@@ -453,7 +489,7 @@ export class Operation {
           filter(({ head }) => head.hash === this.lastObservedHeadHash),
           tap((match) => {
             this._foundAt = match.inclusion.header.level;
-            this._includedInBlock.next(match.inclusion);
+            this._inclusion$.next(match.inclusion);
           }),
           map(({ head, inclusion }) =>
             head.header.level - inclusion.header.level >= conf - 1
