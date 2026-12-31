@@ -16,6 +16,7 @@ import { ParserProvider } from './parser/interface';
 import { MichelCodecParser } from './parser/michel-codec-parser';
 import { Packer } from './packer/interface';
 import { MichelCodecPacker } from './packer/michel-codec-packer';
+import { RpcPacker } from './packer/rpc-packer';
 import { BehaviorSubject } from 'rxjs';
 import { GlobalConstantsProvider } from './global-constants/interface-global-constants-provider';
 import { NoopGlobalConstantsProvider } from './global-constants/noop-global-constants-provider';
@@ -123,7 +124,8 @@ export class Context {
     this.operationFactory = new OperationFactory(this);
     this._walletProvider = wallet ? wallet : new LegacyWalletProvider(this);
     this._parser = parser ? parser : new MichelCodecParser(this);
-    this._packer = packer ? packer : new MichelCodecPacker();
+    // Valid keys are packed locally; the node still checks the rest, as RpcPacker did.
+    this._packer = packer ? packer : new MichelCodecPacker(new RpcPacker(this));
     this._globalConstantsProvider = globalConstantsProvider
       ? globalConstantsProvider
       : new NoopGlobalConstantsProvider();

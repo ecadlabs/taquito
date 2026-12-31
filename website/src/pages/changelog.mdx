@@ -118,7 +118,7 @@ layout: ../layouts/MarkdownLayout.astro
 
 ### `@taquito/taquito` big-map keys packed locally
 
-- `MichelCodecPacker` is now the default packer, so big-map keys are packed without asking the node, and the node no longer type-checks them. A key the node rejects, such as `-1` for a `nat` key or a `string` key with non-ASCII characters, now leads to a lookup that returns 404, so `BigMapAbstraction.get` resolves to `undefined`. The node's `pack_data` used to reject such a key with HTTP 500. To keep the node's check, call `Tezos.setPackerProvider(Tezos.getFactory(RpcPacker)())`.
+- `MichelCodecPacker` is now the default packer, so valid big-map keys are packed without asking the node. The default packer still sends a key that local validation rejects, or a `string` key with characters outside printable ASCII, to the node's `pack_data`, so a key such as `-1` for a `nat` key still rejects with HTTP 500 instead of resolving to `undefined`. `new MichelCodecPacker()` without an argument packs every value locally. To keep the node's check for every key, call `Tezos.setPackerProvider(Tezos.getFactory(RpcPacker)())`.
 
 ### `@taquito/taquito` wallet confirmation timeouts
 
