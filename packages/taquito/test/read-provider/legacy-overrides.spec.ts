@@ -95,6 +95,18 @@ describe('RpcReadAdapter with clients that override legacy reads', () => {
     expect(backend.paths).toContain('operation_hashes');
   });
 
+  it('keeps an override of only getBlockHeaderShell for a block relative to a hash', async () => {
+    class ShellRpc extends RpcClient {
+      async getBlockHeaderShell() {
+        return { level: 15, timestamp: 'shell-override', predecessor: blockHash } as never;
+      }
+    }
+    const adapter = new RpcReadAdapter(new ShellRpc('http://node', 'main', backend));
+    for (const block of [blockHash, `${blockHash}~2`]) {
+      expect((await adapter.getBlockConfirmationSummary(block as never)).header.level).toBe(15);
+    }
+  });
+
   it('uses the narrow reads when a subclass overrides them too', async () => {
     class BothRpc extends LegacyRpc {
       async getCounter() {

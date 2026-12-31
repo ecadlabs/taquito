@@ -291,7 +291,13 @@ export class RpcReadAdapter implements TzReadProvider {
     if (prefersNarrowRead(this.rpc, ['getBlockHeaderShell', 'getOperationHashes'], ['getBlock'])) {
       // A block named relative to a hash, such as `B...~2`, is the same block for every request,
       // so the header can give its hash in the same round as the operation hashes.
-      if (isBlockHashIdentifier(blockId.split('~')[0]) && !isBlockHashIdentifier(blockId)) {
+      // The full header stands in for the shell header here, so a client that overrides only
+      // getBlockHeaderShell keeps the two-round path below and its override.
+      if (
+        isBlockHashIdentifier(blockId.split('~')[0]) &&
+        !isBlockHashIdentifier(blockId) &&
+        prefersNarrowRead(this.rpc, ['getBlockHeader'], ['getBlockHeaderShell'])
+      ) {
         const [header, operationHashes] = await Promise.all([
           this.rpc.getBlockHeader({ block: blockId }),
           this.rpc.getOperationHashes!({ block: blockId }),
