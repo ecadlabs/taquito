@@ -31,7 +31,7 @@ on:
           - '24'
           - '26'
       shard:
-        description: 'Shard for integration-tests-shadownet (all, 1, 2, 3, 4)'
+        description: 'Shard for integration-tests-shadownet (all, 1, 2, 3, 4, 5, 6)'
         type: choice
         default: all
         options:
@@ -40,6 +40,8 @@ on:
           - '2'
           - '3'
           - '4'
+          - '5'
+          - '6'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}-${{ github.ref != 'refs/heads/main' || github.run_number }}
@@ -330,7 +332,7 @@ jobs:
           exit "$test_exit_code"
         env:
           SHARD_INDEX: ${{ matrix.shard }}
-          SHARD_TOTAL: '4'
+          SHARD_TOTAL: '6'
           NETWORK_NAME: ${{ matrix.network.name }}
           NPM_SCRIPT: ${{ matrix.network.npm_script }}
           RUN_ID: ${{ github.run_id }}
@@ -348,6 +350,15 @@ jobs:
         with:
           name: itest-timing-${{ matrix.network.name }}-${{ matrix.shard }}
           path: ci-metrics/itest-${{ matrix.network.name }}-${{ matrix.shard }}.json
+          if-no-files-found: warn
+          retention-days: 30
+      # Per-file durations, for refreshing integration-tests/shard-timings.json
+      - name: Upload per-file timing report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: itest-files-${{ matrix.network.name }}-${{ matrix.shard }}
+          path: integration-tests/test-reports/file-durations.json
           if-no-files-found: warn
           retention-days: 30
 
