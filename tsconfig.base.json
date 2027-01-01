@@ -70,6 +70,9 @@
       ],
       "@taquito/tezosx": [
         "./packages/taquito-tezosx/src/taquito-tezosx.ts"
+      ],
+      "@taquito/wallet-requests": [
+        "./packages/taquito-wallet-requests/src/taquito-wallet-requests.ts"
       ]
     }
   }

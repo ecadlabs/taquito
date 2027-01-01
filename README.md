@@ -89,6 +89,7 @@ Taquito is a [monorepo](https://en.wikipedia.org/wiki/Monorepo), composed of npm
 | `@taquito/tzip12` | [npm](https://www.npmjs.com/package/@taquito/tzip12) | [source](./packages/taquito-tzip12) | TZIP-12 token metadata support for Taquito. |
 | `@taquito/tzip16` | [npm](https://www.npmjs.com/package/@taquito/tzip16) | [source](./packages/taquito-tzip16) | TZIP-16 contract metadata support for Taquito. |
 | `@taquito/utils` | [npm](https://www.npmjs.com/package/@taquito/utils) | [source](./packages/taquito-utils) | Encoding, crypto, and utility helpers for Taquito. |
+| `@taquito/wallet-requests` | [npm](https://www.npmjs.com/package/@taquito/wallet-requests) | [source](./packages/taquito-wallet-requests) | Wallet-side checks and previews for dApp operation and signing requests. |
 
 ### Related Official Package
 
