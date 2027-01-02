@@ -20,6 +20,7 @@
     "packages/taquito/test/contract/fa21.spec.ts",
     "packages/taquito-rpc/test/big-map-values*.spec.ts",
     "packages/taquito-rpc/test/trace-code*.spec.ts",
+    "packages/taquito-rpc/test/run-code.spec.ts",
     "packages/taquito-rpc/test/aggregate-proofs*.spec.ts",
     "packages/taquito-rpc/test/sapling-diff-offsets.spec.ts",
     "test-fixtures/rpc-constants.types.ts",
