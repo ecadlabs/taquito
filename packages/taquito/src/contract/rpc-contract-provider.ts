@@ -124,7 +124,7 @@ export class RpcContractProvider extends Provider implements ContractProvider, S
    * @param contract contract address you want to get the storage from
    * @param schema optional schema can either be the contract script rpc response or a michelson-encoder schema
    * @throws {@link InvalidContractAddressError}
-   * @see https://tezos.gitlab.io/api/rpc.html#get-block-id-context-contracts-contract-id-script
+   * @see https://tezos.gitlab.io/api/rpc.html#get-block-id-context-contracts-contract-id-storage
    */
   async getStorage<T>(
     contract: string,
@@ -135,25 +135,20 @@ export class RpcContractProvider extends Provider implements ContractProvider, S
     if (contractValidation !== ValidationResult.VALID) {
       throw new InvalidContractAddressError(contract, contractValidation);
     }
-    const script =
-      block === 'head'
-        ? await retryOnNotFound(() => this.context.readProvider.getScript(contract, 'head'))
-        : await this.context.readProvider.getScript(contract, block);
-    if (!schema) {
-      schema = script;
-    }
+    const reader = this.context.readProvider;
+    const read = async () => {
+      if (!schema) {
+        const script = await reader.getScript(contract, block);
+        return { definition: script, storage: script.storage };
+      }
+      return { definition: schema, storage: await reader.getStorage(contract, block) };
+    };
+    const { definition, storage } = block === 'head' ? await retryOnNotFound(read) : await read();
+    const decoder = Schema.isSchema(definition as Schema)
+      ? (definition as Schema)
+      : Schema.fromRPCResponse({ script: definition as ScriptResponse });
 
-    let contractSchema: Schema;
-    if (Schema.isSchema(schema as Schema)) {
-      contractSchema = schema as Schema;
-    } else {
-      contractSchema = Schema.fromRPCResponse({ script: schema as ScriptResponse });
-    }
-
-    return contractSchema.Execute(
-      script.storage,
-      smartContractAbstractionSemantic(this, block)
-    ) as T; // Cast into T because only the caller can know the true type of the storage
+    return decoder.Execute(storage, smartContractAbstractionSemantic(this, block)) as T;
   }
 
   /**
@@ -1060,6 +1055,12 @@ export class RpcContractProvider extends Provider implements ContractProvider, S
     return contractAbstractionComposer(abs, this.context);
   }
 
+  /**
+   * Load the script and entrypoints at the requested block. A missing block or
+   * contract rejects the call. Use a block hash to keep a stable snapshot.
+   *
+   * @example await Tezos.contract.atExactBlock(address, undefined, blockHash)
+   */
   async atExactBlock<T extends DefaultContractType = DefaultContractType>(
     address: string,
     contractAbstractionComposer: ContractAbstractionComposer<T> = (x) => x as unknown as T,

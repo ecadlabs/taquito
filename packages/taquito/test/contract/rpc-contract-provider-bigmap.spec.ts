@@ -101,6 +101,31 @@ describe('RpcContractProvider test', () => {
   });
 
   describe('getStorage', () => {
+    it('uses the supplied script for its schema and reads storage at the requested block', async () => {
+      const address = 'KT1Fe71jyjrxFg9ZrYqtvaX7uQjcLo7svE4D';
+      const script = {
+        code: [{ prim: 'storage', args: [{ prim: 'nat' }] }],
+        storage: { int: '1' },
+      };
+      mockRpcClient.getStorage.mockResolvedValue({ int: '7' });
+      expect(String(await rpcContractProvider.getStorage(address, script, 1234))).toBe('7');
+      expect(mockRpcClient.getStorage).toHaveBeenCalledWith(address, { block: '1234' });
+      expect(mockRpcClient.getContract).not.toHaveBeenCalled();
+    });
+
+    it('retries a missing head storage read but never retries a pinned read', async () => {
+      const address = 'KT1Fe71jyjrxFg9ZrYqtvaX7uQjcLo7svE4D';
+      const schema = new Schema({ prim: 'nat' });
+      const missing = new HttpResponseError('missing', STATUS_CODE.NOT_FOUND, '', '', '');
+      mockRpcClient.getStorage
+        .mockRejectedValueOnce(missing)
+        .mockResolvedValueOnce({ int: '12' })
+        .mockRejectedValue(missing);
+      expect(String(await rpcContractProvider.getStorage(address, schema))).toBe('12');
+      await expect(rpcContractProvider.getStorage(address, schema, 1234)).rejects.toBe(missing);
+      expect(mockRpcClient.getStorage).toHaveBeenCalledTimes(3);
+    });
+
     it('should call getStorage', async () => {
       const result = await rpcContractProvider.getStorage('KT1Fe71jyjrxFg9ZrYqtvaX7uQjcLo7svE4D');
       expect(result).toEqual({
@@ -604,6 +629,7 @@ describe('RpcContractProvider test', () => {
         entrypoints: {},
       });
       mockRpcClient.getContract.mockResolvedValue(ticketTokenTestMock);
+      mockRpcClient.getStorage.mockResolvedValue(ticketTokenTestMock.script.storage);
       const rpcContract = await rpcContractProvider.at('KT19mzgsjrR2Er4rm4vuDqAcMfBF5DBMs2uq');
       const storage = (await rpcContract.storage()) as any;
       expect(rpcContract).toBeDefined();
@@ -617,6 +643,7 @@ describe('RpcContractProvider test', () => {
         entrypoints: {},
       });
       mockRpcClient.getContract.mockResolvedValue(smallNestedMapTypecheck);
+      mockRpcClient.getStorage.mockResolvedValue(smallNestedMapTypecheck.script.storage);
       const rpcContract = await rpcContractProvider.at('KT1SpsNu3hGHN5T5Vt9g9GKUggzvBpxaLxq7');
       expect(rpcContract).toBeDefined();
       const storage = (await rpcContract.storage()) as any;

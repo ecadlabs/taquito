@@ -18,19 +18,18 @@ export class ReadWrapperContractsLibrary implements TzReadProvider {
   ) {}
 
   async getScript(address: string, block: BlockIdentifier): Promise<ScriptedContracts> {
-    const contractData = this.contractslibrary.getContract(address);
-    if (contractData) {
-      if (block !== 'head' && this.contractslibrary.isAbiContract(address)) {
-        const storage = await this.readProvider.getStorage(address, block);
-        return {
-          code: contractData.script.code,
-          storage,
-        };
+    const registered = this.contractslibrary.getContract(address);
+    if (registered) {
+      if (block === 'head') {
+        return registered.script;
       }
-      return contractData.script;
-    } else {
-      return this.readProvider.getScript(address, block);
+      // A type-only ABI has no storage snapshot, so only its storage is read at the block.
+      if (this.contractslibrary.isAbiContract(address)) {
+        const storage = await this.readProvider.getStorage(address, block);
+        return { code: registered.script.code, storage };
+      }
     }
+    return this.readProvider.getScript(address, block);
   }
 
   async getEntrypoints(contract: string): Promise<EntrypointsResponse> {
